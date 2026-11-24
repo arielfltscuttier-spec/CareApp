@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
-  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2,
+  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn,
 } from 'lucide-react';
 import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
@@ -11,8 +11,11 @@ import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
 import { DoctorContext, DoctorProfile, mergeDoctor } from './config/doctor';
 import {
-  loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot,
+  loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
+import { DriveSync, RemoteChanges, SyncStatus } from './services/driveSync';
+import { googleConfigured, savedEmail } from './services/googleAuth';
+import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
 import { backfillPatient } from './utils/episodes';
 
@@ -152,6 +155,68 @@ export default function App() {
   );
 
   // ------------------------------------------------------------------
+  // Sincronización con el Google Drive del médico (entre PC, tablet y celular)
+  // ------------------------------------------------------------------
+  const applyRemote = useCallback((base: Data, ch: RemoteChanges) => {
+    revisionRef.current = ch.snapshot.revision;
+    const cur = latest.current;
+    const remote = new Map(ch.snapshot.patients.map(p => [p.id, p]));
+    const baseById = new Map(base.patients.map(p => [p.id, p]));
+    const seen = new Set<string>();
+    const patients: Patient[] = [];
+    for (const p of cur.patients) {
+      seen.add(p.id);
+      if (!ch.patientIds.has(p.id)) {
+        patients.push(p);
+        continue;
+      }
+      const r = remote.get(p.id);
+      if (baseById.get(p.id) === p) {
+        if (r) patients.push(r); // sin cambios en pantalla: se toma lo de Drive (si no existe, se borró en otro equipo)
+      } else {
+        // Se editó en pantalla mientras llegaban cambios: se unen las dos versiones.
+        patients.push(r ? mergePatient({ ...p, updatedAt: new Date().toISOString() }, r) : p);
+      }
+    }
+    for (const id of ch.patientIds) {
+      const r = remote.get(id);
+      if (r && !seen.has(id) && !baseById.has(id)) patients.push(r);
+    }
+    const companies = !ch.companies
+      ? cur.companies
+      : cur.companies === base.companies
+        ? ch.snapshot.companies
+        : mergeById(cur.companies, ch.snapshot.companies);
+    const nextSettings = ch.settings && cur.settings === base.settings ? ch.snapshot.settings : cur.settings;
+    latest.current = { patients, companies, settings: nextSettings };
+    setPatients(patients);
+    setCompanies(companies);
+    setSettings(nextSettings);
+  }, []);
+
+  const syncRef = useRef<DriveSync<Data> | null>(null);
+  if (!syncRef.current && googleConfigured()) {
+    syncRef.current = new DriveSync<Data>({
+      runExclusive: fn => {
+        const p = queue.current.then(fn);
+        queue.current = p.then(
+          () => undefined,
+          () => undefined
+        );
+        return p;
+      },
+      capture: () => latest.current,
+      apply: (base, ch) => applyRemote(base, ch),
+    });
+  }
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({ state: 'off' });
+  useEffect(() => syncRef.current?.subscribe(setSyncStatus), []);
+
+  const syncNow = useCallback((interactive = false) => {
+    syncRef.current?.sync(interactive).catch(() => undefined);
+  }, []);
+
+  // ------------------------------------------------------------------
   // Carga inicial
   // ------------------------------------------------------------------
   const loadAll = useCallback(async () => {
@@ -180,7 +245,7 @@ export default function App() {
       }
       setLoadState('ready');
     } catch (e: any) {
-      setLoadError(e?.message || 'No se pudo conectar con el servidor.');
+      setLoadError(e?.message || 'No se pudieron leer los datos guardados en este equipo.');
       setLoadState('error');
     }
   }, [applySnapshot, persist, notify]);
@@ -188,6 +253,33 @@ export default function App() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Sincroniza al abrir, cada minuto, al volver a la app, al recuperar internet y poco después de cada guardado.
+  useEffect(() => {
+    if (loadState !== 'ready' || !syncRef.current) return;
+    if (savedEmail()) syncNow(false);
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const offChange = onLocalChange(() => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => syncNow(false), 4000);
+    });
+    const tick = setInterval(() => {
+      if (document.visibilityState === 'visible') syncNow(false);
+    }, 60000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncNow(false);
+    };
+    const onOnline = () => syncNow(false);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    return () => {
+      offChange();
+      if (debounce) clearTimeout(debounce);
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [loadState, syncNow]);
 
   // Una sola vez por paciente: los diagnósticos ya cargados pasan a su lista de antecedentes
   useEffect(() => {
@@ -212,7 +304,7 @@ export default function App() {
   const handleSaveCompanies = useCallback((list: CompanyPreset[]) => persist({ companies: list }), [persist]);
 
   const handleDownloadBackup = () => {
-    downloadBackup();
+    downloadBackup().catch(e => notify(`No se pudo descargar el respaldo: ${e?.message || e}`, 'error'));
     try {
       localStorage.setItem(LS_LAST_BACKUP, new Date().toISOString());
     } catch {
@@ -227,6 +319,7 @@ export default function App() {
     applySnapshot(snap);
     setSaveState({ state: 'saved', at: timeStr() });
     notify(`Respaldo restaurado: ${snap.patients.length} pacientes.`, 'success');
+    syncNow(false);
   };
 
   // ------------------------------------------------------------------
@@ -248,7 +341,7 @@ export default function App() {
           <h1 className="text-lg font-bold text-slate-900">No se pudieron cargar los datos</h1>
           <p className="text-sm text-slate-600">{loadError}</p>
           <p className="text-xs text-slate-500">
-            Verifique que la ventana negra del programa (INICIAR.bat) siga abierta. Sus datos no fueron modificados.
+            Cierre otras pestañas de la app y vuelva a intentar. Sus datos no fueron modificados.
           </p>
           <button onClick={loadAll} className="bg-slate-900 text-white font-bold text-sm px-5 py-2 rounded-xl inline-flex items-center gap-2">
             <RefreshCw size={16} /> Reintentar
@@ -272,6 +365,30 @@ export default function App() {
         <CheckCircle size={13} /> {saveState.state === 'saved' ? `Guardado ${saveState.at}` : 'Datos al día'}
       </span>
     );
+
+  const syncBadge = !syncRef.current ? null : syncStatus.state === 'syncing' ? (
+    <span className="text-sky-300 flex items-center gap-1.5" title={syncStatus.email}><Loader2 size={13} className="animate-spin" /> Sincronizando…</span>
+  ) : syncStatus.state === 'ok' ? (
+    <button onClick={() => syncNow(true)} className="text-sky-300 flex items-center gap-1.5" title={`Google Drive: ${syncStatus.email}. Clic para sincronizar ahora.`}>
+      <Cloud size={13} /> {syncStatus.pending > 0 ? `${syncStatus.pending} por subir` : `Drive ${timeStr(new Date(syncStatus.at))}`}
+    </button>
+  ) : syncStatus.state === 'offline' ? (
+    <span className="text-slate-400 flex items-center gap-1.5" title="Sin internet: se guarda en este equipo y se sube al volver la conexión.">
+      <CloudOff size={13} /> Sin internet{syncStatus.pending > 0 ? ` (${syncStatus.pending} por subir)` : ''}
+    </span>
+  ) : syncStatus.state === 'error' ? (
+    <button onClick={() => syncNow(true)} className="text-red-300 flex items-center gap-1.5 font-bold" title={syncStatus.message}>
+      <CloudOff size={13} /> Error de Drive — reintentar
+    </button>
+  ) : (
+    <button
+      onClick={() => syncNow(true)}
+      className="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 font-sans"
+      title="Guardar y sincronizar sus pacientes en su propio Google Drive"
+    >
+      <LogIn size={14} /> {syncStatus.state === 'needs-login' && syncStatus.email ? 'Reconectar Google' : 'Conectar Google Drive'}
+    </button>
+  );
 
   return (
     <DoctorContext.Provider value={settings}>
@@ -310,6 +427,7 @@ export default function App() {
 
           <div className="flex items-center gap-3 text-xs font-mono">
             {saveBadge}
+            {syncBadge}
             <button
               onClick={() => setShowSettings(true)}
               className="bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 font-sans"
@@ -351,7 +469,7 @@ export default function App() {
               <div className="text-center mb-8">
                 <h1 className="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight">Gestión clínica y salud ocupacional</h1>
                 <p className="text-sm text-slate-600 mt-2">
-                  {patients.length} {patients.length === 1 ? 'paciente registrado' : 'pacientes registrados'} • Datos guardados en esta computadora
+                  {patients.length} {patients.length === 1 ? 'paciente registrado' : 'pacientes registrados'} • {syncStatus.state === 'ok' || syncStatus.state === 'syncing' || syncStatus.state === 'offline' ? `Sincronizado con Google Drive (${syncStatus.email})` : 'Datos guardados en este equipo'}
                 </p>
               </div>
 

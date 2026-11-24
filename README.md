@@ -1,8 +1,48 @@
-# MediGestión PRO
+# CareApp
 
-Gestión de pacientes de consultorio y evaluación médica laboral (Paraguay). Uso personal, una computadora.
+App para médicos basada en MediGestión PRO 2.0 (que sigue funcionando aparte, sin cambios).
+Funciona en PC, tablet y celular (iOS y Android) desde el navegador, con los mismos datos en todos los equipos.
 
-- Inicio en Windows: doble clic en `INICIAR.bat` (ver `LEEME.txt`).
-- Desarrollo: `npm install`, `npm run build`, `npm start` → http://localhost:3000
-- Datos: `data/medigestion_db.json` (+ copias en `data/backups`). Servidor sin dependencias: `server.mjs`.
-- IA opcional: `.env.local` con `GEMINI_API_KEY`.
+## Cómo se guardan los datos
+
+- Cada equipo guarda los datos en el propio navegador (IndexedDB), así la app funciona **sin internet**.
+- Si el médico pulsa **"Conectar Google Drive"**, los datos se copian a una carpeta oculta de la app
+  dentro de **su propio Google Drive** (permiso `drive.appdata`: la app no ve el resto de sus archivos).
+- Cada paciente es un archivo aparte. Al sincronizar se baja lo nuevo de Drive, se sube lo nuevo del equipo,
+  y si el mismo paciente cambió en dos equipos se unen las dos versiones (las consultas, internaciones, etc. se suman por id).
+- La sincronización corre al abrir la app, cada minuto, al volver a la pestaña, al recuperar internet y unos segundos después de cada guardado.
+- No hay base de datos propia ni servidor con datos de pacientes.
+
+Para pasar los pacientes desde MediGestión: en MediGestión, Configuración > "Descargar respaldo ahora";
+en CareApp, Configuración > "Restaurar o importar desde MediGestión" y elegir ese archivo.
+
+## Desarrollo
+
+```
+npm install
+cp .env.example .env.local   # y completar VITE_GOOGLE_CLIENT_ID
+npm run dev                  # http://localhost:5173
+npm run build                # genera dist/ (archivos estáticos para publicar)
+```
+
+`server.mjs` (heredado de MediGestión) sigue sirviendo `dist/` y la ayuda de IA con `npm start`, pero ya no guarda datos.
+
+## Configurar Google (una sola vez)
+
+1. Entrar a https://console.cloud.google.com y crear un proyecto nuevo, por ejemplo "CareApp".
+2. "APIs y servicios" > "Biblioteca": habilitar **Google Drive API**.
+3. "APIs y servicios" > "Pantalla de consentimiento de OAuth": tipo **Externo**, nombre de la app, correo de soporte.
+   En "Permisos/Alcances" agregar `.../auth/drive.appdata` y `.../auth/userinfo.email`.
+   Mientras la app esté "en prueba", agregar en "Usuarios de prueba" los Gmail que la van a usar.
+4. "Credenciales" > "Crear credenciales" > "ID de cliente de OAuth" > tipo **Aplicación web**.
+   En "Orígenes de JavaScript autorizados" agregar `http://localhost:5173` y, más adelante, la dirección donde se publique la app.
+5. Copiar el ID de cliente (termina en `.apps.googleusercontent.com`) en `.env.local` como `VITE_GOOGLE_CLIENT_ID`.
+   Este ID no es secreto.
+
+Para venderla a otros médicos hay que pedir a Google la **verificación de la app** (desde la pantalla de consentimiento).
+
+## Pendiente
+
+- IA (Gemini) sin servidor local: cada médico con su clave, o un servicio mínimo.
+- Servicio mínimo de licencias para la venta.
+- El perfil por defecto (`src/config/doctor.ts`) todavía trae datos de un médico; dejarlo genérico antes de vender.

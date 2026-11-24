@@ -1,0 +1,61 @@
+import type { Patient } from '../types/clinical';
+
+/**
+ * Une dos versiones del mismo paciente que cambiaron en equipos distintos
+ * (por ejemplo, una consulta cargada en la PC y otra en el celular).
+ * Los datos de la ficha se toman de la versión más nueva; las listas
+ * (consultas, internaciones, etc.) se unen por id para no perder nada.
+ */
+
+const LIST_FIELDS = ['history', 'occupationalHistory', 'admissions', 'preopEvaluations', 'urgencies'] as const;
+
+function stamp(item: any): string {
+  return String(item?.editedAt || item?.lastEditedAt || item?.createdAt || '');
+}
+
+function itemKey(item: any): string {
+  return item?.id !== undefined && item?.id !== null ? `id:${item.id}` : `json:${JSON.stringify(item)}`;
+}
+
+/** Une dos listas por id. Si un elemento está en las dos, gana el editado más tarde (empate: `preferred`). */
+export function mergeById<T>(preferred: T[] = [], other: T[] = []): T[] {
+  const out: T[] = [];
+  const index = new Map<string, number>();
+  for (const item of preferred) {
+    index.set(itemKey(item), out.length);
+    out.push(item);
+  }
+  for (const item of other) {
+    const k = itemKey(item);
+    const at = index.get(k);
+    if (at === undefined) {
+      index.set(k, out.length);
+      out.push(item);
+    } else if (stamp(item) > stamp(out[at])) {
+      out[at] = item;
+    }
+  }
+  return out;
+}
+
+function antecedentKey(a: any): string {
+  return String(a?.code || a?.name || JSON.stringify(a)).toLowerCase();
+}
+
+export function mergePatient(a: Patient, b: Patient): Patient {
+  const aNewer = String(a.updatedAt || '') >= String(b.updatedAt || '');
+  const newer = aNewer ? a : b;
+  const older = aNewer ? b : a;
+  const merged: any = { ...older, ...newer };
+  for (const f of LIST_FIELDS) {
+    merged[f] = mergeById((newer as any)[f] || [], (older as any)[f] || []);
+  }
+  const seen = new Set<string>();
+  merged.structuredAntecedents = [...(newer.structuredAntecedents || []), ...(older.structuredAntecedents || [])].filter(x => {
+    const k = antecedentKey(x);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return merged as Patient;
+}

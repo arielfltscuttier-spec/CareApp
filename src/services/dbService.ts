@@ -2,6 +2,9 @@ import type { Patient } from '../types/clinical';
 import type { CompanyPreset } from '../types/occupational';
 import { calculateAgeFromBirthDate } from '../types/clinical';
 import { DoctorProfile, mergeDoctor } from '../config/doctor';
+import {
+  getAllRecords, getRevision, isPatientKey, patientKey, setMeta, writeRecords, RecordKey, StoredRecord,
+} from './localStore';
 
 export interface DbSnapshot {
   revision: number;
@@ -62,7 +65,7 @@ export function normalizePatient(p: Patient): Patient {
   };
 }
 
-function normalizeSnapshot(raw: any): DbSnapshot {
+export function normalizeSnapshot(raw: any): DbSnapshot {
   const patients: Patient[] = Array.isArray(raw?.patients) ? raw.patients.map(normalizePatient) : [];
   const companies: CompanyPreset[] = Array.isArray(raw?.companies) ? raw.companies : [];
   const stripped = stripDemoData(patients, companies);
@@ -74,20 +77,79 @@ function normalizeSnapshot(raw: any): DbSnapshot {
   };
 }
 
-async function readJson(res: Response): Promise<any> {
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`Respuesta inesperada del servidor (${res.status}).`);
+/** Arma la foto completa de los datos a partir de los registros guardados en el dispositivo. */
+function snapshotFromRecords(records: StoredRecord[], revision: number): DbSnapshot {
+  const patients: Patient[] = [];
+  let companies: CompanyPreset[] = [];
+  let settings: any = undefined;
+  for (const r of records) {
+    if (r.deleted || r.data == null) continue;
+    if (isPatientKey(r.key)) patients.push(r.data);
+    else if (r.key === 'companies') companies = Array.isArray(r.data) ? r.data : [];
+    else if (r.key === 'settings') settings = r.data;
   }
+  return normalizeSnapshot({ revision, patients, companies, settings });
+}
+
+/** Lo último guardado de cada registro (texto), para detectar qué cambió sin releer todo. */
+const savedJson = new Map<RecordKey, string>();
+
+function rememberSaved(records: StoredRecord[]) {
+  savedJson.clear();
+  for (const r of records) if (!r.deleted && r.data != null) savedJson.set(r.key, JSON.stringify(r.data));
+}
+
+/** Avisos a quien quiera saber que los datos locales cambiaron (por ejemplo, la sincronización). */
+type Listener = () => void;
+const listeners = new Set<Listener>();
+export function onLocalChange(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+function emitLocalChange() {
+  listeners.forEach(fn => {
+    try {
+      fn();
+    } catch {
+      /* ignorar */
+    }
+  });
 }
 
 export async function loadDb(): Promise<DbSnapshot> {
-  const res = await fetch('/api/db', { cache: 'no-store' });
-  const data = await readJson(res);
-  if (!res.ok) throw new Error(data?.error || `Error del servidor (${res.status}).`);
-  return normalizeSnapshot(data);
+  const [records, revision] = await Promise.all([getAllRecords(), getRevision()]);
+  rememberSaved(records);
+  return snapshotFromRecords(records, revision);
+}
+
+/** Registros que hay que escribir para que el dispositivo quede igual a `snapshot`. */
+function diffRecords(snapshot: Omit<DbSnapshot, 'revision'>, now: string, replaceAll: boolean): StoredRecord[] {
+  const out: StoredRecord[] = [];
+  const seen = new Set<RecordKey>();
+  const put = (key: RecordKey, data: unknown) => {
+    seen.add(key);
+    const json = JSON.stringify(data);
+    if (!replaceAll && savedJson.get(key) === json) return;
+    out.push({ key, data, updatedAt: now, dirty: true });
+  };
+  for (const p of snapshot.patients) {
+    const id = String(p.id ?? '').trim();
+    if (!id) continue;
+    put(patientKey(id), p);
+  }
+  put('companies', snapshot.companies);
+  put('settings', snapshot.settings);
+  for (const key of savedJson.keys()) {
+    if (!seen.has(key)) out.push({ key, data: null, deleted: true, updatedAt: now, dirty: true });
+  }
+  return out;
+}
+
+function applyToCache(records: StoredRecord[]) {
+  for (const r of records) {
+    if (r.deleted || r.data == null) savedJson.delete(r.key);
+    else savedJson.set(r.key, JSON.stringify(r.data));
+  }
 }
 
 export async function saveDb(
@@ -95,36 +157,61 @@ export async function saveDb(
   baseRevision: number
 ): Promise<SaveResult> {
   try {
-    const res = await fetch('/api/db', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ baseRevision, ...snapshot }),
-    });
-    const data = await readJson(res);
-    if (res.status === 409) return { ok: false, conflict: true, current: normalizeSnapshot(data.current) };
-    if (!res.ok) return { ok: false, conflict: false, error: data?.error || `Error del servidor (${res.status}).` };
-    return { ok: true, revision: Number(data.revision) };
+    const now = new Date().toISOString();
+    const changes = diffRecords(snapshot, now, false);
+    const lost = changes.filter(r => r.deleted && isPatientKey(r.key)).length;
+    if (lost > 1) {
+      return { ok: false, conflict: false, error: `Operación rechazada por seguridad: se perderían ${lost} pacientes de una sola vez.` };
+    }
+    if (changes.length === 0) return { ok: true, revision: baseRevision };
+    const revision = await writeRecords(changes, baseRevision, {}, true);
+    if (revision === null) return { ok: false, conflict: true, current: await loadDb() };
+    applyToCache(changes);
+    emitLocalChange();
+    return { ok: true, revision };
   } catch (e: any) {
-    return { ok: false, conflict: false, error: e?.message || 'Sin conexión con el servidor.' };
+    return { ok: false, conflict: false, error: e?.message || 'No se pudo guardar en este dispositivo.' };
   }
 }
 
-export async function restoreDb(json: unknown): Promise<DbSnapshot> {
-  const res = await fetch('/api/restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(json),
-  });
-  const data = await readJson(res);
-  if (!res.ok) throw new Error(data?.error || `Error del servidor (${res.status}).`);
-  return normalizeSnapshot(data);
+function validateBackup(raw: any): string | null {
+  if (!raw || typeof raw !== 'object') return 'no es un archivo de datos.';
+  if (!Array.isArray(raw.patients)) return 'no tiene la lista de pacientes.';
+  if (raw.companies !== undefined && !Array.isArray(raw.companies)) return 'la lista de empresas no es válida.';
+  return null;
 }
 
-export function downloadBackup(): void {
+/** Restaura (o importa desde MediGestión) un respaldo .json: reemplaza todos los datos de este dispositivo. */
+export async function restoreDb(json: unknown): Promise<DbSnapshot> {
+  const raw: any = json;
+  const problem = validateBackup(raw);
+  if (problem) throw new Error(`El archivo no es un respaldo válido: ${problem}`);
+  // Copia de seguridad de lo que había antes, dentro del mismo dispositivo.
+  const before = await loadDb();
+  if (before.patients.length > 0) await setMeta('preRestoreCopy', { ...before, savedAt: new Date().toISOString() });
+  const incoming = normalizeSnapshot({ ...raw, revision: 0 });
+  const changes = diffRecords(incoming, new Date().toISOString(), true);
+  const revision = await writeRecords(changes, null, {}, true);
+  applyToCache(changes);
+  emitLocalChange();
+  return { ...incoming, revision: revision ?? 0 };
+}
+
+function dateStamp(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Descarga un respaldo .json con todos los datos (mismo formato que MediGestión). */
+export async function downloadBackup(): Promise<void> {
+  const snap = await loadDb();
+  const body = JSON.stringify({ version: 2, ...snap, exportedAt: new Date().toISOString() });
+  const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
-  a.href = '/api/backup';
-  a.download = '';
+  a.href = url;
+  a.download = `CareApp_respaldo_${dateStamp()}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

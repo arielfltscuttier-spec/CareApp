@@ -1,0 +1,150 @@
+/**
+ * Inicio de sesión con Google (Google Identity Services) para guardar los datos
+ * en la carpeta oculta de la app dentro del Google Drive del propio médico.
+ * La app solo pide acceso a su carpeta privada (drive.appdata), no a los archivos del usuario.
+ */
+
+const SCOPES = [
+  'https://www.googleapis.com/auth/drive.appdata',
+  'https://www.googleapis.com/auth/userinfo.email',
+].join(' ');
+
+const SS_TOKEN = 'careapp_google_token';
+const LS_EMAIL = 'careapp_google_email';
+
+export const GOOGLE_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
+
+export function googleConfigured(): boolean {
+  return Boolean(GOOGLE_CLIENT_ID);
+}
+
+interface Token {
+  access_token: string;
+  expires_at: number; // ms
+}
+
+let token: Token | null = readStoredToken();
+let scriptPromise: Promise<void> | null = null;
+
+function readStoredToken(): Token | null {
+  try {
+    const raw = sessionStorage.getItem(SS_TOKEN);
+    if (!raw) return null;
+    const t = JSON.parse(raw) as Token;
+    return t?.access_token && t.expires_at > Date.now() + 60_000 ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeToken(t: Token | null) {
+  token = t;
+  try {
+    if (t) sessionStorage.setItem(SS_TOKEN, JSON.stringify(t));
+    else sessionStorage.removeItem(SS_TOKEN);
+  } catch {
+    /* ignorar */
+  }
+}
+
+export function savedEmail(): string {
+  try {
+    return localStorage.getItem(LS_EMAIL) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setSavedEmail(email: string) {
+  try {
+    if (email) localStorage.setItem(LS_EMAIL, email);
+    else localStorage.removeItem(LS_EMAIL);
+  } catch {
+    /* ignorar */
+  }
+}
+
+function loadScript(): Promise<void> {
+  if ((window as any).google?.accounts?.oauth2) return Promise.resolve();
+  if (scriptPromise) return scriptPromise;
+  scriptPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => {
+      scriptPromise = null;
+      reject(new Error('No se pudo cargar el inicio de sesión de Google. Revise la conexión a internet.'));
+    };
+    document.head.appendChild(s);
+  });
+  return scriptPromise;
+}
+
+/** Hay un permiso vigente de Google en esta pestaña (no hace falta abrir ventana). */
+export function hasValidToken(): boolean {
+  return Boolean(token && token.expires_at > Date.now() + 60_000);
+}
+
+/**
+ * Devuelve un permiso de acceso válido. Con `interactive` abre la ventana de Google
+ * (debe llamarse desde un clic del usuario, si no el navegador la bloquea).
+ */
+export async function getAccessToken(interactive: boolean): Promise<string> {
+  if (hasValidToken()) return token!.access_token;
+  if (!interactive) throw new NeedsLoginError();
+  if (!GOOGLE_CLIENT_ID) throw new Error('Falta configurar VITE_GOOGLE_CLIENT_ID (ver LEEME).');
+  await loadScript();
+  const google = (window as any).google;
+  return new Promise<string>((resolve, reject) => {
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPES,
+      login_hint: savedEmail() || undefined,
+      callback: (resp: any) => {
+        if (resp?.error || !resp?.access_token) {
+          reject(new Error(resp?.error_description || resp?.error || 'Google no dio acceso.'));
+          return;
+        }
+        storeToken({ access_token: resp.access_token, expires_at: Date.now() + Number(resp.expires_in || 3600) * 1000 });
+        resolve(resp.access_token);
+      },
+      error_callback: (err: any) => reject(new Error(err?.message || 'Se cerró la ventana de Google.')),
+    });
+    client.requestAccessToken({ prompt: savedEmail() ? '' : 'consent' });
+  });
+}
+
+/** Correo de la cuenta de Google conectada. */
+export async function fetchEmail(accessToken: string): Promise<string> {
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`Google respondió ${res.status} al pedir la cuenta.`);
+  const data = await res.json();
+  const email = String(data?.email || '').toLowerCase();
+  setSavedEmail(email);
+  return email;
+}
+
+export function forgetToken() {
+  storeToken(null);
+}
+
+export function signOut() {
+  const t = token?.access_token;
+  storeToken(null);
+  setSavedEmail('');
+  try {
+    if (t) (window as any).google?.accounts?.oauth2?.revoke?.(t, () => undefined);
+  } catch {
+    /* ignorar */
+  }
+}
+
+export class NeedsLoginError extends Error {
+  constructor() {
+    super('Hay que volver a conectar la cuenta de Google.');
+    this.name = 'NeedsLoginError';
+  }
+}
