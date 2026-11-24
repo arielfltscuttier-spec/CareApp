@@ -1,5 +1,6 @@
 import type { Patient } from '../types/clinical';
 import type { CompanyPreset } from '../types/occupational';
+import type { Appointment } from '../types/agenda';
 import { calculateAgeFromBirthDate } from '../types/clinical';
 import { DoctorProfile, mergeDoctor } from '../config/doctor';
 import {
@@ -11,6 +12,7 @@ export interface DbSnapshot {
   patients: Patient[];
   companies: CompanyPreset[];
   settings: DoctorProfile;
+  appointments: Appointment[];
 }
 
 export type SaveResult =
@@ -74,7 +76,16 @@ export function normalizeSnapshot(raw: any): DbSnapshot {
     patients: stripped.patients,
     companies: stripped.companies,
     settings: mergeDoctor(raw?.settings),
+    appointments: Array.isArray(raw?.appointments) ? raw.appointments.filter((a: any) => a && a.id && a.date) : [],
   };
+}
+
+/** Los turnos se guardan por mes: un registro 'a:aaaa-mm' por cada mes con turnos. */
+export function agendaKey(date: string): RecordKey {
+  return `a:${String(date || '').slice(0, 7)}`;
+}
+export function isAgendaKey(key: RecordKey): boolean {
+  return key.startsWith('a:');
 }
 
 /** Arma la foto completa de los datos a partir de los registros guardados en el dispositivo. */
@@ -82,13 +93,15 @@ function snapshotFromRecords(records: StoredRecord[], revision: number): DbSnaps
   const patients: Patient[] = [];
   let companies: CompanyPreset[] = [];
   let settings: any = undefined;
+  const appointments: Appointment[] = [];
   for (const r of records) {
     if (r.deleted || r.data == null) continue;
     if (isPatientKey(r.key)) patients.push(r.data);
+    else if (isAgendaKey(r.key)) appointments.push(...(Array.isArray(r.data) ? r.data : []));
     else if (r.key === 'companies') companies = Array.isArray(r.data) ? r.data : [];
     else if (r.key === 'settings') settings = r.data;
   }
-  return normalizeSnapshot({ revision, patients, companies, settings });
+  return normalizeSnapshot({ revision, patients, companies, settings, appointments });
 }
 
 /** Lo último guardado de cada registro (texto), para detectar qué cambió sin releer todo. */
@@ -139,6 +152,13 @@ function diffRecords(snapshot: Omit<DbSnapshot, 'revision'>, now: string, replac
   }
   put('companies', snapshot.companies);
   put('settings', snapshot.settings);
+  const byMonth = new Map<RecordKey, Appointment[]>();
+  for (const a of snapshot.appointments || []) {
+    const k = agendaKey(a.date);
+    if (!byMonth.has(k)) byMonth.set(k, []);
+    byMonth.get(k)!.push(a);
+  }
+  for (const [k, list] of byMonth) put(k, list);
   for (const key of savedJson.keys()) {
     if (!seen.has(key)) out.push({ key, data: null, deleted: true, updatedAt: now, dirty: true });
   }
@@ -189,7 +209,10 @@ export async function restoreDb(json: unknown): Promise<DbSnapshot> {
   // Copia de seguridad de lo que había antes, dentro del mismo dispositivo.
   const before = await loadDb();
   if (before.patients.length > 0) await setMeta('preRestoreCopy', { ...before, savedAt: new Date().toISOString() });
-  const incoming = normalizeSnapshot({ ...raw, revision: 0 });
+  // Los respaldos de MediGestión no traen agenda: se conserva la que ya había.
+  // Tampoco traen horarios ni precios por lugar: se conservan los de este equipo.
+  const settings = raw.settings && typeof raw.settings === 'object' && !raw.settings.places ? { ...raw.settings, places: before.settings.places } : raw.settings;
+  const incoming = normalizeSnapshot({ ...raw, settings, appointments: Array.isArray(raw.appointments) ? raw.appointments : before.appointments, revision: 0 });
   const changes = diffRecords(incoming, new Date().toISOString(), true);
   const revision = await writeRecords(changes, null, {}, true);
   applyToCache(changes);

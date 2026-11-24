@@ -68,6 +68,12 @@ export interface ConsultationRecord {
   procedures?: ProcedureCost[];
   nextVisit?: string; // aaaa-mm-dd
   editedAt?: string;
+  placeId?: string;        // lugar donde se atendió ('personal' o id del membrete)
+  visitType?: 'consulta' | 'control';
+  coverageId?: string;     // particular, social, seguro…
+  coverageName?: string;
+  paysLater?: boolean;     // lo paga el seguro después (planilla de control)
+  paidAt?: string;         // aaaa-mm-dd: cuándo pagó el seguro
 }
 
 export interface Patient {

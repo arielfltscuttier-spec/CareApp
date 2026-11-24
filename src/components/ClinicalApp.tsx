@@ -22,6 +22,8 @@ import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAn
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { useDoctor } from '../config/doctor';
+import type { DoctorProfile } from '../config/doctor';
+import { PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
 import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
 
 type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -31,6 +33,7 @@ interface Props {
   onSavePatients: (patients: Patient[]) => void;
   notify: Notify;
   onOpenHospital?: (f?: HospitalFocus) => void;
+  initialPatientId?: string; // abrir directamente la ficha (desde la agenda)
 }
 
 // ---------------------------------------------------------------
@@ -83,10 +86,39 @@ interface ConsultationDraft {
   activeAntecedents: StructuredAntecedent[];
   consultationFee: string;
   proceduresFee: string;
+  placeId: string;
+  visitType: VisitType;
+  coverageId: string;
+  paidAt?: string;
 }
 
-const newDraft = (patient: Patient, fee: number): ConsultationDraft => ({
+/** Consulta o control: control si tuvo una consulta en los últimos 30 días. */
+function guessVisitType(patient: Patient): VisitType {
+  const last = patient.history?.[0]?.date;
+  const iso = last ? ddmmToIso(last) : '';
+  if (!iso) return 'consulta';
+  const days = (Date.now() - dateFromIso(iso).getTime()) / 86400000;
+  return days >= 0 && days <= 30 ? 'control' : 'consulta';
+}
+
+/** Precio que corresponde al lugar, la cobertura y el tipo de visita. */
+function feeFor(profile: DoctorProfile, placeId: string, coverageId: string, type: VisitType): string {
+  const ps = placeSettings(profile, placeId);
+  if (ps.kind === 'publico') return '';
+  const fee = coverageFee(ps.coverages.find(c => c.id === coverageId), type);
+  return fee ? String(fee) : '';
+}
+
+const newDraft = (patient: Patient, profile: DoctorProfile): ConsultationDraft => {
+  const placeId = todayWorkplace();
+  const ps = placeSettings(profile, placeId);
+  const coverageId = ps.coverages[0]?.id || '';
+  const visitType = guessVisitType(patient);
+  return {
   id: null,
+  placeId,
+  visitType,
+  coverageId,
   date: todayStr(),
   motive: '', hpi: '', physicalExam: '',
   vitals: emptyVitals(),
@@ -97,9 +129,10 @@ const newDraft = (patient: Patient, fee: number): ConsultationDraft => ({
   goals: '',
   nextVisit: '',
   activeAntecedents: JSON.parse(JSON.stringify(patient.structuredAntecedents || [])),
-  consultationFee: fee ? String(fee) : '',
+  consultationFee: feeFor(profile, placeId, coverageId, visitType),
   proceduresFee: '',
-});
+  };
+};
 
 const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
   id: r.id,
@@ -115,6 +148,10 @@ const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
   activeAntecedents: JSON.parse(JSON.stringify(r.activeAntecedents || [])),
   consultationFee: String(r.costs?.consultation ?? r.costTotal ?? ''),
   proceduresFee: String(r.costs?.procedures ?? ''),
+  placeId: r.placeId || PERSONAL_PLACE,
+  visitType: r.visitType || 'consulta',
+  coverageId: r.coverageId || '',
+  paidAt: r.paidAt,
 });
 
 const draftHasContent = (d: ConsultationDraft) =>
@@ -288,10 +325,10 @@ const PatientFormModal: React.FC<{
 // Componente principal
 // ---------------------------------------------------------------
 
-export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital }) => {
+export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId }) => {
   const profile = useDoctor();
-  const [view, setView] = useState<'home' | 'patient' | 'consult'>('home');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view, setView] = useState<'home' | 'patient' | 'consult'>(initialPatientId ? 'patient' : 'home');
+  const [selectedId, setSelectedId] = useState<string | null>(initialPatientId || null);
   const [search, setSearch] = useState('');
   const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: false, patient: null });
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
@@ -389,11 +426,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         if (raw) restored = JSON.parse(raw);
       } catch { /* ignorar */ }
       if (restored && draftHasContent(restored) && window.confirm('Hay una consulta sin terminar de este paciente (borrador automático). ¿Desea recuperarla?\n\nAceptar = recuperar · Cancelar = empezar de cero')) {
-        setDraft({ ...newDraft(patient, profile.defaultFee), ...restored, id: null, activeAntecedents: mergeAntecedents(restored.activeAntecedents || [], patient.structuredAntecedents || []) });
+        setDraft({ ...newDraft(patient, profile), ...restored, id: null, activeAntecedents: mergeAntecedents(restored.activeAntecedents || [], patient.structuredAntecedents || []) });
         setDirty(true);
       } else {
         clearStoredDraft(patient.id);
-        setDraft(newDraft(patient, profile.defaultFee));
+        setDraft(newDraft(patient, profile));
         setDirty(false);
       }
     }
@@ -433,8 +470,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   };
 
   const buildRecord = (d: ConsultationDraft): ConsultationRecord => {
-    const cons = Number(String(d.consultationFee).replace(/\D/g, '')) || 0;
-    const proc = Number(String(d.proceduresFee).replace(/\D/g, '')) || 0;
+    const ps = placeSettings(profile, d.placeId);
+    const isPublic = ps.kind === 'publico';
+    const cov = isPublic ? undefined : ps.coverages.find(c => c.id === d.coverageId);
+    const cons = isPublic ? 0 : Number(String(d.consultationFee).replace(/\D/g, '')) || 0;
+    const proc = isPublic ? 0 : Number(String(d.proceduresFee).replace(/\D/g, '')) || 0;
     return {
       id: d.id ?? Date.now(),
       date: d.date,
@@ -452,6 +492,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       activeAntecedents: d.activeAntecedents,
       nextVisit: d.nextVisit || undefined,
       editedAt: d.id !== null ? new Date().toISOString() : undefined,
+      placeId: d.placeId || PERSONAL_PLACE,
+      visitType: d.visitType,
+      coverageId: cov?.id,
+      coverageName: cov?.name,
+      paysLater: cov ? cov.paysLater : undefined,
+      paidAt: cov?.paysLater ? d.paidAt : undefined,
     };
   };
 
@@ -915,11 +961,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div><label className={labelCls}>Indicaciones / recomendaciones al paciente</label><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div><label className={labelCls}>Próxima visita</label><input type="date" className={inputCls} value={draft.nextVisit} onChange={e => patchDraft({ nextVisit: e.target.value })} /></div>
-          <div><label className={labelCls}>Honorarios consulta (Gs.)</label><input className={inputCls} value={draft.consultationFee} onChange={e => patchDraft({ consultationFee: e.target.value })} inputMode="numeric" /></div>
-          <div><label className={labelCls}>Procedimientos (Gs.)</label><input className={inputCls} value={draft.proceduresFee} onChange={e => patchDraft({ proceduresFee: e.target.value })} inputMode="numeric" /></div>
+          <div className="sm:col-span-3"><label className={labelCls}>Próxima visita</label><input type="date" className={inputCls} value={draft.nextVisit} onChange={e => patchDraft({ nextVisit: e.target.value })} /></div>
         </div>
       </section>
+
+      <BillingSection draft={draft} profile={profile} onPatch={patchDraft} />
 
       <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify}
         onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
@@ -940,6 +986,66 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       />
       {printModal}
     </div>
+  );
+};
+
+
+/** Lugar, consulta/control, cobertura y precio de la consulta. */
+const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfile; onPatch: (p: Partial<ConsultationDraft>) => void }> = ({ draft, profile, onPatch }) => {
+  const ps = placeSettings(profile, draft.placeId);
+  const isPublic = ps.kind === 'publico';
+  const cov = ps.coverages.find(c => c.id === draft.coverageId);
+  const change = (patch: Partial<Pick<ConsultationDraft, 'placeId' | 'visitType' | 'coverageId'>>) => {
+    const next = { placeId: draft.placeId, visitType: draft.visitType, coverageId: draft.coverageId, ...patch };
+    if (patch.placeId !== undefined) {
+      const nps = placeSettings(profile, next.placeId);
+      if (!nps.coverages.some(c => c.id === next.coverageId)) next.coverageId = nps.coverages[0]?.id || '';
+    }
+    onPatch({ ...next, consultationFee: feeFor(profile, next.placeId, next.coverageId, next.visitType) });
+  };
+  return (
+    <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <h3 className="font-bold text-slate-900 text-sm">Atención y cobro</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label className={labelCls}>Lugar</label>
+          <select className={inputCls} value={draft.placeId} onChange={e => change({ placeId: e.target.value })}>
+            {listPlaces(profile).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Tipo</label>
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg">
+            {(['consulta', 'control'] as const).map(t => (
+              <button key={t} type="button" onClick={() => change({ visitType: t })} className={`py-1.5 rounded-md text-xs font-bold capitalize ${draft.visitType === t ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500'}`}>{t}</button>
+            ))}
+          </div>
+        </div>
+        {isPublic ? (
+          <p className="text-xs text-slate-500 self-end pb-2">Lugar público: queda registrado como atendido, sin cobro.</p>
+        ) : (
+          <div>
+            <label className={labelCls}>Cobertura</label>
+            {ps.coverages.length ? (
+              <select className={inputCls} value={draft.coverageId} onChange={e => change({ coverageId: e.target.value })}>
+                {ps.coverages.map(c => <option key={c.id} value={c.id}>{c.name || 'Sin nombre'}{c.paysLater ? ' (paga después)' : ''}</option>)}
+              </select>
+            ) : (
+              <p className="text-xs text-slate-500 pt-2">Sin precios cargados para este lugar (se configuran en el lugar de trabajo).</p>
+            )}
+          </div>
+        )}
+      </div>
+      {!isPublic ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div><label className={labelCls}>Honorarios {draft.visitType} (Gs.)</label><input className={inputCls} value={draft.consultationFee} onChange={e => onPatch({ consultationFee: e.target.value })} inputMode="numeric" /></div>
+          <div><label className={labelCls}>Procedimientos (Gs.)</label><input className={inputCls} value={draft.proceduresFee} onChange={e => onPatch({ proceduresFee: e.target.value })} inputMode="numeric" /></div>
+          {cov?.paysLater ? (
+            <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 self-end">{cov.name} paga después: esta consulta queda en la planilla de cobros{draft.paidAt ? ` (pagada el ${draft.paidAt.split('-').reverse().join('/')})` : ''}.</p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 };
 

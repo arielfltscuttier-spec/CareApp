@@ -3,6 +3,8 @@ import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, 
 import type { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { fetchEmail, getAccessToken, savedEmail } from '../services/googleAuth';
+import { PracticeEditor } from './PracticeEditor';
+import { placeSettings } from '../config/practice';
 import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBiometrics } from '../services/appLock';
 
 /* ------------------------------------------------------------------ */
@@ -220,14 +222,17 @@ const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, 
   </label>
 );
 
-const PlaceEditor: React.FC<{
+export const PlaceEditor: React.FC<{
   profile: DoctorProfile;
   placeId: string;
+  initialTab?: 'membrete' | 'atencion';
   onSave: (p: DoctorProfile) => void;
   onClose: () => void;
   notify: (m: string, t?: 'info' | 'success' | 'error') => void;
-}> = ({ profile, placeId, onSave, onClose, notify }) => {
+}> = ({ profile, placeId, initialTab = 'membrete', onSave, onClose, notify }) => {
   const [form, setForm] = useState<DoctorProfile>(profile);
+  const [tab, setTab] = useState<'membrete' | 'atencion'>(initialTab);
+  const practice = placeSettings(form, placeId);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isPersonal = placeId === PERSONAL_ID;
   const lh = form.letterheads.find(l => l.id === placeId);
@@ -248,8 +253,18 @@ const PlaceEditor: React.FC<{
           <h2 className="text-lg font-bold text-slate-900">{isPersonal ? 'Consultorio particular' : lh?.name || 'Lugar de trabajo'}</h2>
           <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-900" aria-label="Cerrar"><X size={20} /></button>
         </div>
+        <div className="px-5 pt-4">
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl text-sm font-semibold">
+            {([['membrete', 'Membrete y firma'], ['atencion', 'Atención y precios']] as const).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setTab(k)} className={`py-1.5 rounded-lg ${tab === k ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div className="p-5 flex flex-col gap-5">
-          {isPersonal ? (
+          {tab === 'atencion' ? (
+            <PracticeEditor value={practice} onChange={v => setForm(f => ({ ...f, places: { ...(f.places || {}), [placeId]: v } }))} />
+          ) : null}
+          {tab !== 'membrete' ? null : isPersonal ? (
             <>
               <p className="text-sm text-slate-600">Tu membrete personal: sale en recetas e informes cuando trabajas en tu consultorio.</p>
               <div className="grid sm:grid-cols-2 gap-3">
@@ -289,12 +304,12 @@ const PlaceEditor: React.FC<{
             </>
           ) : null}
 
-          <div className="border-t border-slate-200 pt-4 grid sm:grid-cols-[1fr_1.2fr] gap-4 items-start">
+          {tab === 'membrete' ? <div className="border-t border-slate-200 pt-4 grid sm:grid-cols-[1fr_1.2fr] gap-4 items-start">
             <ImagePick label="Tu sello personal" value={form.stamp} onChange={v => set({ stamp: v })} max={600} onError={err} />
             <p className="text-xs text-slate-500 leading-relaxed sm:pt-6">
               El sello es siempre el tuyo: una foto de tu sello físico. Se carga una sola vez y sale al lado de la firma en todos los lugares.
             </p>
-          </div>
+          </div> : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             {!isPersonal ? (

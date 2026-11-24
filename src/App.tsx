@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
-  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin,
+  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt,
 } from 'lucide-react';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
@@ -9,8 +9,12 @@ import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
+import { AgendaModule } from './components/AgendaModule';
+import { BillingModule } from './components/BillingModule';
+import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
+import type { Appointment } from './types/agenda';
 import { DoctorContext, DoctorProfile, mergeDoctor } from './config/doctor';
 import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
@@ -40,9 +44,9 @@ function initialEntry(): Entry {
   return 'app';
 }
 
-type Module = 'home' | 'clinical' | 'occupational' | 'hospital';
+type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing';
 type SaveState = { state: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'; at?: string; message?: string };
-type Data = { patients: Patient[]; companies: CompanyPreset[]; settings: DoctorProfile };
+type Data = { patients: Patient[]; companies: CompanyPreset[]; settings: DoctorProfile; appointments: Appointment[] };
 
 const LS_LAST_BACKUP = 'medigestion_last_backup';
 
@@ -131,8 +135,10 @@ export default function App() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [companies, setCompanies] = useState<CompanyPreset[]>([]);
   const [settings, setSettings] = useState<DoctorProfile>(mergeDoctor());
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [saveState, setSaveState] = useState<SaveState>({ state: 'idle' });
   const [showSettings, setShowSettings] = useState(false);
+  const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number }>({ n: 0 });
   const [hospitalFocus, setHospitalFocus] = useState<HospitalFocus | null>(null);
   const [hospitalKey, setHospitalKey] = useState(0);
   const openHospital = useCallback((f?: HospitalFocus) => {
@@ -143,7 +149,7 @@ export default function App() {
   const [backupTick, setBackupTick] = useState(0);
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: string }>>([]);
 
-  const latest = useRef<Data>({ patients: [], companies: [], settings: mergeDoctor() });
+  const latest = useRef<Data>({ patients: [], companies: [], settings: mergeDoctor(), appointments: [] });
   const revisionRef = useRef(0);
   const localVersion = useRef(0);
   const savedVersion = useRef(0);
@@ -157,13 +163,14 @@ export default function App() {
   }, []);
 
   const applySnapshot = useCallback((snap: DbSnapshot) => {
-    latest.current = { patients: snap.patients, companies: snap.companies, settings: snap.settings };
+    latest.current = { patients: snap.patients, companies: snap.companies, settings: snap.settings, appointments: snap.appointments };
     revisionRef.current = snap.revision;
     localVersion.current = 0;
     savedVersion.current = 0;
     setPatients(snap.patients);
     setCompanies(snap.companies);
     setSettings(snap.settings);
+    setAppointments(snap.appointments);
   }, []);
 
   // ------------------------------------------------------------------
@@ -209,6 +216,7 @@ export default function App() {
       setPatients(next.patients);
       setCompanies(next.companies);
       setSettings(next.settings);
+      setAppointments(next.appointments);
       localVersion.current += 1;
       flush();
     },
@@ -249,10 +257,16 @@ export default function App() {
         ? ch.snapshot.companies
         : mergeById(cur.companies, ch.snapshot.companies);
     const nextSettings = ch.settings && cur.settings === base.settings ? ch.snapshot.settings : cur.settings;
-    latest.current = { patients, companies, settings: nextSettings };
+    const nextAppointments = !ch.appointments
+      ? cur.appointments
+      : cur.appointments === base.appointments
+        ? ch.snapshot.appointments
+        : mergeById(cur.appointments, ch.snapshot.appointments);
+    latest.current = { patients, companies, settings: nextSettings, appointments: nextAppointments };
     setPatients(patients);
     setCompanies(companies);
     setSettings(nextSettings);
+    setAppointments(nextAppointments);
   }, []);
 
   const syncRef = useRef<DriveSync<Data> | null>(null);
@@ -498,6 +512,8 @@ export default function App() {
       : settings.letterheads.find(l => l.id === workplace)?.name || 'Consultorio particular';
 
   const stats = homeStats(patients);
+  const todayIso = isoDay();
+  const apptsToday = appointments.filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado').length;
 
   return (
     <DoctorContext.Provider value={settings}>
@@ -516,8 +532,10 @@ export default function App() {
           <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             {([
               ['clinical', 'Consultorio', Stethoscope],
+              ['agenda', 'Agenda', CalendarDays],
               ['occupational', 'Salud laboral', HardHat],
               ['hospital', 'Internación', BedDouble],
+              ['billing', 'Cobros', Receipt],
             ] as const).map(([key, label, Icon]) => (
               <button
                 key={key}
@@ -584,8 +602,9 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[
+                  { n: apptsToday, label: apptsToday === 1 ? 'turno hoy' : 'turnos hoy', go: () => setActiveModule('agenda') },
                   { n: stats.consultsToday, label: 'consultas hoy', go: () => setActiveModule('clinical') },
                   { n: stats.activeAdmissions, label: stats.activeAdmissions === 1 ? 'internado' : 'internados', go: () => openHospital() },
                   { n: stats.occupationalMonth, label: 'laborales este mes', go: () => setActiveModule('occupational') },
@@ -608,11 +627,13 @@ export default function App() {
                 </div>
               )}
 
-              <div className="grid md:grid-cols-3 gap-4">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[
                   { title: 'Consultorio', desc: 'Fichas, consulta con signos vitales y CIE-10, recetas, estudios e historia clínica.', Icon: HeartPulse, go: () => setActiveModule('clinical') },
                   { title: 'Salud laboral', desc: 'Evaluaciones por empresa, nómina desde Excel y certificado de aptitud.', Icon: HardHat, go: () => setActiveModule('occupational') },
                   { title: 'Internación', desc: 'Evolución diaria, indicaciones, alta, epicrisis y pre-quirúrgico.', Icon: BedDouble, go: () => openHospital() },
+                  { title: 'Agenda', desc: 'Turnos con hora o por orden de llegada, horarios por lugar y recordatorio por WhatsApp.', Icon: CalendarDays, go: () => setActiveModule('agenda') },
+                  { title: 'Cobros de seguros', desc: 'Planillas por seguro y lugar: lo pendiente y lo cobrado, en Excel o impreso.', Icon: Receipt, go: () => setActiveModule('billing') },
                 ].map(m => (
                   <button
                     key={m.title}
@@ -636,8 +657,21 @@ export default function App() {
           )}
 
           {activeModule === 'clinical' && (
-            <ClinicalApp patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
+            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
           )}
+
+          {activeModule === 'agenda' && (
+            <AgendaModule
+              appointments={appointments}
+              patients={patients}
+              onSave={list => persist({ appointments: list })}
+              onSaveProfile={p => persist({ settings: p })}
+              onOpenPatient={id => { setClinicalFocus(f => ({ id, n: f.n + 1 })); setActiveModule('clinical'); }}
+              notify={notify}
+            />
+          )}
+
+          {activeModule === 'billing' && <BillingModule patients={patients} onSavePatients={handleSavePatients} notify={notify} />}
 
           {activeModule === 'hospital' && (
             <HospitalModule key={hospitalKey} patients={patients} onSavePatients={handleSavePatients} notify={notify} focus={hospitalFocus} />

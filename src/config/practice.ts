@@ -1,0 +1,119 @@
+/**
+ * Cómo trabaja el médico en cada lugar: si cobra o no (público), sus coberturas
+ * (particular, social, cada seguro) con precio de consulta y de control, y sus horarios.
+ */
+import type { DoctorProfile } from './doctor';
+
+export type PlaceKind = 'privado' | 'publico';
+export type VisitType = 'consulta' | 'control';
+
+export interface Coverage {
+  id: string;
+  name: string;       // Particular, Social, nombre del seguro o prepaga
+  consult: number;    // Gs.
+  control: number;    // Gs.
+  paysLater: boolean; // lo paga el seguro después: entra en la planilla de control
+}
+
+export interface WorkSchedule {
+  id: string;
+  days: number[];        // 0 = domingo … 6 = sábado
+  from: string;          // HH:MM
+  to: string;            // HH:MM
+  mode: 'hora' | 'llegada'; // turnos con hora fija u orden de llegada
+  slotMinutes: number;   // duración de cada turno (modo hora)
+}
+
+export interface PlaceSettings {
+  kind: PlaceKind;
+  coverages: Coverage[];
+  schedules: WorkSchedule[];
+}
+
+export const PERSONAL_PLACE = 'personal';
+export const SS_WORKPLACE = 'careapp_workplace_today';
+export const DAY_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+export const DAY_LONG = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+export function newId(prefix = 'x'): string {
+  return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function defaultPlaceSettings(profile: DoctorProfile, placeId: string): PlaceSettings {
+  const name = placeName(profile, placeId);
+  const looksPublic = placeId !== PERSONAL_PLACE && /hospital|ministerio|mspbs|puesto de salud|usf|centro de salud/i.test(name);
+  return {
+    kind: looksPublic ? 'publico' : 'privado',
+    coverages: looksPublic ? [] : [{ id: 'particular', name: 'Particular', consult: profile.defaultFee || 0, control: profile.defaultFee || 0, paysLater: false }],
+    schedules: [],
+  };
+}
+
+export function placeSettings(profile: DoctorProfile, placeId: string | null | undefined): PlaceSettings {
+  const id = placeId || PERSONAL_PLACE;
+  const s = profile.places?.[id];
+  const base = defaultPlaceSettings(profile, id);
+  if (!s) return base;
+  return {
+    kind: s.kind === 'publico' ? 'publico' : 'privado',
+    coverages: Array.isArray(s.coverages) ? s.coverages : base.coverages,
+    schedules: Array.isArray(s.schedules) ? s.schedules : [],
+  };
+}
+
+export function placeName(profile: DoctorProfile, placeId: string | null | undefined): string {
+  if (!placeId || placeId === PERSONAL_PLACE) return 'Consultorio particular';
+  return profile.letterheads.find(l => l.id === placeId)?.name || 'Lugar sin nombre';
+}
+
+export function listPlaces(profile: DoctorProfile): Array<{ id: string; name: string }> {
+  return [{ id: PERSONAL_PLACE, name: 'Consultorio particular' }, ...profile.letterheads.map(l => ({ id: l.id, name: l.name }))];
+}
+
+export function coverageFee(c: Coverage | undefined, type: VisitType): number {
+  if (!c) return 0;
+  return type === 'control' ? c.control : c.consult;
+}
+
+/** Lugar elegido hoy en "¿Dónde trabajas hoy?". */
+export function todayWorkplace(): string {
+  try {
+    return sessionStorage.getItem(SS_WORKPLACE) || PERSONAL_PLACE;
+  } catch {
+    return PERSONAL_PLACE;
+  }
+}
+
+export function formatGs(n: number | undefined | null): string {
+  const v = Math.round(Number(n) || 0);
+  return `Gs. ${v.toLocaleString('es-PY')}`;
+}
+
+export function parseGs(s: string | number): number {
+  return Number(String(s ?? '').replace(/\D/g, '')) || 0;
+}
+
+export function minutes(hhmm: string): number {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+
+export function hhmm(min: number): string {
+  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+}
+
+/** aaaa-mm-dd en hora local. */
+export function isoDay(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function dateFromIso(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+/** dd/mm/aaaa (formato de las consultas) → aaaa-mm-dd. */
+export function ddmmToIso(s: string): string {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s || '');
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}

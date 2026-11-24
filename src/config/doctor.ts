@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { PlaceSettings } from './practice';
 import { LOGO_CLINIC_CENTER, LOGO_HDPF, LOGO_MSPBS_BANNER } from '../data/defaultLogos';
 
 /** Membrete de una institución (sanatorio, hospital). El membrete "Personal" es el del propio médico. */
@@ -28,6 +29,7 @@ export interface DoctorProfile {
   legalHeader: string; // línea legal en la cabecera del certificado laboral
   legalFooter: string; // línea legal al pie del certificado laboral
   letterheads: Letterhead[];
+  places: Record<string, PlaceSettings>; // atención y precios por lugar (id del membrete o 'personal')
 }
 
 export const DEFAULT_DOCTOR: DoctorProfile = {
@@ -45,6 +47,7 @@ export const DEFAULT_DOCTOR: DoctorProfile = {
   defaultFee: 150000,
   legalHeader: 'REPÚBLICA DEL PARAGUAY • MTESS • IPS • LEY N° 5804/17',
   legalFooter: 'Documento válido según Decreto N° 14390/92 y Ley 5804/17 - Paraguay.',
+  places: {},
   letterheads: [
     { id: 'clinic-center', name: 'Sanatorio Clinic Center', title: 'SANATORIO CLINIC CENTER', lines: '', logo: '', logoRight: LOGO_CLINIC_CENTER },
     { id: 'hdpf', name: 'Hospital Distrital de Presidente Franco', title: '', lines: '', logo: LOGO_MSPBS_BANNER, logoRight: LOGO_HDPF },
@@ -54,6 +57,7 @@ export const DEFAULT_DOCTOR: DoctorProfile = {
 export function mergeDoctor(partial?: Partial<DoctorProfile> | null): DoctorProfile {
   const merged = { ...DEFAULT_DOCTOR, ...(partial || {}) };
   if (!Array.isArray(merged.letterheads)) merged.letterheads = DEFAULT_DOCTOR.letterheads;
+  if (!merged.places || typeof merged.places !== 'object') merged.places = {};
   return merged;
 }
 

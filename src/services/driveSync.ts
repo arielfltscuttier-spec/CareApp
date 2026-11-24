@@ -8,7 +8,7 @@ import { mergeById, mergePatient } from '../utils/merge';
 import {
   getAllRecords, getMeta, getRevision, isPatientKey, markSynced, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
-import { loadDb, DbSnapshot } from './dbService';
+import { loadDb, DbSnapshot, isAgendaKey } from './dbService';
 import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail } from './googleAuth';
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -27,6 +27,7 @@ export interface RemoteChanges {
   patientIds: Set<string>; // pacientes que cambiaron (o se borraron) desde Drive
   companies: boolean;
   settings: boolean;
+  appointments: boolean;
 }
 
 export interface SyncHooks<B> {
@@ -158,7 +159,7 @@ function mergeRecord(local: StoredRecord, remote: StoredRecord, now: string): St
     const b: Patient = { ...remote.data, updatedAt: remote.updatedAt };
     return { ...base, data: mergePatient(a, b) };
   }
-  if (local.key === 'companies') {
+  if (local.key === 'companies' || isAgendaKey(local.key)) {
     const localNewer = local.updatedAt >= remote.updatedAt;
     const [first, second] = localNewer ? [local.data, remote.data] : [remote.data, local.data];
     return { ...base, data: mergeById(first || [], second || []) };
@@ -292,12 +293,14 @@ export class DriveSync<B> {
         const patientIds = new Set<string>();
         let companies = false;
         let settings = false;
+        let appointments = false;
         for (const w of writes) {
+          if (isAgendaKey(w.key)) appointments = true;
           if (isPatientKey(w.key)) patientIds.add(w.key.slice(2));
           else if (w.key === 'companies') companies = true;
           else if (w.key === 'settings') settings = true;
         }
-        this.hooks.apply(baseline, { snapshot, patientIds, companies, settings });
+        this.hooks.apply(baseline, { snapshot, patientIds, companies, settings, appointments });
       });
     }
 
