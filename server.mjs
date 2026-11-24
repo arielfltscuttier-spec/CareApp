@@ -673,7 +673,7 @@ server.on('error', err => {
 
 server.listen(PORT, HOST, () => {
   console.log('==============================================');
-  console.log(' MediGestión PRO funcionando');
+  console.log(' CareApp funcionando');
   console.log(` Abra en el navegador:  http://localhost:${PORT}`);
   console.log(` Datos guardados en:    ${DB_FILE}`);
   console.log(` Pacientes cargados:    ${db.patients.length}`);
