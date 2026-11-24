@@ -1,0 +1,163 @@
+/* =====================================================================
+   DOCUMENTOS IMPRIMIBLES (recetas, órdenes, historia clínica, certificados)
+   Una sola definición de estilos: la vista previa, la impresión y el
+   "Guardar como PDF" usan exactamente el mismo documento.
+   ===================================================================== */
+
+#print-root { display: none; }
+
+.doc-sheet {
+  background: #fff;
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10pt;
+  line-height: 1.35;
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 14mm 16mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+}
+.doc-sheet * { box-sizing: border-box; }
+.doc-sheet.doc-flow { display: block; }
+.doc-sheet img { display: block; max-width: none; }
+.doc-body { flex: 1 1 auto; }
+
+.doc-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 10px; }
+.doc-brand { display: flex; align-items: center; gap: 12px; }
+.doc-logo { height: 62px; width: auto; max-width: 110px; object-fit: contain; }
+.doc-name { font-size: 14pt; font-weight: 800; text-transform: uppercase; margin: 0; }
+.doc-sub { font-size: 9.5pt; font-weight: 600; color: #333; margin: 1px 0 0; }
+.doc-small { font-size: 8.5pt; color: #555; margin: 1px 0 0; }
+.doc-right { text-align: right; }
+.doc-tag { display: inline-block; border: 1px solid #111; padding: 3px 8px; font-size: 9pt; font-weight: 800; text-transform: uppercase; background: #f1f1f1; }
+
+.doc-patient { border: 1px solid #999; background: #fafafa; padding: 6px 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 9pt; margin-bottom: 10px; }
+.doc-patient .wide { grid-column: span 3; }
+.doc-alert { color: #b00020; font-weight: 700; }
+
+.doc-title { font-size: 11pt; font-weight: 800; border-bottom: 1px solid #999; padding-bottom: 3px; margin: 10px 0 8px; }
+.doc-h { font-size: 9.5pt; font-weight: 800; text-transform: uppercase; margin: 10px 0 3px; border-bottom: 1px solid #ccc; padding-bottom: 2px; }
+.doc-muted { color: #777; font-style: italic; font-size: 9pt; }
+.doc-text { white-space: pre-line; font-size: 9.5pt; margin: 2px 0; }
+
+.doc-meds { list-style: none; margin: 0; padding: 0; counter-reset: med; }
+.doc-med { counter-increment: med; border-bottom: 1px dashed #aaa; padding: 5px 0 6px; break-inside: avoid; page-break-inside: avoid; }
+.doc-med-name::before { content: counter(med) ". "; }
+.doc-med-name { font-weight: 800; font-size: 11pt; }
+.doc-med-dose { padding-left: 16px; font-size: 9.5pt; color: #222; margin-top: 1px; }
+
+.doc-study { border: 1px solid #ccc; background: #fafafa; padding: 6px 8px; margin-bottom: 6px; break-inside: avoid; page-break-inside: avoid; }
+.doc-study b { font-size: 10pt; }
+
+.doc-vitals { display: flex; flex-wrap: wrap; gap: 4px 16px; font-family: "Courier New", monospace; font-size: 9pt; background: #f4f4f4; border: 1px solid #ddd; padding: 4px 6px; }
+
+.doc-footer { display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #111; padding-top: 10px; margin-top: 18px; font-size: 8.5pt; color: #444; gap: 20px; }
+.doc-sign { text-align: center; min-width: 230px; }
+.doc-sign-box { height: 56px; border-bottom: 1px solid #111; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 3px; }
+.doc-sign-box img { max-height: 54px; max-width: 220px; width: auto; }
+.doc-sign b { font-size: 10pt; color: #000; }
+
+.doc-consult { border: 1px solid #bbb; padding: 6px 8px; margin: 0 0 10px; break-inside: avoid; page-break-inside: avoid; }
+.doc-consult-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 800; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin-bottom: 4px; }
+
+/* ----- Membrete institucional ----- */
+.doc-header-lh { border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 10px; }
+.doc-lh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.doc-lh-center { flex: 1 1 auto; text-align: center; }
+.doc-lh-title { font-family: Arial, Helvetica, sans-serif; font-size: 15pt; font-weight: 700; margin: 0; letter-spacing: 0.5px; }
+.doc-lh-logo { height: 52px; width: auto; max-width: 400px; object-fit: contain; }
+.doc-lh-logo-r { height: 62px; width: auto; max-width: 120px; object-fit: contain; }
+.doc-lh-tagrow { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+
+/* ----- Hojas tipo formulario (prequirúrgico, urgencias, evolución) ----- */
+.fm-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 0; }
+.fm-table td, .fm-table th { border: 1px solid #222; padding: 1px 5px; vertical-align: middle; text-align: left; }
+.fm-table th { font-weight: 800; text-align: center; background: #f1f1f1; }
+.fm-table .fm-sec { text-align: center; font-weight: 800; background: #e5e5e5; text-transform: uppercase; }
+.fm-table .fm-c { text-align: center; width: 28px; font-weight: 800; }
+.fm-table .fm-i { font-style: italic; }
+.fm-row { display: flex; gap: 14px; border: 1px solid #222; padding: 3px 6px; font-size: 9.5pt; }
+.fm-row + .fm-row { border-top: 0; }
+.fm-row > div { flex: 1 1 0; }
+.fm-box { border: 1px solid #222; padding: 4px 6px; margin-top: -1px; font-size: 9.5pt; }
+.fm-box b { text-transform: uppercase; font-size: 9pt; }
+.fm-pre { white-space: pre-line; }
+.fm-state { display: inline-block; padding: 0 8px; margin-right: 8px; border: 1px solid #222; font-weight: 800; font-size: 9pt; }
+.fm-state.on-regular { background: #22c55e; } .fm-state.on-moderado { background: #facc15; } .fm-state.on-grave { background: #ef4444; color: #fff; }
+.fm-asa { display: flex; border: 1px solid #222; margin-top: -1px; }
+.fm-asa > div { flex: 1 1 0; text-align: center; padding: 3px 4px; border-left: 1px solid #222; font-size: 9pt; font-style: italic; }
+.fm-asa > div:first-child { border-left: 0; }
+.fm-asa > div.sel { background: #111; color: #fff; font-weight: 800; font-style: normal; }
+.fm-head { border: 1px solid #222; text-align: center; font-weight: 800; padding: 2px; font-size: 9.5pt; margin-top: 8px; background: #f1f1f1; }
+.fm-title { text-align: center; font-size: 13pt; font-weight: 800; margin: 10px 0 8px; }
+.fm-const p { font-size: 11.5pt; line-height: 1.7; text-align: justify; margin: 8px 0; }
+.fm-const ol { font-size: 11.5pt; line-height: 1.7; margin: 4px 0 4px 28px; }
+
+/* ----- Certificado de aptitud laboral ----- */
+.oc-block { border: 1px solid #222; padding: 6px 8px; margin-bottom: 8px; font-size: 9pt; break-inside: avoid; page-break-inside: avoid; }
+.oc-title { background: #e5e5e5; margin: -6px -8px 6px; padding: 2px 8px; font-weight: 800; font-size: 8.5pt; text-transform: uppercase; border-bottom: 1px solid #444; }
+.oc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; }
+.oc-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px 10px; }
+.oc-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px 8px; font-family: "Courier New", monospace; background: #f4f4f4; padding: 3px 5px; margin-bottom: 5px; }
+.oc-span2 { grid-column: span 2; }
+.oc-chip { display: inline-block; border: 1px solid #666; padding: 0 5px; margin-right: 4px; background: #fff; font-size: 8.5pt; }
+.oc-apt { border: 2px solid #111; padding: 8px; margin-bottom: 10px; break-inside: avoid; page-break-inside: avoid; }
+.oc-apt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #111; padding-bottom: 5px; margin-bottom: 6px; }
+.oc-badge { display: inline-block; padding: 3px 10px; font-weight: 900; font-size: 10pt; border: 2px solid #111; text-transform: uppercase; white-space: nowrap; }
+.oc-badge.apto { background: #dcfce7; color: #14532d; border-color: #15803d; }
+.oc-badge.restr { background: #fef3c7; color: #78350f; border-color: #b45309; }
+.oc-badge.noapto { background: #fee2e2; color: #7f1d1d; border-color: #b91c1c; }
+.oc-badge.pend { background: #eee; color: #444; border-color: #888; }
+.oc-sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 14px; border-top: 2px solid #111; padding-top: 10px; text-align: center; }
+.oc-sigline { height: 56px; border-bottom: 1px solid #111; width: 220px; margin: 0 auto 3px; display: flex; align-items: flex-end; justify-content: center; }
+.oc-sigline img { max-height: 54px; max-width: 210px; width: auto; }
+.oc-foot { font-size: 7.5pt; color: #666; border-top: 1px solid #ccc; padding-top: 4px; margin-top: 8px; display: flex; justify-content: space-between; gap: 10px; }
+.oc-sheet-break { }
+
+/* ----- Vista previa en pantalla ----- */
+.doc-preview-wrap { background: #cbd5e1; padding: 16px; overflow: auto; }
+.doc-preview-wrap .doc-sheet { margin: 0 auto 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
+
+/* ----- Impresión ----- */
+@media print {
+  @page { size: A4 portrait; margin: 12mm 14mm; }
+  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; height: auto !important; }
+  #root { display: none !important; }
+  #print-root { display: block !important; }
+  .no-print { display: none !important; }
+  #print-root .doc-sheet {
+    width: auto;
+    min-height: 266mm;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+    border: 0;
+    break-after: page;
+    page-break-after: always;
+  }
+  #print-root .doc-sheet:last-child { break-after: auto; page-break-after: auto; }
+  #print-root .doc-sheet.doc-flow { min-height: 0; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Hoja pre-operatoria: debe entrar completa en una sola hoja A4, con o sin membrete de sanatorio */
+.fm-tight .doc-footer { margin-top: 6px; padding-top: 4px; }
+.fm-tight .fm-asa > div { padding: 1px 4px; }
+.fm-tight .fm-box { padding: 2px 6px; }
+.fm-tight .doc-header, .fm-tight .doc-header-lh { margin-bottom: 6px; padding-bottom: 6px; }
+.doc-sheet.fm-tight { padding: 10mm 14mm; }
+.fm-tight .fm-head { margin-top: 5px; }
+.fm-tight .doc-lh-logo { height: 42px; }
+.fm-tight .doc-lh-logo-r { height: 48px; }
+.fm-tight .doc-lh-title { font-size: 14pt; }
+.fm-tight .doc-lh-tagrow { margin-top: 3px; }
+
+/* Indicaciones: tabla de medicación a 3 columnas como la hoja del sanatorio */
+.fm-meds { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.fm-meds td { padding: 1px 4px; vertical-align: top; border: 0; }
+.fm-meds td.n { width: 22px; }
+.fm-meds td.r { width: 60px; text-align: right; font-weight: 700; }

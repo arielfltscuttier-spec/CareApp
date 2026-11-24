@@ -1,0 +1,948 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  Search, UserPlus, Activity, FileText, AlertCircle, Brain, Save, ChevronRight, Stethoscope, X, Printer,
+  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert,
+} from 'lucide-react';
+import type {
+  Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
+} from '../types/clinical';
+import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
+import type { HospitalFocus } from './HospitalModule';
+import { newAdmission } from './InpatientEditors';
+import { ordersFromMedications } from './OrdersEditor';
+import { emptyEntry } from '../types/hospital';
+import { PrintMenuModal, PrintTab } from './PrintMenuModal';
+import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
+import { ConsultationSummary } from './ConsultationSummary';
+import { AiPanel, runClinicalAi } from './AiPanel';
+import type { AiState, AiMed } from './AiPanel';
+import { buildConsultDossier } from '../utils/aiDossier';
+import { AntecedentsEditor } from './HospitalShared';
+import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
+import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
+import { useDoctor } from '../config/doctor';
+import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
+
+type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
+
+interface Props {
+  patients: Patient[];
+  onSavePatients: (patients: Patient[]) => void;
+  notify: Notify;
+  onOpenHospital?: (f?: HospitalFocus) => void;
+}
+
+// ---------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------
+const LEARNED_KEY = 'medigestion_learned_dx';
+const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+function loadLearned(): Cie10Entry[] {
+  try {
+    const raw = localStorage.getItem(LEARNED_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter(x => x && x.name) : [];
+  } catch {
+    return [];
+  }
+}
+function saveLearned(list: Cie10Entry[]) {
+  try { localStorage.setItem(LEARNED_KEY, JSON.stringify(list.slice(-300))); } catch { /* sin almacenamiento */ }
+}
+
+/** "K29.7 - Gastritis" o "Gastritis" -> diagnóstico */
+function parseManualDiagnosis(text: string): ClinicalDiagnosis | null {
+  const t = text.trim();
+  if (!t) return null;
+  const m = /^([A-Za-z]\d{2}(?:\.\d{1,2})?)\s*[-–:]\s*(.+)$/.exec(t);
+  if (m) return { code: m[1].toUpperCase(), name: m[2].trim() };
+  return { code: '', name: t };
+}
+
+const emptyVitals = (): VitalSigns => ({
+  bp_systolic: '', bp_diastolic: '', pulse: '', respRate: '', temp: '', height: '', weight: '',
+  satO2: '', glycemia: '', abdCircumference: '',
+});
+const emptyMed = (): Medication => ({ drug: '', conc: '', presentation: 'Comp', qty: '', dose: '', freq: '', duration: '' });
+
+interface ConsultationDraft {
+  id: number | string | null; // null = nueva
+  date: string;
+  motive: string;
+  hpi: string;
+  physicalExam: string;
+  vitals: VitalSigns;
+  diagnoses: ClinicalDiagnosis[];
+  medications: Medication[];
+  studyRequests: StudyRequest[];
+  studyResults: StudyRequest[];
+  goals: string;
+  nextVisit: string;
+  activeAntecedents: StructuredAntecedent[];
+  consultationFee: string;
+  proceduresFee: string;
+}
+
+const newDraft = (patient: Patient, fee: number): ConsultationDraft => ({
+  id: null,
+  date: todayStr(),
+  motive: '', hpi: '', physicalExam: '',
+  vitals: emptyVitals(),
+  diagnoses: [],
+  medications: [],
+  studyRequests: [],
+  studyResults: [],
+  goals: '',
+  nextVisit: '',
+  activeAntecedents: JSON.parse(JSON.stringify(patient.structuredAntecedents || [])),
+  consultationFee: fee ? String(fee) : '',
+  proceduresFee: '',
+});
+
+const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
+  id: r.id,
+  date: r.date,
+  motive: r.motive || '', hpi: r.hpi || '', physicalExam: r.physicalExam || '',
+  vitals: { ...emptyVitals(), ...(r.vitals || {}) },
+  diagnoses: JSON.parse(JSON.stringify(r.diagnoses || [])),
+  medications: JSON.parse(JSON.stringify(r.medications || [])),
+  studyRequests: JSON.parse(JSON.stringify(r.studyRequests || [])),
+  studyResults: JSON.parse(JSON.stringify(r.studyResults || [])),
+  goals: r.goals || '',
+  nextVisit: r.nextVisit || '',
+  activeAntecedents: JSON.parse(JSON.stringify(r.activeAntecedents || [])),
+  consultationFee: String(r.costs?.consultation ?? r.costTotal ?? ''),
+  proceduresFee: String(r.costs?.procedures ?? ''),
+});
+
+const draftHasContent = (d: ConsultationDraft) =>
+  !!(d.motive.trim() || d.hpi.trim() || d.physicalExam.trim() || d.diagnoses.length || d.medications.some(m => m.drug.trim()) ||
+    Object.values(d.vitals).some(v => String(v || '').trim()));
+
+function vitalAlerts(v: VitalSigns): string[] {
+  const out: string[] = [];
+  const n = (x?: string) => (x === undefined || x === '' ? NaN : parseFloat(String(x).replace(',', '.')));
+  const sys = n(v.bp_systolic), dia = n(v.bp_diastolic), fc = n(v.pulse), t = n(v.temp), sat = n(v.satO2), gl = n(v.glycemia), fr = n(v.respRate);
+  if (sys >= 180 || dia >= 110) out.push(`PA ${sys}/${dia}: crisis hipertensiva`);
+  else if (sys >= 140 || dia >= 90) out.push(`PA ${sys}/${dia}: elevada`);
+  if (sys < 90 || dia < 60) if (!isNaN(sys) && sys > 0 && sys < 90) out.push(`PA sistólica ${sys}: hipotensión`);
+  if (fc > 100) out.push(`FC ${fc}: taquicardia`);
+  if (fc > 0 && fc < 50) out.push(`FC ${fc}: bradicardia`);
+  if (t >= 38) out.push(`Temp ${t} °C: fiebre`);
+  if (t > 0 && t < 35) out.push(`Temp ${t} °C: hipotermia`);
+  if (sat > 0 && sat < 92) out.push(`SatO₂ ${sat}%: hipoxemia`);
+  if (gl >= 200) out.push(`Glucemia ${gl}: hiperglucemia`);
+  if (gl > 0 && gl < 70) out.push(`Glucemia ${gl}: hipoglucemia`);
+  if (fr > 22) out.push(`FR ${fr}: taquipnea`);
+  return out;
+}
+
+function allergyConflicts(allergies: string, meds: Medication[]): string[] {
+  const tokens = norm(allergies).split(/[,;\n/+]| y /).map(s => s.trim()).filter(s => s.length >= 4 && !/^(ninguna|niega|no refiere|sin alergias?)/.test(s));
+  if (!tokens.length) return [];
+  const out: string[] = [];
+  meds.forEach(m => {
+    const d = norm(m.drug);
+    if (!d) return;
+    tokens.forEach(a => {
+      if (d.includes(a) || a.includes(d)) out.push(`${m.drug} ↔ alergia a "${a}"`);
+    });
+  });
+  return out;
+}
+
+const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
+const labelCls = 'block text-xs font-bold text-slate-600 mb-1';
+
+// ---------------------------------------------------------------
+// Buscador CIE-10
+// ---------------------------------------------------------------
+const Cie10Search: React.FC<{ onAdd: (d: ClinicalDiagnosis) => void; learned: Cie10Entry[]; onLearn: (d: ClinicalDiagnosis) => void; placeholder?: string }> = ({ onAdd, learned, onLearn, placeholder }) => {
+  const [q, setQ] = useState('');
+  const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
+  const results = useMemo(() => {
+    const s = norm(q.trim());
+    if (s.length < 2) return [];
+    return all.filter(e => norm(e.code).includes(s) || norm(e.name).includes(s)).slice(0, 8);
+  }, [q, all]);
+
+  const addManual = () => {
+    const d = parseManualDiagnosis(q);
+    if (!d) return;
+    onAdd(d);
+    onLearn(d);
+    setQ('');
+  };
+
+  return (
+    <div className="relative">
+      <div className="flex gap-2">
+        <input
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (results[0]) { onAdd(results[0]); setQ(''); } else addManual(); } }}
+          placeholder={placeholder || "Buscar diagnóstico o código CIE-10… (Enter agrega)"}
+          className={inputCls}
+        />
+        <button type="button" onClick={addManual} disabled={!q.trim()} className="px-3 rounded-lg bg-slate-800 text-white text-xs font-bold disabled:opacity-40 whitespace-nowrap">
+          Agregar texto libre
+        </button>
+      </div>
+      <p className="text-[11px] text-slate-500 mt-1">Texto libre: escriba "K29.7 - Gastritis" o solo el nombre. Quedará guardado para próximas veces.</p>
+      {results.length > 0 && (
+        <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-auto">
+          {results.map(r => (
+            <button type="button" key={r.code + r.name} onClick={() => { onAdd(r); setQ(''); }} className="w-full text-left px-3 py-2 text-sm hover:bg-teal-50 border-b border-slate-100 last:border-0">
+              <span className="font-mono font-bold text-teal-700 mr-2">{r.code}</span>{r.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------
+// Formulario de paciente (nuevo / editar)
+// ---------------------------------------------------------------
+const PatientFormModal: React.FC<{
+  initial: Patient | null;
+  existingIds: string[];
+  onClose: () => void;
+  onSubmit: (p: Patient, originalId: string | null) => void;
+}> = ({ initial, existingIds, onClose, onSubmit }) => {
+  const [f, setF] = useState(() => ({
+    id: initial?.id || '',
+    fullName: initial?.fullName || '',
+    gender: (initial?.gender || 'M') as 'M' | 'F' | 'O',
+    birthDate: initial?.birthDate || '',
+    age: initial?.age !== undefined ? String(initial.age) : '',
+    phone: initial?.phone || '',
+    origin: initial?.origin || '',
+    allergies: initial?.allergies || '',
+    antecedents: initial?.antecedents || '',
+  }));
+  const [err, setErr] = useState('');
+  const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = f.id.trim();
+    if (!id) return setErr('Ingrese la C.I. del paciente.');
+    if (!f.fullName.trim()) return setErr('Ingrese el nombre completo.');
+    if (id !== initial?.id && existingIds.includes(id)) return setErr('Ya existe un paciente con esa C.I.');
+    const age = f.birthDate ? calculateAgeFromBirthDate(f.birthDate) : f.age.trim();
+    const base: Patient = initial || { id, fullName: '', gender: 'M', age: '', phone: '', origin: '', allergies: '', antecedents: '', structuredAntecedents: [], history: [] };
+    onSubmit({
+      ...base,
+      id,
+      fullName: f.fullName.trim(),
+      gender: f.gender,
+      birthDate: f.birthDate || undefined,
+      age,
+      phone: f.phone.trim(),
+      origin: f.origin.trim(),
+      allergies: f.allergies.trim(),
+      antecedents: f.antecedents.trim(),
+      createdAt: base.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }, initial ? initial.id : null);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+      <form onSubmit={submit} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-auto">
+        <div className="flex items-center justify-between p-4 border-b">
+          <h3 className="font-bold text-slate-900">{initial ? 'Editar paciente' : 'Nuevo paciente'}</h3>
+          <button type="button" onClick={onClose} className="p-1 text-slate-500 hover:text-slate-900"><X size={20} /></button>
+        </div>
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label className={labelCls}>C.I. *</label><input className={inputCls} value={f.id} onChange={e => set('id', e.target.value)} autoFocus /></div>
+          <div><label className={labelCls}>Nombre completo *</label><input className={inputCls} value={f.fullName} onChange={e => set('fullName', e.target.value)} /></div>
+          <div>
+            <label className={labelCls}>Sexo</label>
+            <select className={inputCls} value={f.gender} onChange={e => set('gender', e.target.value)}>
+              <option value="M">Masculino</option><option value="F">Femenino</option><option value="O">Otro</option>
+            </select>
+          </div>
+          <div><label className={labelCls}>Fecha de nacimiento</label><input type="date" className={inputCls} value={f.birthDate} onChange={e => set('birthDate', e.target.value)} /></div>
+          <div>
+            <label className={labelCls}>Edad {f.birthDate ? '(se calcula sola)' : '(si no sabe la fecha)'}</label>
+            <input className={inputCls} value={f.birthDate ? String(calculateAgeFromBirthDate(f.birthDate)) : f.age} disabled={!!f.birthDate} onChange={e => set('age', e.target.value)} />
+          </div>
+          <div><label className={labelCls}>Teléfono</label><input className={inputCls} value={f.phone} onChange={e => set('phone', e.target.value)} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Procedencia / dirección</label><input className={inputCls} value={f.origin} onChange={e => set('origin', e.target.value)} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Alergias (separe con comas)</label><input className={inputCls} value={f.allergies} onChange={e => set('allergies', e.target.value)} placeholder="Ej.: Penicilina, Dipirona" /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Antecedentes (texto libre)</label><textarea rows={3} className={inputCls} value={f.antecedents} onChange={e => set('antecedents', e.target.value)} /></div>
+        </div>
+        {err && <p className="px-4 text-sm text-red-600 font-semibold">{err}</p>}
+        <div className="p-4 flex justify-end gap-2 border-t">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border text-sm font-bold text-slate-600">Cancelar</button>
+          <button type="submit" className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold flex items-center gap-1"><Save size={16} /> Guardar</button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------
+// Componente principal
+// ---------------------------------------------------------------
+
+export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital }) => {
+  const profile = useDoctor();
+  const [view, setView] = useState<'home' | 'patient' | 'consult'>('home');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: false, patient: null });
+  const [draft, setDraft] = useState<ConsultationDraft | null>(null);
+  const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab }>({ open: false, consultation: null, tab: 'prescription' });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [ai, setAi] = useState<AiState>({ loading: false, analysis: null });
+  const [learned, setLearned] = useState<Cie10Entry[]>(() => loadLearned());
+  const [dirty, setDirty] = useState(false);
+  const draftTimer = useRef<number | undefined>(undefined);
+
+  const patient = useMemo(() => patients.find(p => p.id === selectedId) || null, [patients, selectedId]);
+
+  // si el paciente seleccionado desapareció, volver al inicio
+  useEffect(() => {
+    if (selectedId && !patient && view !== 'home') { setView('home'); setDraft(null); }
+  }, [selectedId, patient, view]);
+
+  // aviso al cerrar con consulta sin guardar
+  useEffect(() => {
+    if (!(view === 'consult' && dirty)) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [view, dirty]);
+
+  // autoguardado de borrador de consulta (navegador)
+  useEffect(() => {
+    if (view !== 'consult' || !draft || !patient || !dirty || draft.id !== null) return;
+    window.clearTimeout(draftTimer.current);
+    draftTimer.current = window.setTimeout(() => {
+      try { localStorage.setItem(`medigestion_draft_${patient.id}`, JSON.stringify(draft)); } catch { /* ignorar */ }
+    }, 800);
+    return () => window.clearTimeout(draftTimer.current);
+  }, [draft, view, patient, dirty]);
+
+  const clearStoredDraft = (id: string) => { try { localStorage.removeItem(`medigestion_draft_${id}`); } catch { /* ignorar */ } };
+
+  const filtered = useMemo(() => {
+    const s = norm(search.trim());
+    const list = [...patients].sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
+    if (!s) return list;
+    return list.filter(p => norm(p.fullName).includes(s) || p.id.toLowerCase().includes(s) || norm(p.phone || '').includes(s));
+  }, [patients, search]);
+
+  const learn = (d: ClinicalDiagnosis) => {
+    if (!d.name) return;
+    const exists = [...BASE_CIE10, ...learned].some(e => norm(e.name) === norm(d.name) && e.code === d.code);
+    if (exists) return;
+    const next = [...learned, { code: d.code, name: d.name }];
+    setLearned(next);
+    saveLearned(next);
+  };
+
+  // ---------- Pacientes ----------
+  const submitPatient = (p: Patient, originalId: string | null) => {
+    if (originalId === null) {
+      onSavePatients([...patients, p]);
+      notify('Paciente registrado.', 'success');
+      setSelectedId(p.id);
+      setView('patient');
+    } else {
+      let updated = p;
+      if (originalId !== p.id && p.occupationalHistory) {
+        updated = { ...p, occupationalHistory: p.occupationalHistory.map(ev => ({ ...ev, patientId: p.id } as any)) };
+      }
+      onSavePatients(patients.map(x => (x.id === originalId ? updated : x)));
+      setSelectedId(p.id);
+      notify('Datos del paciente actualizados.', 'success');
+    }
+    setFormModal({ open: false, patient: null });
+  };
+
+  const deletePatient = (p: Patient) => {
+    const n = p.history.length;
+    const occ = p.occupationalHistory?.length || 0;
+    if (!window.confirm(`¿Eliminar a ${p.fullName} definitivamente?\n\nSe borrarán ${n} consulta(s) y ${occ} evaluación(es) laboral(es). Esta acción no se puede deshacer (descargue una copia de seguridad antes si tiene dudas).`)) return;
+    onSavePatients(patients.filter(x => x.id !== p.id));
+    clearStoredDraft(p.id);
+    setSelectedId(null);
+    setView('home');
+    notify('Paciente eliminado.', 'info');
+  };
+
+  // ---------- Consulta ----------
+  const startConsult = (existing?: ConsultationRecord) => {
+    if (!patient) return;
+    setAi({ loading: false, analysis: null });
+    if (existing) {
+      setDraft(draftFromRecord(existing));
+      setDirty(false);
+    } else {
+      let restored: ConsultationDraft | null = null;
+      try {
+        const raw = localStorage.getItem(`medigestion_draft_${patient.id}`);
+        if (raw) restored = JSON.parse(raw);
+      } catch { /* ignorar */ }
+      if (restored && draftHasContent(restored) && window.confirm('Hay una consulta sin terminar de este paciente (borrador automático). ¿Desea recuperarla?\n\nAceptar = recuperar · Cancelar = empezar de cero')) {
+        setDraft({ ...newDraft(patient, profile.defaultFee), ...restored, id: null, activeAntecedents: mergeAntecedents(restored.activeAntecedents || [], patient.structuredAntecedents || []) });
+        setDirty(true);
+      } else {
+        clearStoredDraft(patient.id);
+        setDraft(newDraft(patient, profile.defaultFee));
+        setDirty(false);
+      }
+    }
+    setView('consult');
+  };
+
+  const patchDraft = (patch: Partial<ConsultationDraft>) => {
+    setDraft(d => (d ? { ...d, ...patch } : d));
+    setDirty(true);
+  };
+  const setVital = (k: keyof VitalSigns, v: string) => patchDraft({ vitals: { ...(draft as ConsultationDraft).vitals, [k]: v } });
+
+  const updateMed = (i: number, patch: Partial<Medication>) =>
+    patchDraft({ medications: (draft as ConsultationDraft).medications.map((m, idx) => (idx === i ? { ...m, ...patch } : m)) });
+  const updateStudy = (i: number, patch: Partial<StudyRequest>) =>
+    patchDraft({ studyRequests: (draft as ConsultationDraft).studyRequests.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) });
+  const updateAnt = (i: number, patch: Partial<StructuredAntecedent>) =>
+    patchDraft({ activeAntecedents: (draft as ConsultationDraft).activeAntecedents.map((a, idx) => (idx === i ? { ...a, ...patch } : a)) });
+
+  const addAntecedent = (d: ClinicalDiagnosis) => {
+    if (!draft) return;
+    if (draft.activeAntecedents.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(d))) return notify('Ese antecedente ya está en la lista.', 'info');
+    patchDraft({ activeAntecedents: [...draft.activeAntecedents, { code: d.code, name: d.name, time: '', treatment: false, medication: '', dxDate: '' }] });
+  };
+
+  const addDiagnosis = (d: ClinicalDiagnosis) => {
+    if (!draft) return;
+    if (draft.diagnoses.some(x => x.code === d.code && norm(x.name) === norm(d.name))) return notify('Ese diagnóstico ya está en la lista.', 'info');
+    patchDraft({ diagnoses: [...draft.diagnoses, d] });
+  };
+
+  const handleCopyPreviousMedications = (meds: Medication[]) => {
+    if (!draft) return;
+    const copy: Medication[] = JSON.parse(JSON.stringify(meds));
+    patchDraft({ medications: [...draft.medications, ...copy] });
+    notify(`${copy.length} medicamento(s) copiados. Revise dosis y duración.`, 'success');
+  };
+
+  const buildRecord = (d: ConsultationDraft): ConsultationRecord => {
+    const cons = Number(String(d.consultationFee).replace(/\D/g, '')) || 0;
+    const proc = Number(String(d.proceduresFee).replace(/\D/g, '')) || 0;
+    return {
+      id: d.id ?? Date.now(),
+      date: d.date,
+      motive: d.motive.trim(),
+      hpi: d.hpi.trim(),
+      physicalExam: d.physicalExam.trim(),
+      vitals: d.vitals,
+      diagnoses: d.diagnoses,
+      medications: d.medications.filter(m => m.drug.trim()),
+      studyRequests: d.studyRequests.filter(s => s.content.trim()),
+      studyResults: (d.studyResults || []).filter(s => s.content.trim()),
+      costTotal: cons + proc,
+      costs: { consultation: cons, procedures: proc },
+      goals: d.goals.trim(),
+      activeAntecedents: d.activeAntecedents,
+      nextVisit: d.nextVisit || undefined,
+      editedAt: d.id !== null ? new Date().toISOString() : undefined,
+    };
+  };
+
+  const previewRecord = (): Partial<ConsultationRecord> | null => (draft ? buildRecord(draft) : null);
+
+  const saveConsult = (mutate?: (p: Patient, rec: ConsultationRecord) => Patient): ConsultationRecord | null => {
+    if (!patient || !draft) return null;
+    if (!draft.motive.trim() && !draft.diagnoses.length) {
+      notify('Ingrese al menos el motivo de consulta o un diagnóstico.', 'error');
+      return null;
+    }
+    const rec = buildRecord(draft);
+    const history = draft.id !== null
+      ? patient.history.map(h => (h.id === draft.id ? rec : h))
+      : [rec, ...patient.history];
+    // Los diagnósticos nuevos pasan solos a antecedentes activos, con la fecha del diagnóstico y el tratamiento de la receta.
+    const medsText = medicationSummary(rec.medications);
+    let ants = draft.activeAntecedents.filter(a => a.name.trim());
+    draft.diagnoses.forEach(dx => {
+      if (!ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
+        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!medsText, medication: medsText, dxDate: rec.date }];
+      }
+    });
+    let updated: Patient = {
+      ...patient,
+      history,
+      structuredAntecedents: ants,
+      updatedAt: new Date().toISOString(),
+    };
+    if (mutate) updated = mutate(updated, rec);
+    onSavePatients(patients.map(p => (p.id === patient.id ? updated : p)));
+    draft.diagnoses.forEach(learn);
+    clearStoredDraft(patient.id);
+    setDraft({ ...draft, id: rec.id, activeAntecedents: ants });
+    setDirty(false);
+    notify('Consulta guardada.', 'success');
+    return rec;
+  };
+
+  const saveAndPrint = () => {
+    const rec = saveConsult();
+    if (rec) setPrintState({ open: true, consultation: rec, tab: 'prescription' });
+  };
+
+  /** Alta desde la consulta: guarda y abre la hoja de alta con indicaciones, medicación y estudios. */
+  const dischargeFromConsult = () => {
+    const rec = saveConsult();
+    if (rec) setPrintState({ open: true, consultation: rec, tab: 'discharge' });
+  };
+
+  /** Internación desde la consulta: guarda la consulta y crea el ingreso precargado (día 1). */
+  const admitFromConsult = () => {
+    if (!patient || !draft) return;
+    const existing = (patient.admissions || []).find(a => a.status === 'active');
+    if (existing) {
+      if (!window.confirm('Este paciente ya está internado. ¿Guardar la consulta y abrir su internación actual?')) return;
+      if (!saveConsult()) return;
+      onOpenHospital?.({ tab: 'internados', patientId: patient.id, admissionId: existing.id });
+      return;
+    }
+    let admId: number | string = '';
+    const rec = saveConsult((p, r) => {
+      const lastSan = (p.admissions || [])[0]?.sanatorium || '';
+      const adm = newAdmission(lastSan);
+      admId = adm.id;
+      const dx = r.diagnoses.map(d => d.name).filter(Boolean);
+      const rows = p.structuredAntecedents.map(x => ({ id: Math.random(), condition: x.name, treatment: x.treatment ? x.medication || 'En tratamiento' : '', since: x.time || (x.dxDate ? `desde ${x.dxDate}` : '') }));
+      const v = r.vitals;
+      adm.reason = r.motive;
+      adm.diagnoses = dx;
+      adm.entry = {
+        ...emptyEntry(), motive: r.motive, hpi: r.hpi, pathHistory: rows, pathOther: p.antecedents, exam: r.physicalExam, diagnoses: dx, plan: r.goals,
+        vitals: { pa: v.bp_systolic || v.bp_diastolic ? `${v.bp_systolic || ''}/${v.bp_diastolic || ''}` : '', pulse: v.pulse || '', fr: v.respRate || '', temp: v.temp || '', so2: v.satO2 || '', hgt: v.glycemia || '', weight: v.weight || '' },
+        pendingStudies: r.studyRequests.filter(x => x.content.trim()).map(x => `${x.type}: ${x.content}`).join('\n'),
+        labs: (r.studyResults || []).filter(x => x.content.trim()).map(x => `${x.type}: ${x.content}`).join('\n'),
+      };
+      adm.entryOrders = ordersFromMedications(r.medications);
+      return { ...p, admissions: [adm, ...(p.admissions || [])] };
+    });
+    if (rec && onOpenHospital) onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: admId, openEntry: true });
+  };
+
+  const leaveConsult = () => {
+    if (dirty && draft && draftHasContent(draft) && !window.confirm('Tiene cambios sin guardar en esta consulta. ¿Salir de todos modos?\n(El borrador queda guardado automáticamente en este navegador.)')) return;
+    setDraft(null);
+    setDirty(false);
+    setView('patient');
+  };
+
+  const deleteConsultation = (rec: ConsultationRecord) => {
+    if (!patient) return;
+    if (!window.confirm(`¿Eliminar la consulta del ${rec.date}? No se puede deshacer.`)) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, history: p.history.filter(h => h.id !== rec.id) } : p)));
+    notify('Consulta eliminada.', 'info');
+  };
+
+  // ---------- IA ----------
+  const consultAi = async () => {
+    if (!draft || !patient) return;
+    if (!draft.motive.trim() && !draft.hpi.trim()) return notify('Escriba el motivo de consulta o la enfermedad actual primero.', 'error');
+    setAi({ loading: true, analysis: null });
+    const dossier = buildConsultDossier(patient, draft);
+    setAi(await runClinicalAi('consult', { gender: genderLabel(patient.gender), age: patientAgeLabel(patient) }, dossier));
+  };
+  const aiAddStudy = (type: string, content: string) => {
+    if (!draft) return;
+    patchDraft({ studyRequests: [...draft.studyRequests, { id: Date.now() + draft.studyRequests.length, type: STUDY_TYPES.includes(type) ? type : 'Otros', content }] });
+    notify('Estudio agregado a la solicitud.', 'info');
+  };
+  const aiAddMed = (m: AiMed) => {
+    if (!draft) return;
+    const row: Medication = { drug: m.drug, conc: m.conc, presentation: PRESENTATIONS.includes(m.presentation) ? m.presentation : 'Otro', qty: m.qty, dose: [m.dose, m.route && `vía ${m.route}`].filter(Boolean).join(' '), freq: m.freq, duration: m.duration };
+    const empty = draft.medications.findIndex(x => !x.drug.trim());
+    const list = draft.medications.map(x => ({ ...x }));
+    if (empty >= 0) list[empty] = row; else list.push(row);
+    patchDraft({ medications: list });
+    notify('Medicamento agregado a la receta. Revise dosis y disponibilidad.', 'info');
+  };
+
+  const alerts = useMemo(() => (draft ? vitalAlerts(draft.vitals) : []), [draft?.vitals]);
+  const conflicts = useMemo(() => (draft && patient ? allergyConflicts(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
+  const bmi = useMemo(() => {
+    if (!draft) return '';
+    const h = parseFloat(draft.vitals.height) / 100, w = parseFloat(draft.vitals.weight);
+    return h > 0 && w > 0 ? (w / (h * h)).toFixed(1) : '';
+  }, [draft?.vitals.height, draft?.vitals.weight]);
+
+  // ===============================================================
+  // RENDER
+  // ===============================================================
+  const printModal = (
+    <PrintMenuModal
+      isOpen={printState.open}
+      onClose={() => setPrintState(s => ({ ...s, open: false }))}
+      patient={patient}
+      consultation={printState.consultation}
+      initialTab={printState.tab}
+    />
+  );
+
+  const patientForm = formModal.open && (
+    <PatientFormModal
+      initial={formModal.patient}
+      existingIds={patients.map(p => p.id)}
+      onClose={() => setFormModal({ open: false, patient: null })}
+      onSubmit={submitPatient}
+    />
+  );
+
+  // ---------- HOME ----------
+  if (view === 'home') {
+    return (
+      <div className="max-w-5xl mx-auto p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between mb-5">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Stethoscope className="text-teal-600" size={22} /> Pacientes del consultorio</h2>
+            <p className="text-xs text-slate-500">{patients.length} paciente(s) registrados</p>
+          </div>
+          <button onClick={() => setFormModal({ open: true, patient: null })} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 self-start">
+            <UserPlus size={18} /> Nuevo paciente
+          </button>
+        </div>
+        <div className="relative mb-4">
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nombre, C.I. o teléfono…" className={inputCls + ' pl-10'} />
+        </div>
+        {filtered.length === 0 ? (
+          <div className="text-center py-16 bg-white rounded-xl border border-dashed border-slate-300 text-slate-500">
+            <UserPlus size={40} className="mx-auto mb-3 opacity-40" />
+            <p className="font-bold text-slate-700">{patients.length === 0 ? 'Todavía no hay pacientes' : 'Sin resultados'}</p>
+            <p className="text-sm">{patients.length === 0 ? 'Pulse "Nuevo paciente" para registrar el primero.' : 'Pruebe con otro nombre o C.I.'}</p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+            {filtered.map(p => (
+              <button key={p.id} onClick={() => { setSelectedId(p.id); setView('patient'); }} className="w-full text-left px-4 py-3 flex items-center justify-between hover:bg-teal-50/60 transition">
+                <div>
+                  <div className="font-bold text-slate-900">{p.fullName}</div>
+                  <div className="text-xs text-slate-500">
+                    C.I. {p.id}{patientAgeLabel(p) ? ` · ${patientAgeLabel(p)} años` : ''} · {genderLabel(p.gender)}{p.phone ? ` · ${p.phone}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-slate-500">
+                  {p.allergies && <span className="text-red-600 font-bold flex items-center gap-1"><AlertTriangle size={13} /> Alergias</span>}
+                  <span>{p.history.length} consulta(s)</span>
+                  <ChevronRight size={16} />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+        {patientForm}
+      </div>
+    );
+  }
+
+  if (!patient) return null;
+
+  // ---------- PERFIL DEL PACIENTE ----------
+  if (view === 'patient') {
+    return (
+      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+        <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Volver a pacientes</button>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">{patient.fullName}</h2>
+              <p className="text-sm text-slate-600">
+                C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}
+                {patient.birthDate ? ` · Nac. ${isoToDisplay(patient.birthDate)}` : ''}
+              </p>
+              {patient.phone && <p className="text-sm text-slate-600 flex items-center gap-1 mt-1"><Phone size={13} /> {patient.phone}</p>}
+              {patient.origin && <p className="text-sm text-slate-600">{patient.origin}</p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => setFormModal({ open: true, patient })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
+              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Imprimir historia clínica</button>
+              <button onClick={() => deletePatient(patient)} className="px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-bold flex items-center gap-1 hover:bg-red-50"><Trash2 size={14} /> Eliminar</button>
+            </div>
+          </div>
+          {patient.allergies && (
+            <div className="mt-3 bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
+          )}
+
+          {((patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length) > 0 && (
+            <div className="mt-3 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs text-indigo-950 space-y-1">
+              <div className="font-bold">Internaciones, urgencias y pre-quirúrgicos</div>
+              {(patient.admissions || []).map(a => (
+                <div key={String(a.id)} className="flex flex-wrap items-center gap-2">
+                  <span>🛏 {a.sanatorium || 'Internación'} — ingreso {a.date}{a.status === 'active' ? ' (INTERNADO)' : a.discharge ? ` — alta ${a.discharge.date}` : ''}: {(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 'sin diagnóstico'}</span>
+                  {onOpenHospital && <button onClick={() => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id })} className="font-bold text-indigo-700 underline">abrir</button>}
+                </div>
+              ))}
+              {(patient.urgencies || []).map(u => (
+                <div key={String(u.id)}>🚑 Urgencia {u.date}: {u.diagnosis || u.motive || 'sin diagnóstico'}</div>
+              ))}
+              {(patient.preopEvaluations || []).map(e => (
+                <div key={String(e.id)}>📋 Pre-quirúrgico {e.date}: {e.procedure || 'procedimiento sin especificar'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.surgicalRisk ? ` · riesgo ${e.surgicalRisk}` : ''}</div>
+              ))}
+            </div>
+          )}
+          {onOpenHospital && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button onClick={() => onOpenHospital({ tab: 'internados' })} className="text-xs font-bold text-indigo-700 border border-indigo-200 rounded-lg px-3 py-1.5 hover:bg-indigo-50">Ir a Internación / pre-quirúrgico</button>
+            </div>
+          )}
+          {(patient.antecedents || patient.structuredAntecedents.length > 0) && (
+            <div className="mt-3 text-sm text-slate-700">
+              <b>Antecedentes:</b> {patient.antecedents}
+              {patient.structuredAntecedents.length > 0 && (
+                <ul className="list-disc ml-5 mt-1">
+                  {patient.structuredAntecedents.map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? ` — ${a.medication}` : ''}{adherenceText(a.adherence)}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+          {patient.history.some(h => (h.studyResults || []).some(x => x.content)) && (
+            <div className="mt-3 text-sm text-slate-700">
+              <b>Resultados de estudios:</b>
+              <ul className="list-disc ml-5 mt-1">
+                {patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x }))).slice(0, 8).map(({ date, x }, i) => <li key={i}>{date} — {x.type}: {x.content}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-between items-center">
+          <h3 className="font-bold text-slate-900 flex items-center gap-2"><History size={18} className="text-teal-600" /> Consultas ({patient.history.length})</h3>
+          <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2"><Plus size={18} /> Nueva consulta</button>
+        </div>
+
+        {patient.history.length === 0 ? (
+          <div className="text-center py-10 bg-white rounded-xl border border-dashed border-slate-300 text-slate-500 text-sm">Sin consultas registradas.</div>
+        ) : (
+          <div className="space-y-3">
+            {patient.history.map(r => (
+              <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <span className="bg-slate-900 text-white font-mono text-xs font-bold px-2.5 py-0.5 rounded">{r.date}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => setPrintState({ open: true, consultation: r, tab: 'prescription' })} className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Printer size={13} /> Imprimir</button>
+                    <button onClick={() => startConsult(r)} className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={13} /> Editar</button>
+                    <button onClick={() => deleteConsultation(r)} className="px-2 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Eliminar consulta"><Trash2 size={13} /></button>
+                  </div>
+                </div>
+                <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={r} /></div>
+              </div>
+            ))}
+          </div>
+        )}
+        {patientForm}
+        {printModal}
+      </div>
+    );
+  }
+
+  // ---------- CONSULTA ----------
+  if (!draft) return null;
+  const v = draft.vitals;
+  const recs = patient ? recurrences(patient.history, draft.diagnoses, draft.date, draft.id) : [];
+  const vitalField = (k: keyof VitalSigns, label: string, unit = '') => (
+    <div>
+      <label className={labelCls}>{label}{unit && <span className="font-normal text-slate-400"> {unit}</span>}</label>
+      <input className={inputCls} value={(v[k] as string) || ''} onChange={e => setVital(k, e.target.value)} inputMode="decimal" />
+    </div>
+  );
+
+  return (
+    <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+      <datalist id="dl-drugs">{BASE_DRUGS.map(d => <option key={d} value={d} />)}</datalist>
+      <datalist id="dl-pres">{PRESENTATIONS.map(d => <option key={d} value={d} />)}</datalist>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button onClick={leaveConsult} className="text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Volver al paciente</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setDrawerOpen(true)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><History size={14} /> Consultas anteriores</button>
+          <button onClick={() => { const r = previewRecord(); if (r) setPrintState({ open: true, consultation: r, tab: 'prescription' }); }} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><Printer size={14} /> Vista previa</button>
+          <button onClick={() => saveConsult()} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center gap-1"><Save size={14} /> Guardar</button>
+          <button onClick={dischargeFromConsult} className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
+          <button onClick={admitFromConsult} className="px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
+          <button onClick={saveAndPrint} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1"><Printer size={14} /> Guardar e imprimir</button>
+        </div>
+      </div>
+
+      <div className="bg-slate-900 text-white rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-bold">{patient.fullName}</div>
+          <div className="text-xs text-slate-300">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}</div>
+        </div>
+        <div className="text-xs text-slate-300">{draft.id !== null ? 'Editando consulta del' : 'Consulta del'} <b className="text-white">{draft.date}</b></div>
+      </div>
+      {patient.allergies && <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>}
+      {(patient.admissions || []).length > 0 && (
+        <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 rounded-lg px-3 py-2 text-xs">
+          <b>Internaciones previas:</b>{' '}
+          {(patient.admissions || []).slice(0, 3).map(a => `${a.date}${a.status === 'active' ? ' (internado)' : ''}: ${(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 's/d'}`).join(' · ')}
+        </div>
+      )}
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><FileText size={16} className="text-teal-600" /> Motivo y enfermedad actual</h3>
+        <div><label className={labelCls}>Motivo de consulta</label><input className={inputCls} value={draft.motive} onChange={e => patchDraft({ motive: e.target.value })} /></div>
+        <div><label className={labelCls}>Enfermedad actual</label><textarea rows={4} className={inputCls} value={draft.hpi} onChange={e => patchDraft({ hpi: e.target.value })} /></div>
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Activity size={16} className="text-teal-600" /> Signos vitales y examen físico</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          {vitalField('bp_systolic', 'PA sistólica', 'mmHg')}
+          {vitalField('bp_diastolic', 'PA diastólica', 'mmHg')}
+          {vitalField('pulse', 'FC', 'lpm')}
+          {vitalField('respRate', 'FR', 'rpm')}
+          {vitalField('temp', 'Temp', '°C')}
+          {vitalField('satO2', 'SatO₂', '%')}
+          {vitalField('glycemia', 'Glucemia', 'mg/dl')}
+          {vitalField('weight', 'Peso', 'kg')}
+          {vitalField('height', 'Talla', 'cm')}
+          {vitalField('abdCircumference', 'Circ. abdominal', 'cm')}
+        </div>
+        {bmi && <p className="text-xs text-slate-600">IMC: <b>{bmi}</b></p>}
+        {alerts.length > 0 && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2 text-xs">
+            <b className="flex items-center gap-1"><AlertCircle size={14} /> Valores fuera de rango:</b>
+            <ul className="list-disc ml-5">{alerts.map(a => <li key={a}>{a}</li>)}</ul>
+          </div>
+        )}
+        <div><label className={labelCls}>Examen físico</label><textarea rows={4} className={inputCls} value={draft.physicalExam} onChange={e => patchDraft({ physicalExam: e.target.value })} /></div>
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm">Antecedentes activos</h3>
+        <p className="text-[11px] text-slate-500">Los diagnósticos que usted guarda en cada consulta pasan solos a esta lista (con la fecha y el tratamiento). Agregue o elimine los que el paciente no le haya referido o haya consultado en otro lugar.</p>
+        <AntecedentsEditor value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} learned={learned} onLearn={learn} />
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
+        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar pasan a «Antecedentes activos» con la fecha de hoy y el tratamiento de la receta.</p>
+        <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
+        <div className="flex flex-wrap gap-2">
+          {draft.diagnoses.map((d, i) => (
+            <span key={i} className="bg-red-50 text-red-700 border border-red-200 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+              {d.code ? `${d.code} - ` : ''}{d.name}
+              <button type="button" onClick={() => patchDraft({ diagnoses: draft.diagnoses.filter((_, idx) => idx !== i) })}><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+        {recs.map(r => (
+          <div key={r.key} className={`rounded-lg px-3 py-2 text-xs border ${r.alert ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+            <b className="flex items-center gap-1">{r.alert && <AlertTriangle size={14} />} {r.code ? `${r.code} - ` : ''}{r.name}: {r.total}ª vez en los últimos 12 meses</b>
+            <ul className="list-disc ml-5">{r.previous.map((e, i) => <li key={i}>{e.date}{e.days ? ` — tratamiento de ${e.days} días` : ' — sin duración de tratamiento registrada'}</li>)}</ul>
+            {r.alert && <p className="mt-1 font-semibold">Con 3 o más episodios en un año conviene evaluar la causa y el riesgo de enfermedad crónica o recurrente.</p>}
+          </div>
+        ))}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Pill size={16} className="text-teal-600" /> Receta</h3>
+          <button type="button" onClick={() => patchDraft({ medications: [...draft.medications, emptyMed()] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar medicamento</button>
+        </div>
+        {conflicts.length > 0 && (
+          <div className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2 text-xs">
+            <b className="flex items-center gap-1"><AlertTriangle size={14} /> Posible conflicto con alergias del paciente:</b>
+            <ul className="list-disc ml-5">{conflicts.map(c => <li key={c}>{c}</li>)}</ul>
+          </div>
+        )}
+        {draft.medications.length === 0 && <p className="text-xs text-slate-500">Sin medicamentos. También puede copiar los de una consulta anterior.</p>}
+        {draft.medications.map((m, i) => (
+          <div key={i} className="border border-slate-200 rounded-lg p-3 bg-slate-50/60">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+              <div className="col-span-2 sm:col-span-2"><label className={labelCls}>Medicamento</label><input list="dl-drugs" className={inputCls} value={m.drug} onChange={e => updateMed(i, { drug: e.target.value })} /></div>
+              <div><label className={labelCls}>Concentración</label><input className={inputCls} placeholder="500 mg" value={m.conc} onChange={e => updateMed(i, { conc: e.target.value })} /></div>
+              <div><label className={labelCls}>Presentación</label><input list="dl-pres" className={inputCls} value={m.presentation} onChange={e => updateMed(i, { presentation: e.target.value })} /></div>
+              <div><label className={labelCls}>Cantidad</label><input className={inputCls} value={String(m.qty)} onChange={e => updateMed(i, { qty: e.target.value })} /></div>
+              <div><label className={labelCls}>Dosis</label><input className={inputCls} placeholder="1 comp" value={m.dose} onChange={e => updateMed(i, { dose: e.target.value })} /></div>
+              <div className="sm:col-span-2"><label className={labelCls}>Frecuencia</label><input className={inputCls} placeholder="cada 8 horas" value={m.freq} onChange={e => updateMed(i, { freq: e.target.value })} /></div>
+              <div className="sm:col-span-3"><label className={labelCls}>Duración</label><input className={inputCls} placeholder="7 días" value={m.duration} onChange={e => updateMed(i, { duration: e.target.value })} /></div>
+              <div className="flex items-end justify-end"><button type="button" onClick={() => patchDraft({ medications: draft.medications.filter((_, idx) => idx !== i) })} className="text-red-500 hover:text-red-700 p-2"><Trash2 size={18} /></button></div>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 text-sm">Solicitud de estudios</h3>
+          <button type="button" onClick={() => patchDraft({ studyRequests: [...draft.studyRequests, { id: Date.now() + draft.studyRequests.length, type: STUDY_TYPES[0], content: '' }] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar estudio</button>
+        </div>
+        {draft.studyRequests.map((s, i) => (
+          <div key={s.id} className="grid grid-cols-12 gap-2">
+            <select className={inputCls + ' col-span-12 sm:col-span-3'} value={s.type} onChange={e => updateStudy(i, { type: e.target.value })}>
+              {STUDY_TYPES.map(t => <option key={t}>{t}</option>)}
+            </select>
+            <textarea rows={2} className={inputCls + ' col-span-11 sm:col-span-8'} placeholder="Detalle del estudio solicitado" value={s.content} onChange={e => updateStudy(i, { content: e.target.value })} />
+            <button type="button" onClick={() => patchDraft({ studyRequests: draft.studyRequests.filter((_, idx) => idx !== i) })} className="col-span-1 text-red-500 hover:text-red-700"><Trash2 size={16} /></button>
+          </div>
+        ))}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 text-sm">Resultados de estudios</h3>
+          <button type="button" onClick={() => patchDraft({ studyResults: [...(draft.studyResults || []), { id: Date.now() + (draft.studyResults || []).length, type: STUDY_TYPES[0], content: '' }] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar resultado</button>
+        </div>
+        <p className="text-[11px] text-slate-500">Resultados que trae el paciente (laboratorio, imágenes, etc.). Quedan como antecedente y figuran en el resumen de consultas anteriores.</p>
+        {(draft.studyResults || []).map((s, i) => (
+          <div key={s.id} className="grid grid-cols-12 gap-2">
+            <select className={inputCls + ' col-span-12 sm:col-span-3'} value={s.type} onChange={e => patchDraft({ studyResults: draft.studyResults.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)) })}>
+              {STUDY_TYPES.map(t => <option key={t}>{t}</option>)}
+            </select>
+            <textarea rows={2} className={inputCls + ' col-span-11 sm:col-span-8'} placeholder="Resultado del estudio (fecha, valores, conclusión)" value={s.content} onChange={e => patchDraft({ studyResults: draft.studyResults.map((x, idx) => (idx === i ? { ...x, content: e.target.value } : x)) })} />
+            <button type="button" onClick={() => patchDraft({ studyResults: draft.studyResults.filter((_, idx) => idx !== i) })} className="col-span-1 text-red-500 hover:text-red-700"><Trash2 size={16} /></button>
+          </div>
+        ))}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div><label className={labelCls}>Indicaciones / recomendaciones al paciente</label><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div><label className={labelCls}>Próxima visita</label><input type="date" className={inputCls} value={draft.nextVisit} onChange={e => patchDraft({ nextVisit: e.target.value })} /></div>
+          <div><label className={labelCls}>Honorarios consulta (Gs.)</label><input className={inputCls} value={draft.consultationFee} onChange={e => patchDraft({ consultationFee: e.target.value })} inputMode="numeric" /></div>
+          <div><label className={labelCls}>Procedimientos (Gs.)</label><input className={inputCls} value={draft.proceduresFee} onChange={e => patchDraft({ proceduresFee: e.target.value })} inputMode="numeric" /></div>
+        </div>
+      </section>
+
+      <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify}
+        onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
+
+      <div className="flex justify-end gap-2 pb-8">
+        <button onClick={() => saveConsult()} className="px-4 py-2.5 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={16} /> Guardar</button>
+        <button onClick={dischargeFromConsult} className="px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
+        <button onClick={admitFromConsult} className="px-4 py-2.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-sm font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
+        <button onClick={saveAndPrint} className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold flex items-center gap-1"><Printer size={16} /> Guardar e imprimir</button>
+      </div>
+
+      <PreviousConsultationsDrawer
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        patient={patient}
+        onCopyMedications={handleCopyPreviousMedications}
+        onCopyGoals={(g: string) => patchDraft({ goals: draft.goals ? draft.goals + '\n' + g : g })}
+      />
+      {printModal}
+    </div>
+  );
+};
+
+export default ClinicalApp;

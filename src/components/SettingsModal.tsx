@@ -1,0 +1,218 @@
+import React, { useRef, useState } from 'react';
+import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
+import { DoctorProfile, Letterhead } from '../config/doctor';
+import { fileToResizedDataUrl } from '../utils/format';
+
+interface SettingsModalProps {
+  profile: DoctorProfile;
+  onClose: () => void;
+  onSave: (p: DoctorProfile) => void;
+  onDownloadBackup: () => void;
+  onRestore: (json: unknown) => Promise<void>;
+  lastBackupLabel: string;
+  notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+}
+
+const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string }> = ({ label, children, hint }) => (
+  <label className="block text-xs">
+    <span className="font-bold text-slate-700 block mb-1">{label}</span>
+    {children}
+    {hint ? <span className="text-[11px] text-slate-500 block mt-0.5">{hint}</span> : null}
+  </label>
+);
+
+const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm';
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify }) => {
+  const [form, setForm] = useState<DoctorProfile>(profile);
+  const [busy, setBusy] = useState(false);
+  const restoreRef = useRef<HTMLInputElement>(null);
+  const set = (patch: Partial<DoctorProfile>) => setForm(prev => ({ ...prev, ...patch }));
+
+  const pickImage = async (file: File | undefined, key: 'logo' | 'signature') => {
+    if (!file) return;
+    try {
+      const url = await fileToResizedDataUrl(file, key === 'logo' ? 500 : 700);
+      set({ [key]: url } as Partial<DoctorProfile>);
+    } catch (e: any) {
+      notify(e?.message || 'No se pudo cargar la imagen.', 'error');
+    }
+  };
+
+  const handleRestoreFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+      const count = Array.isArray(json?.patients) ? json.patients.length : Array.isArray(json) ? json.length : 0;
+      const ok = window.confirm(
+        `Va a REEMPLAZAR todos los datos actuales por los del archivo "${file.name}" (${count} pacientes).\n\nSe guardará antes una copia de seguridad automática de lo actual.\n\n¿Continuar?`
+      );
+      if (!ok) return;
+      setBusy(true);
+      await onRestore(json);
+      onClose();
+    } catch (e: any) {
+      notify(e?.message || 'El archivo no es un respaldo válido.', 'error');
+    } finally {
+      setBusy(false);
+      if (restoreRef.current) restoreRef.current.value = '';
+    }
+  };
+
+  const ImageBox: React.FC<{ label: string; value: string; k: 'logo' | 'signature'; hint: string }> = ({ label, value, k, hint }) => (
+    <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+      <div className="font-bold text-xs text-slate-700">{label}</div>
+      <div className="h-24 bg-slate-50 border border-dashed border-slate-300 rounded-lg flex items-center justify-center overflow-hidden">
+        {value ? <img src={value} alt={label} className="max-h-24 max-w-full object-contain" /> : <span className="text-[11px] text-slate-400">Sin imagen</span>}
+      </div>
+      <div className="flex gap-2">
+        <label className="flex-1 cursor-pointer bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center justify-center gap-1.5">
+          <Upload size={13} /> Subir imagen
+          <input type="file" accept="image/*" className="hidden" onChange={e => pickImage(e.target.files?.[0], k)} />
+        </label>
+        {value ? (
+          <button onClick={() => set({ [k]: '' } as Partial<DoctorProfile>)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100" title="Quitar">
+            <Trash2 size={14} />
+          </button>
+        ) : null}
+      </div>
+      <p className="text-[11px] text-slate-500">{hint}</p>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 bg-slate-950/70 flex items-center justify-center z-50 p-3">
+      <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
+        <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center sticky top-0 z-10">
+          <h2 className="font-bold text-base">Configuración del consultorio y respaldos</h2>
+          <button onClick={onClose} className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-6">
+          <section className="space-y-3">
+            <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Datos que salen impresos en recetas, informes y certificados</h3>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Nombre completo (con título)">
+                <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} />
+              </Field>
+              <Field label="Especialidad">
+                <input className={inputCls} value={form.specialty} onChange={e => set({ specialty: e.target.value })} />
+              </Field>
+              <Field label="Registro profesional N°">
+                <input className={inputCls} value={form.license} onChange={e => set({ license: e.target.value })} />
+              </Field>
+              <Field label="Título en certificados laborales">
+                <input className={inputCls} value={form.occupationalTitle} onChange={e => set({ occupationalTitle: e.target.value })} />
+              </Field>
+              <Field label="Ciudad / país">
+                <input className={inputCls} value={form.city} onChange={e => set({ city: e.target.value })} />
+              </Field>
+              <Field label="Dirección del consultorio">
+                <input className={inputCls} value={form.address} onChange={e => set({ address: e.target.value })} placeholder="Calle y número" />
+              </Field>
+              <Field label="Teléfono">
+                <input className={inputCls} value={form.phone} onChange={e => set({ phone: e.target.value })} />
+              </Field>
+              <Field label="Correo electrónico">
+                <input className={inputCls} value={form.email} onChange={e => set({ email: e.target.value })} />
+              </Field>
+              <Field label="Arancel de consulta por defecto (Gs.)">
+                <input type="number" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
+              </Field>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Línea legal en la cabecera del certificado laboral" hint="Verifique que la normativa citada sea la que usted necesita.">
+                <input className={inputCls} value={form.legalHeader} onChange={e => set({ legalHeader: e.target.value })} />
+              </Field>
+              <Field label="Línea legal al pie del certificado laboral">
+                <input className={inputCls} value={form.legalFooter} onChange={e => set({ legalFooter: e.target.value })} />
+              </Field>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <ImageBox label="Logo del consultorio (opcional)" value={form.logo} k="logo" hint="Aparece arriba a la izquierda en los documentos." />
+              <ImageBox label="Firma y sello escaneados (opcional)" value={form.signature} k="signature" hint="Foto o escaneo de su firma/sello sobre fondo claro. Se imprime sobre la línea de firma. Si lo deja vacío, firma a mano." />
+            </div>
+            <div className="border border-indigo-200 bg-indigo-50/40 rounded-xl p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-bold text-xs text-slate-800">Membretes de sanatorios / instituciones</div>
+                  <p className="text-[11px] text-slate-500">Al imprimir se elige entre su membrete personal y estos. Suba el logo del sanatorio aquí.</p>
+                </div>
+                <button
+                  onClick={() => set({ letterheads: [...(form.letterheads || []), { id: 'lh' + Date.now(), name: 'Nuevo sanatorio', title: '', lines: '', logo: '', logoRight: '' }] })}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                >+ Agregar</button>
+              </div>
+              {(form.letterheads || []).map(l => {
+                const upd = (patch: Partial<Letterhead>) => set({ letterheads: form.letterheads.map(x => (x.id === l.id ? { ...x, ...patch } : x)) });
+                const pick = async (file: File | undefined, key: 'logo' | 'logoRight') => {
+                  if (!file) return;
+                  try { upd({ [key]: await fileToResizedDataUrl(file, 1000) } as Partial<Letterhead>); } catch (e: any) { notify(e?.message || 'No se pudo cargar la imagen.', 'error'); }
+                };
+                return (
+                  <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      <Field label="Nombre en la lista"><input className={inputCls} value={l.name} onChange={e => upd({ name: e.target.value })} /></Field>
+                      <Field label="Título grande del encabezado"><input className={inputCls} value={l.title} onChange={e => upd({ title: e.target.value })} placeholder="Ej.: SANATORIO CLINIC CENTER" /></Field>
+                    </div>
+                    <Field label="Líneas debajo del título (una por renglón)"><textarea rows={2} className={inputCls} value={l.lines} onChange={e => upd({ lines: e.target.value })} /></Field>
+                    <div className="grid grid-cols-2 gap-2">
+                      {([['logo', 'Logo izquierdo / banner'], ['logoRight', 'Logo derecho']] as const).map(([k, lab]) => (
+                        <div key={k} className="space-y-1">
+                          <div className="text-[11px] font-bold text-slate-600">{lab}</div>
+                          <div className="h-14 bg-slate-50 border border-dashed border-slate-300 rounded flex items-center justify-center overflow-hidden">
+                            {l[k] ? <img src={l[k]} alt="" className="max-h-14 max-w-full object-contain" /> : <span className="text-[10px] text-slate-400">Sin imagen</span>}
+                          </div>
+                          <div className="flex gap-1">
+                            <label className="flex-1 cursor-pointer bg-slate-900 text-white text-[11px] font-bold px-2 py-1 rounded text-center">Subir
+                              <input type="file" accept="image/*" className="hidden" onChange={e => pick(e.target.files?.[0], k)} />
+                            </label>
+                            {l[k] ? <button onClick={() => upd({ [k]: '' } as Partial<Letterhead>)} className="px-2 border border-slate-300 rounded text-slate-600"><Trash2 size={12} /></button> : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="text-right">
+                      <button onClick={() => { if (window.confirm(`¿Quitar el membrete "${l.name}"?`)) set({ letterheads: form.letterheads.filter(x => x.id !== l.id) }); }} className="text-xs font-bold text-red-600">Quitar este membrete</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end">
+              <button
+                onClick={() => {
+                  onSave(form);
+                  onClose();
+                }}
+                className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-5 py-2 rounded-xl flex items-center gap-1.5 shadow"
+              >
+                <Save size={14} /> Guardar configuración
+              </button>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>
+            <p className="text-xs text-slate-600">
+              El programa guarda una copia automática en la carpeta <b>data\backups</b> de esta computadora. Además, <b>descargue un respaldo a un pendrive o a su nube al menos una vez por semana</b>.
+            </p>
+            <p className="text-xs text-slate-500">Último respaldo descargado: <b>{lastBackupLabel}</b></p>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={onDownloadBackup} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5">
+                <Download size={14} /> Descargar respaldo ahora
+              </button>
+              <label className={`cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+                <RotateCcw size={14} /> Restaurar desde un respaldo…
+                <input ref={restoreRef} type="file" accept=".json,application/json" className="hidden" onChange={e => handleRestoreFile(e.target.files?.[0])} />
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};
