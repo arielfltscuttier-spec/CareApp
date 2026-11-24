@@ -63,6 +63,44 @@ function backupIsOverdue(): boolean {
   }
 }
 
+function greeting(d = new Date()): string {
+  const h = d.getHours();
+  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+}
+
+function todayLong(d = new Date()): string {
+  return d.toLocaleDateString('es-PY', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+/** "Dr. Felix Ariel Fleitas Cuttier" -> "Dr. Fleitas" (apellido paterno aproximado). */
+function doctorShortName(full: string): string {
+  const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  const title = /^(dr|dra)\.?$/i.test(parts[0]) ? parts.shift()! : '';
+  if (parts.length === 0) return title;
+  const last = parts.length >= 3 ? parts[parts.length - 2] : parts[parts.length - 1];
+  return title ? `${title} ${last}` : parts[0];
+}
+
+function ddmmyyyy(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+function homeStats(patients: Patient[]) {
+  const today = ddmmyyyy();
+  const monthSuffix = today.slice(2); // "/mm/aaaa"
+  let consultsToday = 0;
+  let activeAdmissions = 0;
+  let occupationalMonth = 0;
+  for (const p of patients) {
+    for (const c of p.history || []) if (c.date === today) consultsToday++;
+    for (const a of p.admissions || []) if (a.status === 'active') activeAdmissions++;
+    for (const o of p.occupationalHistory || []) if (String(o.date || '').endsWith(monthSuffix)) occupationalMonth++;
+  }
+  return { consultsToday, activeAdmissions, occupationalMonth };
+}
+
 export default function App() {
   const [activeModule, setActiveModule] = useState<Module>('home');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -328,7 +366,7 @@ export default function App() {
   if (loadState === 'loading') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600 gap-3">
-        <Loader2 className="animate-spin" size={22} /> Cargando MediGestión…
+        <Loader2 className="animate-spin" size={22} /> Cargando CareApp…
       </div>
     );
   }
@@ -353,84 +391,81 @@ export default function App() {
 
   const saveBadge =
     saveState.state === 'saving' ? (
-      <span className="text-amber-300 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Guardando…</span>
+      <span className="text-amber-600 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Guardando…</span>
     ) : saveState.state === 'error' ? (
-      <button onClick={() => flush()} className="text-red-300 flex items-center gap-1.5 font-bold" title={saveState.message}>
+      <button onClick={() => flush()} className="text-red-600 flex items-center gap-1.5 font-semibold" title={saveState.message}>
         <CloudOff size={13} /> No se pudo guardar — reintentar
       </button>
     ) : saveState.state === 'conflict' ? (
-      <span className="text-red-300 font-bold">Datos desactualizados</span>
+      <span className="text-red-600 font-semibold">Datos desactualizados</span>
     ) : (
-      <span className="text-emerald-300 flex items-center gap-1.5">
+      <span className="text-teal-700 flex items-center gap-1.5">
         <CheckCircle size={13} /> {saveState.state === 'saved' ? `Guardado ${saveState.at}` : 'Datos al día'}
       </span>
     );
 
   const syncBadge = !syncRef.current ? null : syncStatus.state === 'syncing' ? (
-    <span className="text-sky-300 flex items-center gap-1.5" title={syncStatus.email}><Loader2 size={13} className="animate-spin" /> Sincronizando…</span>
+    <span className="text-teal-700 flex items-center gap-1.5" title={syncStatus.email}><Loader2 size={13} className="animate-spin" /> Sincronizando…</span>
   ) : syncStatus.state === 'ok' ? (
-    <button onClick={() => syncNow(true)} className="text-sky-300 flex items-center gap-1.5" title={`Google Drive: ${syncStatus.email}. Clic para sincronizar ahora.`}>
+    <button onClick={() => syncNow(true)} className="text-teal-700 flex items-center gap-1.5" title={`Google Drive: ${syncStatus.email}. Clic para sincronizar ahora.`}>
       <Cloud size={13} /> {syncStatus.pending > 0 ? `${syncStatus.pending} por subir` : `Drive ${timeStr(new Date(syncStatus.at))}`}
     </button>
   ) : syncStatus.state === 'offline' ? (
-    <span className="text-slate-400 flex items-center gap-1.5" title="Sin internet: se guarda en este equipo y se sube al volver la conexión.">
+    <span className="text-slate-500 flex items-center gap-1.5" title="Sin internet: se guarda en este equipo y se sube al volver la conexión.">
       <CloudOff size={13} /> Sin internet{syncStatus.pending > 0 ? ` (${syncStatus.pending} por subir)` : ''}
     </span>
   ) : syncStatus.state === 'error' ? (
-    <button onClick={() => syncNow(true)} className="text-red-300 flex items-center gap-1.5 font-bold" title={syncStatus.message}>
+    <button onClick={() => syncNow(true)} className="text-red-600 flex items-center gap-1.5 font-semibold" title={syncStatus.message}>
       <CloudOff size={13} /> Error de Drive — reintentar
     </button>
   ) : (
     <button
       onClick={() => syncNow(true)}
-      className="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 font-sans"
+      className="bg-teal-700 hover:bg-teal-800 text-white px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5"
       title="Guardar y sincronizar sus pacientes en su propio Google Drive"
     >
       <LogIn size={14} /> {syncStatus.state === 'needs-login' && syncStatus.email ? 'Reconectar Google' : 'Conectar Google Drive'}
     </button>
   );
 
+  const stats = homeStats(patients);
+
   return (
     <DoctorContext.Provider value={settings}>
-      <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
-        <header className="bg-slate-950 text-white border-b border-slate-800 px-3.5 py-2.5 sticky top-0 z-40 flex flex-wrap items-center justify-between shadow-lg gap-2">
-          <button onClick={() => setActiveModule('home')} className="flex items-center gap-3 text-left">
-            <div className="h-8 w-8 bg-teal-500 rounded-lg flex items-center justify-center text-slate-950 font-extrabold text-sm">MG</div>
+      <div className="min-h-screen bg-[#f4f6f8] flex flex-col font-sans">
+        <header className="bg-white/95 backdrop-blur text-slate-900 border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2">
+          <button onClick={() => setActiveModule('home')} className="flex items-center gap-2.5 text-left">
+            <div className="h-9 w-9 bg-teal-700 rounded-xl flex items-center justify-center text-white font-display font-extrabold text-base">C</div>
             <div>
-              <span className="font-bold text-sm tracking-wide block leading-none">MediGestión PRO</span>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {settings.name}{settings.license ? ` • RM ${settings.license}` : ''}
+              <span className="font-display font-extrabold text-[15px] block leading-none">CareApp</span>
+              <span className="text-[11px] text-slate-500">
+                {settings.name}{settings.license ? ` · RM ${settings.license}` : ''}
               </span>
             </div>
           </button>
 
-          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-            <button
-              onClick={() => setActiveModule('clinical')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${activeModule === 'clinical' ? 'bg-teal-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
-            >
-              <Stethoscope size={14} /> Consultorio
-            </button>
-            <button
-              onClick={() => setActiveModule('occupational')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${activeModule === 'occupational' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
-            >
-              <HardHat size={14} /> Salud laboral
-            </button>
-            <button
-              onClick={() => openHospital()}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${activeModule === 'hospital' ? 'bg-indigo-400 text-slate-950' : 'text-slate-400 hover:text-white'}`}
-            >
-              <BedDouble size={14} /> Internación
-            </button>
-          </div>
+          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            {([
+              ['clinical', 'Consultorio', Stethoscope],
+              ['occupational', 'Salud laboral', HardHat],
+              ['hospital', 'Internación', BedDouble],
+            ] as const).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                onClick={() => (key === 'hospital' ? openHospital() : setActiveModule(key))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${activeModule === key ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <Icon size={14} /> {label}
+              </button>
+            ))}
+          </nav>
 
-          <div className="flex items-center gap-3 text-xs font-mono">
+          <div className="flex items-center gap-3 text-xs font-medium">
             {saveBadge}
             {syncBadge}
             <button
               onClick={() => setShowSettings(true)}
-              className="bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 font-sans"
+              className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5"
               title="Datos del médico, logo, firma y respaldos"
             >
               <Settings size={14} /> Configuración
@@ -465,85 +500,61 @@ export default function App() {
 
         <main className="flex-1">
           {activeModule === 'home' && (
-            <div className="max-w-5xl mx-auto p-6 md:p-12 flex flex-col justify-center min-h-[80vh]">
-              <div className="text-center mb-8">
-                <h1 className="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight">Gestión clínica y salud ocupacional</h1>
-                <p className="text-sm text-slate-600 mt-2">
-                  {patients.length} {patients.length === 1 ? 'paciente registrado' : 'pacientes registrados'} • {syncStatus.state === 'ok' || syncStatus.state === 'syncing' || syncStatus.state === 'offline' ? `Sincronizado con Google Drive (${syncStatus.email})` : 'Datos guardados en este equipo'}
+            <div className="max-w-5xl mx-auto w-full px-4 py-8 md:py-12 flex flex-col gap-6">
+              <div>
+                <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900">{greeting()}{doctorShortName(settings.name) ? `, ${doctorShortName(settings.name)}` : ''}</h1>
+                <p className="text-sm text-slate-500 mt-1 first-letter:uppercase">
+                  {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'} · {syncStatus.state === 'ok' || syncStatus.state === 'syncing' || syncStatus.state === 'offline' ? `sincronizado con Google Drive` : 'guardado en este equipo'}
                 </p>
               </div>
 
-              {backupIsOverdue() && patients.length > 0 && (
-                <div className="max-w-4xl mx-auto w-full mb-6 bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { n: stats.consultsToday, label: 'consultas hoy', go: () => setActiveModule('clinical') },
+                  { n: stats.activeAdmissions, label: stats.activeAdmissions === 1 ? 'internado' : 'internados', go: () => openHospital() },
+                  { n: stats.occupationalMonth, label: 'laborales este mes', go: () => setActiveModule('occupational') },
+                ].map(s => (
+                  <button key={s.label} onClick={s.go} className="text-left bg-teal-50 hover:bg-teal-100/70 rounded-2xl px-4 py-3 transition">
+                    <b className="block font-display text-2xl md:text-3xl font-extrabold text-teal-700 tabular-nums">{s.n}</b>
+                    <span className="text-xs text-slate-600">{s.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {backupIsOverdue() && patients.length > 0 && syncStatus.state !== 'ok' && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-amber-900">
-                    <b>Respaldo pendiente.</b> Último respaldo descargado: {lastBackupLabel()}. Si la computadora falla, sin respaldo se pierden los pacientes.
+                    <b>Respaldo pendiente.</b> Último respaldo descargado: {lastBackupLabel()}. Conecte Google Drive o descargue un respaldo para no perder pacientes.
                   </div>
-                  <button onClick={handleDownloadBackup} className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5">
+                  <button onClick={handleDownloadBackup} className="bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5">
                     <Download size={14} /> Descargar respaldo
                   </button>
                 </div>
               )}
 
-              <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto w-full">
-                <button
-                  onClick={() => setActiveModule('clinical')}
-                  className="text-left bg-white border-2 border-slate-200 hover:border-teal-500 rounded-3xl p-8 shadow-sm hover:shadow-xl transition cursor-pointer flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="h-16 w-16 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-teal-600 group-hover:text-white transition">
-                      <HeartPulse size={36} />
+              <div className="grid md:grid-cols-3 gap-4">
+                {[
+                  { title: 'Consultorio', desc: 'Fichas, consulta con signos vitales y CIE-10, recetas, estudios e historia clínica.', Icon: HeartPulse, go: () => setActiveModule('clinical') },
+                  { title: 'Salud laboral', desc: 'Evaluaciones por empresa, nómina desde Excel y certificado de aptitud.', Icon: HardHat, go: () => setActiveModule('occupational') },
+                  { title: 'Internación', desc: 'Evolución diaria, indicaciones, alta, epicrisis y pre-quirúrgico.', Icon: BedDouble, go: () => openHospital() },
+                ].map(m => (
+                  <button
+                    key={m.title}
+                    onClick={m.go}
+                    className="text-left bg-white border border-slate-200 hover:border-teal-600 hover:shadow-md rounded-2xl p-5 transition flex flex-col gap-3 group"
+                  >
+                    <div className="h-11 w-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center group-hover:bg-teal-700 group-hover:text-white transition">
+                      <m.Icon size={24} />
                     </div>
-                    <span className="text-xs font-bold text-teal-700 tracking-wider uppercase font-mono">Consultorio</span>
-                    <h2 className="text-2xl font-bold text-slate-900 mt-1 mb-3">Atención médica al paciente</h2>
-                    <p className="text-xs text-slate-600 leading-relaxed mb-5">
-                      Fichas de pacientes, consulta con signos vitales y CIE-10, recetas, solicitud de estudios, resumen de consulta e historia clínica completa para imprimir en A4.
-                    </p>
-                  </div>
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between font-bold text-teal-700 text-sm">
-                    <span>Ingresar al consultorio</span>
-                    <ArrowRight size={18} />
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => setActiveModule('occupational')}
-                  className="text-left bg-white border-2 border-slate-200 hover:border-amber-500 rounded-3xl p-8 shadow-sm hover:shadow-xl transition cursor-pointer flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="h-16 w-16 bg-amber-50 text-amber-700 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-amber-600 group-hover:text-white transition">
-                      <HardHat size={36} />
+                    <div>
+                      <h2 className="text-lg font-bold text-slate-900">{m.title}</h2>
+                      <p className="text-[13px] text-slate-600 leading-relaxed mt-1">{m.desc}</p>
                     </div>
-                    <span className="text-xs font-bold text-amber-800 tracking-wider uppercase font-mono">Salud ocupacional</span>
-                    <h2 className="text-2xl font-bold text-slate-900 mt-1 mb-3">Evaluación médica laboral</h2>
-                    <p className="text-xs text-slate-600 leading-relaxed mb-5">
-                      Ficha por bloques (ingreso, periódico, egreso), empresas guardadas, importación de nómina desde Excel y certificado de aptitud de 2 hojas A4 con doble firma.
-                    </p>
-                  </div>
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between font-bold text-amber-800 text-sm">
-                    <span>Ingresar a salud ocupacional</span>
-                    <ArrowRight size={18} />
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => openHospital()}
-                  className="text-left bg-white border-2 border-slate-200 hover:border-indigo-500 rounded-3xl p-8 shadow-sm hover:shadow-xl transition cursor-pointer flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="h-16 w-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-indigo-600 group-hover:text-white transition">
-                      <BedDouble size={36} />
-                    </div>
-                    <span className="text-xs font-bold text-indigo-700 tracking-wider uppercase font-mono">Sanatorio</span>
-                    <h2 className="text-2xl font-bold text-slate-900 mt-1 mb-3">Internación y pre-quirúrgico</h2>
-                    <p className="text-xs text-slate-600 leading-relaxed mb-5">
-                      Evolución diaria de internados, alta con órdenes de estudios y receta, constancia de internación y evaluación pre-operatoria, con membrete del sanatorio.
-                    </p>
-                  </div>
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between font-bold text-indigo-700 text-sm">
-                    <span>Ingresar a internación</span>
-                    <ArrowRight size={18} />
-                  </div>
-                </button>
+                    <span className="mt-auto pt-2 flex items-center gap-1.5 text-sm font-semibold text-teal-700">
+                      Entrar <ArrowRight size={16} />
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
           )}
