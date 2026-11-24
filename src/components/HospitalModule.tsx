@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search,
+  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets,
 } from 'lucide-react';
+import { openCalculator } from './CalculatorsPanel';
 import type { Patient, StructuredAntecedent } from '../types/clinical';
 import { cleanDxName, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
 import { patientAgeLabel } from '../types/clinical';
@@ -625,9 +626,13 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           <h1 className="text-xl font-extrabold text-slate-900">Internación y pre-quirúrgico</h1>
           <p className="text-xs text-slate-500">Todo queda en la ficha del paciente y se ve en las consultas posteriores.</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => openCalculator('infusiones')} className="bg-white border border-slate-200 hover:border-indigo-400 text-slate-700 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5" title="Inotrópicos, vasoactivos e insulina"><Syringe size={15} /> Goteos</button>
+          <button onClick={() => openCalculator('sodio-adrogue')} className="bg-white border border-slate-200 hover:border-indigo-400 text-slate-700 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5" title="Corrección de sodio, potasio, bicarbonato e hidratación"><Droplets size={15} /> Electrolitos</button>
         {!(tab === 'internados' && openAdmission) && (
           <button onClick={() => startPick(tab)} className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5"><Plus size={15} /> {newLabel}</button>
         )}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">

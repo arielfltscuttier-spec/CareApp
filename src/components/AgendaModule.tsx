@@ -7,7 +7,7 @@ import type { Appointment, AppointmentStatus } from '../types/agenda';
 import { useDoctor } from '../config/doctor';
 import type { DoctorProfile } from '../config/doctor';
 import {
-  DAY_LONG, DAY_SHORT, PERSONAL_PLACE, WorkSchedule, dateFromIso, hhmm, isoDay, listPlaces, minutes, newId, placeName, placeSettings, todayWorkplace,
+  DAY_LONG, DAY_SHORT, MODALITIES, PERSONAL_PLACE, modalityLabel, WorkSchedule, dateFromIso, hhmm, isoDay, listPlaces, minutes, newId, placeName, placeSettings, todayWorkplace,
 } from '../config/practice';
 import { PlaceEditor } from './EntryScreens';
 
@@ -55,7 +55,9 @@ export function waNumber(phone: string): string {
 function reminderText(a: Appointment, profile: DoctorProfile): string {
   const when = a.time ? `el ${longDate(a.date)} a las ${a.time}` : `el ${longDate(a.date)} (por orden de llegada)`;
   const first = a.name.split(/\s+/)[0] || '';
-  return `Hola ${first}, le recordamos su turno de ${a.visitType} con ${profile.name} ${when} en ${placeName(profile, a.placeId)}. Por favor avísenos si no puede asistir.`;
+  const where = a.modality === 'telematica' ? 'por videollamada' : a.modality === 'domicilio' ? `en su domicilio${a.address ? ` (${a.address})` : ''}` : `en ${placeName(profile, a.placeId)}`;
+  const kind = a.modality === 'telematica' ? `${a.visitType} telemática` : a.modality === 'domicilio' ? 'visita domiciliaria' : a.visitType;
+  return `Hola ${first}, le recordamos su turno de ${kind} con ${profile.name} ${when} ${where}. Por favor avísenos si no puede asistir.`;
 }
 
 /** Horarios de un lugar que caen en ese día de la semana. */
@@ -337,6 +339,7 @@ const ApptRow: React.FC<{
         <div className="font-semibold text-sm text-slate-900 truncate">{a.name || 'Sin nombre'}</div>
         <div className="text-xs text-slate-500 truncate">
           <span className="capitalize">{a.visitType}</span>
+          {a.modality && a.modality !== 'presencial' ? <b className="text-indigo-700"> · {modalityLabel(a.modality)}{a.address ? ` (${a.address})` : ''}</b> : null}
           {cov ? ` · ${cov.name}` : ''}
           {showPlace ? ` · ${placeName(profile, a.placeId)}` : ''}
           {a.notes ? ` · ${a.notes}` : ''}
@@ -408,6 +411,8 @@ const ApptEditor: React.FC<{
       name: f.name.trim(),
       phone: (f.phone || '').trim(),
       visitType: f.visitType || 'consulta',
+      modality: f.modality || 'presencial',
+      address: f.modality === 'domicilio' ? (f.address || '').trim() : undefined,
       coverageId: ps.kind === 'publico' ? undefined : f.coverageId,
       notes: (f.notes || '').trim(),
       status: f.status || 'pendiente',
@@ -492,6 +497,15 @@ const ApptEditor: React.FC<{
               </div>
             ) : null}
           </div>
+          <div>
+            <label className={labelCls}>Modalidad</label>
+            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+              {MODALITIES.map(([m, label]) => (
+                <button key={m} type="button" onClick={() => set({ modality: m })} className={`py-1.5 rounded-lg ${(f.modality || 'presencial') === m ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+          {f.modality === 'domicilio' ? <div><label className={labelCls}>Dirección de la visita</label><input className={inputCls} value={f.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Calle, número, barrio, referencia" /></div> : null}
           <div><label className={labelCls}>Nota</label><input className={inputCls} placeholder="Ej.: trae análisis" value={f.notes || ''} onChange={e => set({ notes: e.target.value })} /></div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

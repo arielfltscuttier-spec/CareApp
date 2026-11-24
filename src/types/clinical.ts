@@ -70,6 +70,7 @@ export interface ConsultationRecord {
   editedAt?: string;
   placeId?: string;        // lugar donde se atendió ('personal' o id del membrete)
   visitType?: 'consulta' | 'control';
+  modality?: 'presencial' | 'domicilio' | 'telematica';
   coverageId?: string;     // particular, social, seguro…
   coverageName?: string;
   paysLater?: boolean;     // lo paga el seguro después (planilla de control)

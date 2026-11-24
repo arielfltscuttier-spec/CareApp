@@ -6,12 +6,17 @@ import type { DoctorProfile } from './doctor';
 
 export type PlaceKind = 'privado' | 'publico';
 export type VisitType = 'consulta' | 'control';
+export type Modality = 'presencial' | 'domicilio' | 'telematica';
+export const MODALITIES: Array<[Modality, string]> = [['presencial', 'Presencial'], ['domicilio', 'Domicilio'], ['telematica', 'Telemática']];
+export const modalityLabel = (m?: Modality) => (MODALITIES.find(x => x[0] === m) || MODALITIES[0])[1];
 
 export interface Coverage {
   id: string;
   name: string;       // Particular, Social, nombre del seguro o prepaga
   consult: number;    // Gs.
   control: number;    // Gs.
+  home?: number;      // visita domiciliaria (0 o vacío = igual que la consulta)
+  tele?: number;      // consulta telemática (0 o vacío = igual que la consulta)
   paysLater: boolean; // lo paga el seguro después: entra en la planilla de control
 }
 
@@ -70,9 +75,12 @@ export function listPlaces(profile: DoctorProfile): Array<{ id: string; name: st
   return [{ id: PERSONAL_PLACE, name: 'Consultorio particular' }, ...profile.letterheads.map(l => ({ id: l.id, name: l.name }))];
 }
 
-export function coverageFee(c: Coverage | undefined, type: VisitType): number {
+export function coverageFee(c: Coverage | undefined, type: VisitType, modality: Modality = 'presencial'): number {
   if (!c) return 0;
-  return type === 'control' ? c.control : c.consult;
+  const base = type === 'control' ? c.control : c.consult;
+  if (modality === 'domicilio' && c.home) return c.home;
+  if (modality === 'telematica' && c.tele) return c.tele;
+  return base;
 }
 
 /** Lugar elegido hoy en "¿Dónde trabajas hoy?". */

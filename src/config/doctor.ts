@@ -29,7 +29,8 @@ export interface DoctorProfile {
   legalHeader: string; // línea legal en la cabecera del certificado laboral
   legalFooter: string; // línea legal al pie del certificado laboral
   letterheads: Letterhead[];
-  places: Record<string, PlaceSettings>; // atención y precios por lugar (id del membrete o 'personal')
+  places: Record<string, PlaceSettings>;
+  calcSpecialties?: string[]; // especialidades elegidas para las calculadoras // atención y precios por lugar (id del membrete o 'personal')
 }
 
 export const DEFAULT_DOCTOR: DoctorProfile = {

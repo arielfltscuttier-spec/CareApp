@@ -82,7 +82,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       'C.I.': r.patient.id,
       Lugar: placeName(profile, r.rec.placeId),
       Cobertura: r.rec.coverageName || '',
-      Tipo: r.rec.visitType === 'control' ? 'Control' : 'Consulta',
+      Tipo: (r.rec.visitType === 'control' ? 'Control' : 'Consulta') + (r.rec.modality && r.rec.modality !== 'presencial' ? (r.rec.modality === 'domicilio' ? ' (domicilio)' : ' (telemática)') : ''),
       'Monto (Gs.)': r.amount,
       Estado: r.rec.paidAt ? `Cobrado ${ddmm(r.rec.paidAt)}` : 'Pendiente',
     }));

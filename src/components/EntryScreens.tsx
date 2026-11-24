@@ -248,7 +248,7 @@ export const PlaceEditor: React.FC<{
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-auto rounded-t-3xl sm:rounded-3xl shadow-xl" onClick={e => e.stopPropagation()}>
+      <div className="bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-auto rounded-t-3xl sm:rounded-3xl shadow-xl" onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-slate-900">{isPersonal ? 'Consultorio particular' : lh?.name || 'Lugar de trabajo'}</h2>
           <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-900" aria-label="Cerrar"><X size={20} /></button>

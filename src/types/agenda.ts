@@ -11,6 +11,8 @@ export interface Appointment {
   name: string;
   phone?: string;
   visitType: 'consulta' | 'control';
+  modality?: 'presencial' | 'domicilio' | 'telematica';
+  address?: string;    // para visita domiciliaria
   coverageId?: string;
   notes?: string;
   status: AppointmentStatus;

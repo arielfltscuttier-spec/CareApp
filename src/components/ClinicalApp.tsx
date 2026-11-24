@@ -23,7 +23,7 @@ import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/cata
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { useDoctor } from '../config/doctor';
 import type { DoctorProfile } from '../config/doctor';
-import { PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
+import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
 import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
 
 type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -88,6 +88,7 @@ interface ConsultationDraft {
   proceduresFee: string;
   placeId: string;
   visitType: VisitType;
+  modality: Modality;
   coverageId: string;
   paidAt?: string;
 }
@@ -102,10 +103,10 @@ function guessVisitType(patient: Patient): VisitType {
 }
 
 /** Precio que corresponde al lugar, la cobertura y el tipo de visita. */
-function feeFor(profile: DoctorProfile, placeId: string, coverageId: string, type: VisitType): string {
+function feeFor(profile: DoctorProfile, placeId: string, coverageId: string, type: VisitType, modality: Modality = 'presencial'): string {
   const ps = placeSettings(profile, placeId);
   if (ps.kind === 'publico') return '';
-  const fee = coverageFee(ps.coverages.find(c => c.id === coverageId), type);
+  const fee = coverageFee(ps.coverages.find(c => c.id === coverageId), type, modality);
   return fee ? String(fee) : '';
 }
 
@@ -118,6 +119,7 @@ const newDraft = (patient: Patient, profile: DoctorProfile): ConsultationDraft =
   id: null,
   placeId,
   visitType,
+  modality: 'presencial',
   coverageId,
   date: todayStr(),
   motive: '', hpi: '', physicalExam: '',
@@ -150,6 +152,7 @@ const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
   proceduresFee: String(r.costs?.procedures ?? ''),
   placeId: r.placeId || PERSONAL_PLACE,
   visitType: r.visitType || 'consulta',
+  modality: r.modality || 'presencial',
   coverageId: r.coverageId || '',
   paidAt: r.paidAt,
 });
@@ -494,6 +497,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       editedAt: d.id !== null ? new Date().toISOString() : undefined,
       placeId: d.placeId || PERSONAL_PLACE,
       visitType: d.visitType,
+      modality: d.modality || 'presencial',
       coverageId: cov?.id,
       coverageName: cov?.name,
       paysLater: cov ? cov.paysLater : undefined,
@@ -995,18 +999,18 @@ const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfil
   const ps = placeSettings(profile, draft.placeId);
   const isPublic = ps.kind === 'publico';
   const cov = ps.coverages.find(c => c.id === draft.coverageId);
-  const change = (patch: Partial<Pick<ConsultationDraft, 'placeId' | 'visitType' | 'coverageId'>>) => {
-    const next = { placeId: draft.placeId, visitType: draft.visitType, coverageId: draft.coverageId, ...patch };
+  const change = (patch: Partial<Pick<ConsultationDraft, 'placeId' | 'visitType' | 'coverageId' | 'modality'>>) => {
+    const next = { placeId: draft.placeId, visitType: draft.visitType, modality: draft.modality || 'presencial', coverageId: draft.coverageId, ...patch };
     if (patch.placeId !== undefined) {
       const nps = placeSettings(profile, next.placeId);
       if (!nps.coverages.some(c => c.id === next.coverageId)) next.coverageId = nps.coverages[0]?.id || '';
     }
-    onPatch({ ...next, consultationFee: feeFor(profile, next.placeId, next.coverageId, next.visitType) });
+    onPatch({ ...next, consultationFee: feeFor(profile, next.placeId, next.coverageId, next.visitType, next.modality) });
   };
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
       <h3 className="font-bold text-slate-900 text-sm">Atención y cobro</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label className={labelCls}>Lugar</label>
           <select className={inputCls} value={draft.placeId} onChange={e => change({ placeId: e.target.value })}>
@@ -1018,6 +1022,14 @@ const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfil
           <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg">
             {(['consulta', 'control'] as const).map(t => (
               <button key={t} type="button" onClick={() => change({ visitType: t })} className={`py-1.5 rounded-md text-xs font-bold capitalize ${draft.visitType === t ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500'}`}>{t}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Modalidad</label>
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
+            {MODALITIES.map(([m, label]) => (
+              <button key={m} type="button" onClick={() => change({ modality: m })} className={`py-1.5 rounded-md text-xs font-bold ${(draft.modality || 'presencial') === m ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500'}`}>{label}</button>
             ))}
           </div>
         </div>

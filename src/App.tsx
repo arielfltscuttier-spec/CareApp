@@ -10,6 +10,7 @@ import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { AgendaModule } from './components/AgendaModule';
+import { CalculatorsPanel } from './components/CalculatorsPanel';
 import { BillingModule } from './components/BillingModule';
 import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
@@ -704,6 +705,7 @@ export default function App() {
           />
         )}
 
+        <CalculatorsPanel onSaveProfile={p => persist({ settings: p })} />
         <ToastStack toasts={toasts} />
       </div>
     </DoctorContext.Provider>
