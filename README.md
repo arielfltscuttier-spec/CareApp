@@ -29,6 +29,13 @@ npm run build                # genera dist/ (archivos estáticos para publicar)
 
 ## Configurar Google (una sola vez)
 
+Ya está hecho: proyecto de Google Cloud "CareApp" (`gen-lang-client-0164873391`), Drive API activada,
+pantalla de consentimiento en modo Prueba y cliente web "CareApp web" con orígenes `http://localhost:5173` y `http://localhost:3000`.
+El ID de cliente ya viene puesto en `src/services/googleAuth.ts`. Al publicar la app, agregar su dirección en
+"Google Auth Platform > Clientes > CareApp web > Orígenes autorizados de JavaScript".
+
+Pasos de referencia, por si hay que rehacerlo:
+
 1. Entrar a https://console.cloud.google.com y crear un proyecto nuevo, por ejemplo "CareApp".
 2. "APIs y servicios" > "Biblioteca": habilitar **Google Drive API**.
 3. "APIs y servicios" > "Pantalla de consentimiento de OAuth": tipo **Externo**, nombre de la app, correo de soporte.
