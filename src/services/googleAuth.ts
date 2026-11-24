@@ -39,8 +39,23 @@ function readStoredToken(): Token | null {
   }
 }
 
+type TokenListener = () => void;
+const tokenListeners = new Set<TokenListener>();
+/** Aviso cuando llega un permiso nuevo de Google (para sincronizar enseguida). */
+export function onToken(fn: TokenListener): () => void {
+  tokenListeners.add(fn);
+  return () => tokenListeners.delete(fn);
+}
+
 function storeToken(t: Token | null) {
   token = t;
+  if (t) tokenListeners.forEach(fn => {
+    try {
+      fn();
+    } catch {
+      /* ignorar */
+    }
+  });
   try {
     if (t) sessionStorage.setItem(SS_TOKEN, JSON.stringify(t));
     else sessionStorage.removeItem(SS_TOKEN);

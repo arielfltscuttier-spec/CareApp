@@ -1,3 +1,4 @@
+import { SignatureImages } from './DocParts';
 import React from 'react';
 import type { Patient } from '../../types/clinical';
 import { patientAgeLabel } from '../../types/clinical';
@@ -184,7 +185,7 @@ export const OccupationalDocument: React.FC<{
         <div>
           <div className="oc-sigs">
             <div>
-              <div className="oc-sigline">{profile.signature ? <img src={profile.signature} alt="Firma y sello" /> : null}</div>
+              <div className="oc-sigline"><SignatureImages profile={profile} /></div>
               <b>{profile.name}</b>
               <div className="doc-small">{profile.specialty}{license}</div>
               <div className="doc-small" style={{ textTransform: 'uppercase' }}>Médico evaluador</div>

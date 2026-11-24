@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
-  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn,
+  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin,
 } from 'lucide-react';
+import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
+import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
 import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
@@ -14,10 +16,29 @@ import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
 import { DriveSync, RemoteChanges, SyncStatus } from './services/driveSync';
-import { googleConfigured, savedEmail } from './services/googleAuth';
+import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
 import { backfillPatient } from './utils/episodes';
+
+const SS_WORKPLACE = 'careapp_workplace_today';
+const LS_LETTERHEAD = 'medigestion_letterhead';
+type Entry = 'login' | 'unlock' | 'workplace' | 'app';
+
+function readWorkplace(): string | null {
+  try {
+    return sessionStorage.getItem(SS_WORKPLACE);
+  } catch {
+    return null;
+  }
+}
+
+function initialEntry(): Entry {
+  if (googleConfigured() && !savedEmail()) return 'login';
+  if (lockEnabled() && !isUnlocked()) return 'unlock';
+  if (!readWorkplace()) return 'workplace';
+  return 'app';
+}
 
 type Module = 'home' | 'clinical' | 'occupational' | 'hospital';
 type SaveState = { state: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'; at?: string; message?: string };
@@ -103,6 +124,8 @@ function homeStats(patients: Patient[]) {
 
 export default function App() {
   const [activeModule, setActiveModule] = useState<Module>('home');
+  const [entry, setEntry] = useState<Entry>(initialEntry);
+  const [workplace, setWorkplace] = useState<string | null>(readWorkplace);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -253,6 +276,8 @@ export default function App() {
   const syncNow = useCallback((interactive = false) => {
     syncRef.current?.sync(interactive).catch(() => undefined);
   }, []);
+  // Cuando llega un permiso nuevo de Google, sincronizar enseguida.
+  useEffect(() => onToken(() => setTimeout(() => syncNow(false), 0)), [syncNow]);
 
   // ------------------------------------------------------------------
   // Carga inicial
@@ -428,6 +453,50 @@ export default function App() {
     </button>
   );
 
+  // ------------------------------------------------------------------
+  // Pantallas de entrada: Google -> huella -> ¿dónde trabajas hoy?
+  // ------------------------------------------------------------------
+  const afterLogin = () => setEntry(readWorkplace() ? 'app' : 'workplace');
+  if (entry === 'login') return <LoginScreen onDone={afterLogin} />;
+  if (entry === 'unlock') return <UnlockScreen onDone={afterLogin} />;
+  if (entry === 'workplace') {
+    return (
+      <>
+        <WorkplaceScreen
+          profile={settings}
+          current={workplace}
+          notify={notify}
+          onSaveProfile={p => persist({ settings: p })}
+          onChoose={id => {
+            try {
+              sessionStorage.setItem(SS_WORKPLACE, id);
+              localStorage.setItem(LS_LETTERHEAD, id);
+            } catch {
+              /* ignorar */
+            }
+            // Renovar el permiso de Google aprovechando el toque (si venció).
+            if (googleConfigured() && savedEmail() && !hasValidToken() && navigator.onLine) {
+              getAccessToken(true).catch(() => undefined);
+            }
+            setWorkplace(id);
+            setEntry('app');
+          }}
+          onSignOut={() => {
+            signOut();
+            clearSession();
+            window.location.reload();
+          }}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  const workplaceName =
+    !workplace || workplace === PERSONAL_ID
+      ? 'Consultorio particular'
+      : settings.letterheads.find(l => l.id === workplace)?.name || 'Consultorio particular';
+
   const stats = homeStats(patients);
 
   return (
@@ -461,6 +530,13 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-3 text-xs font-medium">
+            <button
+              onClick={() => setEntry('workplace')}
+              className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 max-w-[200px]"
+              title="Cambiar el lugar de trabajo de hoy (membrete y firma)"
+            >
+              <MapPin size={14} className="shrink-0" /> <span className="truncate">{workplaceName}</span>
+            </button>
             {saveBadge}
             {syncBadge}
             <button
@@ -594,20 +670,26 @@ export default function App() {
           />
         )}
 
-        <div className="fixed top-14 right-4 z-[70] flex flex-col gap-2 pointer-events-none print:hidden">
-          {toasts.map(t => (
-            <div
-              key={t.id}
-              className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg shadow-xl text-white font-medium text-xs max-w-sm ${
-                t.type === 'error' ? 'bg-red-600' : t.type === 'success' ? 'bg-teal-600' : 'bg-slate-800'
-              }`}
-            >
-              {t.type === 'success' ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}
-              {t.message}
-            </div>
-          ))}
-        </div>
+        <ToastStack toasts={toasts} />
       </div>
     </DoctorContext.Provider>
+  );
+}
+
+function ToastStack({ toasts }: { toasts: Array<{ id: number; message: string; type: string }> }) {
+  return (
+    <div className="fixed top-14 right-4 z-[70] flex flex-col gap-2 pointer-events-none print:hidden">
+      {toasts.map(t => (
+        <div
+          key={t.id}
+          className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg shadow-xl text-white font-medium text-xs max-w-sm ${
+            t.type === 'error' ? 'bg-red-600' : t.type === 'success' ? 'bg-teal-600' : 'bg-slate-800'
+          }`}
+        >
+          {t.type === 'success' ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}
+          {t.message}
+        </div>
+      ))}
+    </div>
   );
 }

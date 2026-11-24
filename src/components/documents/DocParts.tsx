@@ -81,11 +81,24 @@ export const PatientBox: React.FC<{ patient: Patient }> = ({ patient }) => {
   );
 };
 
-export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({ profile, note }) => (
+/** Firma del lugar elegido (o la personal) y, al lado, el sello personal. */
+export const SignatureImages: React.FC<{ profile: DoctorProfile; signature?: string }> = ({ profile, signature }) => {
+  const sig = signature || profile.signature;
+  return (
+    <>
+      {sig ? <img src={sig} alt="Firma" /> : null}
+      {profile.stamp ? <img src={profile.stamp} alt="Sello" className="doc-stamp" /> : null}
+    </>
+  );
+};
+
+export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({ profile, note }) => {
+  const lh = useLetterhead();
+  return (
   <div className="doc-footer">
     <div>{note || 'Documento médico. Válido con firma y sello del profesional.'}</div>
     <div className="doc-sign">
-      <div className="doc-sign-box">{profile.signature ? <img src={profile.signature} alt="Firma y sello" /> : null}</div>
+      <div className="doc-sign-box"><SignatureImages profile={profile} signature={lh?.signature} /></div>
       <b>{profile.name}</b>
       <div className="doc-small">
         {profile.specialty}
@@ -93,4 +106,5 @@ export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({
       </div>
     </div>
   </div>
-);
+  );
+};

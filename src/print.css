@@ -58,7 +58,9 @@
 .doc-footer { display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #111; padding-top: 10px; margin-top: 18px; font-size: 8.5pt; color: #444; gap: 20px; }
 .doc-sign { text-align: center; min-width: 230px; }
 .doc-sign-box { height: 56px; border-bottom: 1px solid #111; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 3px; }
-.doc-sign-box img { max-height: 54px; max-width: 220px; width: auto; }
+.doc-sign-box { gap: 8px; }
+.doc-sign-box img { max-height: 54px; max-width: 150px; width: auto; }
+.doc-sign-box img.doc-stamp, .oc-sigline img.doc-stamp { max-height: 60px; max-width: 90px; }
 .doc-sign b { font-size: 10pt; color: #000; }
 
 .doc-consult { border: 1px solid #bbb; padding: 6px 8px; margin: 0 0 10px; break-inside: avoid; page-break-inside: avoid; }
@@ -114,7 +116,8 @@
 .oc-badge.pend { background: #eee; color: #444; border-color: #888; }
 .oc-sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 14px; border-top: 2px solid #111; padding-top: 10px; text-align: center; }
 .oc-sigline { height: 56px; border-bottom: 1px solid #111; width: 220px; margin: 0 auto 3px; display: flex; align-items: flex-end; justify-content: center; }
-.oc-sigline img { max-height: 54px; max-width: 210px; width: auto; }
+.oc-sigline { gap: 8px; }
+.oc-sigline img { max-height: 54px; max-width: 140px; width: auto; }
 .oc-foot { font-size: 7.5pt; color: #666; border-top: 1px solid #ccc; padding-top: 4px; margin-top: 8px; display: flex; justify-content: space-between; gap: 10px; }
 .oc-sheet-break { }
 

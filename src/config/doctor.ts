@@ -9,6 +9,7 @@ export interface Letterhead {
   lines: string;     // líneas de texto debajo (una por renglón)
   logo: string;      // logo izquierdo (data URL)
   logoRight: string; // logo derecho (data URL)
+  signature?: string; // firma para usar en este lugar (si falta, se usa la personal)
 }
 
 export interface DoctorProfile {
@@ -21,7 +22,8 @@ export interface DoctorProfile {
   phone: string;
   email: string;
   logo: string;       // imagen en base64 (data URL), opcional
-  signature: string;  // firma y sello en base64 (data URL), opcional
+  signature: string;  // firma en base64 (data URL), opcional
+  stamp: string;      // sello personal (foto del sello físico), sale en todos los lugares
   defaultFee: number; // arancel de consulta por defecto (Gs.)
   legalHeader: string; // línea legal en la cabecera del certificado laboral
   legalFooter: string; // línea legal al pie del certificado laboral
@@ -39,6 +41,7 @@ export const DEFAULT_DOCTOR: DoctorProfile = {
   email: '',
   logo: '',
   signature: '',
+  stamp: '',
   defaultFee: 150000,
   legalHeader: 'REPÚBLICA DEL PARAGUAY • MTESS • IPS • LEY N° 5804/17',
   legalFooter: 'Documento válido según Decreto N° 14390/92 y Ley 5804/17 - Paraguay.',
