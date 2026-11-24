@@ -20,6 +20,7 @@ import { buildConsultDossier } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
 import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
+import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { useDoctor } from '../config/doctor';
 import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
 
@@ -161,11 +162,8 @@ const labelCls = 'block text-xs font-bold text-slate-600 mb-1';
 const Cie10Search: React.FC<{ onAdd: (d: ClinicalDiagnosis) => void; learned: Cie10Entry[]; onLearn: (d: ClinicalDiagnosis) => void; placeholder?: string }> = ({ onAdd, learned, onLearn, placeholder }) => {
   const [q, setQ] = useState('');
   const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
-  const results = useMemo(() => {
-    const s = norm(q.trim());
-    if (s.length < 2) return [];
-    return all.filter(e => norm(e.code).includes(s) || norm(e.name).includes(s)).slice(0, 8);
-  }, [q, all]);
+  const full = useCie10Full();
+  const results = useMemo(() => searchCie10(q, all, full), [q, all, full]);
 
   const addManual = () => {
     const d = parseManualDiagnosis(q);

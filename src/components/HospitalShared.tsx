@@ -6,6 +6,7 @@ import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import type { EvolutionSystems } from '../types/hospital';
 import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
 import { BASE_DRUGS, PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
+import { searchCie10, useCie10Full } from '../data/cie10Full';
 
 export const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
 export const labelCls = 'block text-xs font-bold text-slate-600 mb-1';
@@ -275,12 +276,8 @@ export const AntecedentsEditor: React.FC<{
   const [trat, setTrat] = useState('');
   const [adh, setAdh] = useState<'' | 'Regular' | 'Irregular'>('');
   const all = useMemo(() => [...BASE_CIE10, ...(learned || [])], [learned]);
-  const results = useMemo(() => {
-    if (picked) return [];
-    const s = norm(q.trim());
-    if (s.length < 2) return [];
-    return all.filter(e => norm(e.code).includes(s) || norm(e.name).includes(s)).slice(0, 8);
-  }, [q, all, picked]);
+  const full = useCie10Full();
+  const results = useMemo(() => (picked ? [] : searchCie10(q, all, full)), [q, all, full, picked]);
   const pick = (c: string, n: string) => { setQ(n); setCode(c); setPicked(true); };
   const reset = () => { setQ(''); setCode(''); setPicked(false); setTime(''); setTrat(''); setAdh(''); };
   const add = () => {
