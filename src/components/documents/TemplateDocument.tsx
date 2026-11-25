@@ -14,6 +14,17 @@ export const TemplateDocument: React.FC<{ patient: Patient; profile: DoctorProfi
       {patientBox ? <PatientBox patient={patient} /> : null}
       {lines.map((l, i) =>
         l.kind === 'title' ? <div key={i} className="doc-title" style={{ textAlign: 'center', marginTop: 14 }}>{rich(l.text)}</div>
+        : l.kind === 'signs' ? (
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 50, fontSize: '9pt' }}>
+            {['Firma del paciente o representante legal', 'Firma del testigo'].map(t => (
+              <div key={t}>
+                <div style={{ borderTop: '1px solid #000', paddingTop: 4, fontWeight: 700 }}>{t}</div>
+                <div style={{ marginTop: 6 }}>Aclaración: {t.startsWith('Firma del paciente') ? l.text.split('|')[0] : '______________________'}</div>
+                <div style={{ marginTop: 4 }}>C.I. N°: {t.startsWith('Firma del paciente') && l.text.split('|')[1] ? l.text.split('|')[1] : '______________________'}</div>
+              </div>
+            ))}
+          </div>
+        )
         : l.kind === 'h' ? <div key={i} className="doc-h">{rich(l.text)}</div>
         : <p key={i} className="doc-text" style={{ marginBottom: 8, lineHeight: 1.5, textAlign: 'justify' }}>{rich(l.text)}</p>,
       )}
