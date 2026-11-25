@@ -6,7 +6,9 @@ import {
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
-import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
+import { calculateAgeFromBirthDate, patientAgeLabel, patientAgeYears } from '../types/clinical';
+import { BaselineEditor } from './BaselineEditor';
+import type { Baseline } from '../data/baseline';
 import type { HospitalFocus } from './HospitalModule';
 import { newAdmission } from './InpatientEditors';
 import { ordersFromMedications } from './OrdersEditor';
@@ -93,6 +95,7 @@ interface ConsultationDraft {
   modality: Modality;
   coverageId: string;
   paidAt?: string;
+  baseline?: Baseline; // ficha basal editada en esta consulta (se guarda en el paciente)
 }
 
 /** Consulta o control: control si tuvo una consulta en los últimos 30 días. */
@@ -532,6 +535,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       ...patient,
       history,
       structuredAntecedents: ants,
+      ...(draft.baseline ? { baseline: draft.baseline } : {}),
       updatedAt: new Date().toISOString(),
     };
     if (mutate) updated = mutate(updated, rec);
@@ -896,6 +900,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <p className="text-[11px] text-slate-500">Los diagnósticos que usted guarda en cada consulta pasan solos a esta lista (con la fecha y el tratamiento). Agregue o elimine los que el paciente no le haya referido o haya consultado en otro lugar.</p>
         <AntecedentsEditor value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} learned={learned} onLearn={learn} />
       </section>
+
+      <BaselineEditor value={draft.baseline ?? patient.baseline} antecedents={draft.activeAntecedents} age={patientAgeYears(patient)} origin={patient.origin}
+        onChange={(b, ants) => patchDraft(ants ? { baseline: b, activeAntecedents: ants } : { baseline: b })} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>

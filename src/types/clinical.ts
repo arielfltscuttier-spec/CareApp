@@ -1,5 +1,6 @@
 import type { OccupationalEvaluation } from './occupational';
 import type { Admission, PreopEvaluation, UrgencyRecord } from './hospital';
+import type { Baseline } from '../data/baseline';
 
 export interface VitalSigns {
   bp_systolic: string;
@@ -94,6 +95,7 @@ export interface Patient {
   preopEvaluations?: PreopEvaluation[];
   urgencies?: UrgencyRecord[];
   bloodGroup?: string;
+  baseline?: Baseline; // ficha basal para estadística (compartida entre consulta, internación y prequirúrgico)
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;
@@ -116,6 +118,12 @@ export function calculateAgeFromBirthDate(birthDateStr?: string, today: Date = n
   const monthDiff = today.getMonth() + 1 - bm;
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < bd)) age--;
   return age >= 0 && age < 130 ? age : '';
+}
+
+/** Edad en años como número (o null si no se sabe). */
+export function patientAgeYears(p: { birthDate?: string; age?: number | string }): number | null {
+  const n = parseInt(patientAgeLabel(p), 10);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** Edad para mostrar: calculada si hay fecha de nacimiento, si no la cargada a mano, si no vacío. */

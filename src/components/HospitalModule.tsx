@@ -5,7 +5,7 @@ import {
 import { openCalculator } from './CalculatorsPanel';
 import type { Patient, StructuredAntecedent } from '../types/clinical';
 import { cleanDxName, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
-import { patientAgeLabel } from '../types/clinical';
+import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
@@ -21,6 +21,8 @@ import {
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
+import { BaselineEditor } from './BaselineEditor';
+import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
@@ -276,6 +278,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       // La lista de antecedentes editada en la evaluación pasa a la ficha; la cirugía propuesta queda como antecedente quirúrgico.
       structuredAntecedents: mergeAntecedents(ants ?? (p.structuredAntecedents || []), e.procedure.trim() ? [{ code: '', name: `Cirugía: ${e.procedure.trim()}`, time: '', treatment: false, medication: '', dxDate: e.date }] : []),
       bloodGroup: e.bloodGroup || p.bloodGroup,
+      baseline: baselineFromPreop(p.baseline, e.history),
       preopEvaluations: isNew ? [e, ...(p.preopEvaluations || [])] : (p.preopEvaluations || []).map(x => (x.id === e.id ? e : x)),
     }));
     setEditing(null);
@@ -355,6 +358,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             ><Trash2 size={13} /> Eliminar internación</button>
           </div>
         </div>
+
+        <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
+          onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
 
         {/* Selector de días */}
         <div className="bg-slate-900 rounded-xl p-2 flex items-center gap-2 overflow-x-auto">

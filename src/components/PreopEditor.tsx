@@ -6,6 +6,7 @@ import {
   PreopEvaluation, NormalRow, YesNoRow, PREOP_EXAM_KEYS, PREOP_HISTORY_KEYS, PREOP_LAB_KEYS,
 } from '../types/hospital';
 import { todayStr } from '../utils/format';
+import { preopHistoryFromBaseline } from '../data/baseline';
 import { ModalShell, AntecedentsEditor, inputCls, labelCls, newId } from './HospitalShared';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
@@ -49,7 +50,7 @@ export function newPreopFor(patient: Patient): PreopEvaluation {
   const labs: Record<string, NormalRow> = {};
   PREOP_LAB_KEYS.forEach(([k]) => (labs[k] = { abnormal: null, obs: '' }));
 
-  const history = historyFromAntecedents(patient.structuredAntecedents || [], patient.allergies || '');
+  const history = preopHistoryFromBaseline(historyFromAntecedents(patient.structuredAntecedents || [], patient.allergies || ''), patient.baseline);
   const lastDx = patient.history && patient.history[0] ? patient.history[0].diagnoses.map(d => d.name).filter(Boolean).join('; ') : '';
   return {
     id: newId(),

@@ -57,5 +57,7 @@ export function mergePatient(a: Patient, b: Patient): Patient {
     seen.add(k);
     return true;
   });
+  const ba = String(a.baseline?.updatedAt || ''), bb = String(b.baseline?.updatedAt || '');
+  if (a.baseline || b.baseline) merged.baseline = ba >= bb ? (a.baseline || b.baseline) : (b.baseline || a.baseline);
   return merged as Patient;
 }
