@@ -87,6 +87,10 @@ export function agendaKey(date: string): RecordKey {
 export function isAgendaKey(key: RecordKey): boolean {
   return key.startsWith('a:');
 }
+/** Registro de accesos: un registro 'log:aaaa-mm' por mes. No forma parte de la foto de datos de la app. */
+export function isLogKey(key: RecordKey): boolean {
+  return key.startsWith('log:');
+}
 
 /** Arma la foto completa de los datos a partir de los registros guardados en el dispositivo. */
 function snapshotFromRecords(records: StoredRecord[], revision: number): DbSnapshot {
@@ -109,7 +113,7 @@ const savedJson = new Map<RecordKey, string>();
 
 function rememberSaved(records: StoredRecord[]) {
   savedJson.clear();
-  for (const r of records) if (!r.deleted && r.data != null) savedJson.set(r.key, JSON.stringify(r.data));
+  for (const r of records) if (!r.deleted && r.data != null && !isLogKey(r.key)) savedJson.set(r.key, JSON.stringify(r.data));
 }
 
 /** Avisos a quien quiera saber que los datos locales cambiaron (por ejemplo, la sincronización). */
@@ -119,7 +123,7 @@ export function onLocalChange(fn: Listener): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-function emitLocalChange() {
+export function emitLocalChange() {
   listeners.forEach(fn => {
     try {
       fn();
@@ -167,6 +171,7 @@ function diffRecords(snapshot: Omit<DbSnapshot, 'revision'>, now: string, replac
 
 function applyToCache(records: StoredRecord[]) {
   for (const r of records) {
+    if (isLogKey(r.key)) continue;
     if (r.deleted || r.data == null) savedJson.delete(r.key);
     else savedJson.set(r.key, JSON.stringify(r.data));
   }

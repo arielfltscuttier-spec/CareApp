@@ -117,6 +117,7 @@ export interface Patient {
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;
+  infoEditedAt?: string; // última vez que se cambiaron los datos personales (nombre, teléfono…), para unir con la secretaria
 }
 
 export interface Cie10Entry {

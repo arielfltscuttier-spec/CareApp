@@ -157,3 +157,22 @@ export async function markSynced(entries: Array<{ key: RecordKey; updatedAt: str
   }
   await done;
 }
+
+/**
+ * Agrega elementos a un registro que es una lista (p. ej. el registro de accesos del mes),
+ * sin cambiar la revisión de la app (no choca con los guardados de la pantalla).
+ */
+export async function appendToRecord(key: RecordKey, items: unknown[]): Promise<void> {
+  if (!items.length) return;
+  const db = await openDb();
+  const tx = db.transaction(RECORDS, 'readwrite');
+  const store = tx.objectStore(RECORDS);
+  const done = txDone(tx);
+  const get = store.get(key);
+  get.onsuccess = () => {
+    const prev = get.result as StoredRecord | undefined;
+    const data = Array.isArray(prev?.data) ? [...prev!.data, ...items] : [...items];
+    store.put({ key, data, updatedAt: new Date().toISOString(), dirty: true, syncedAt: prev?.syncedAt });
+  };
+  await done;
+}

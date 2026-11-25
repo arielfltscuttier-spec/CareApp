@@ -23,6 +23,7 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { logAccess } from '../services/accessLog';
 import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
@@ -74,6 +75,12 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     focus?.patientId && focus?.admissionId ? { patientId: focus.patientId, admissionId: focus.admissionId } : null
   );
   const [selDay, setSelDay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openAdm) return;
+    const pp = patients.find(x => x.id === openAdm.patientId);
+    if (pp) logAccess('Abrió internación', { patientId: pp.id, patient: pp.fullName });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAdm?.patientId, openAdm?.admissionId]);
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState<Tab | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);

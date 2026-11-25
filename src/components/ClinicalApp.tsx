@@ -19,6 +19,7 @@ import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import { DictateButton } from './DictateButton';
+import { logAccess } from '../services/accessLog';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
@@ -357,6 +358,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const draftTimer = useRef<number | undefined>(undefined);
 
   const patient = useMemo(() => patients.find(p => p.id === selectedId) || null, [patients, selectedId]);
+  useEffect(() => {
+    if (patient && view !== 'home') logAccess('Abrió la ficha', { patientId: patient.id, patient: patient.fullName });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, view]);
 
   // si el paciente seleccionado desapareció, volver al inicio
   useEffect(() => {
@@ -400,8 +405,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   };
 
   // ---------- Pacientes ----------
-  const submitPatient = (p: Patient, originalId: string | null) => {
+  const submitPatient = (p0: Patient, originalId: string | null) => {
+    const p = { ...p0, infoEditedAt: new Date().toISOString() };
     if (originalId === null) {
+      logAccess('Creó paciente', { patientId: p.id, patient: p.fullName });
       onSavePatients([...patients, p]);
       notify('Paciente registrado.', 'success');
       setSelectedId(p.id);
@@ -412,6 +419,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         updated = { ...p, occupationalHistory: p.occupationalHistory.map(ev => ({ ...ev, patientId: p.id } as any)) };
       }
       onSavePatients(patients.map(x => (x.id === originalId ? updated : x)));
+      logAccess('Editó datos del paciente', { patientId: p.id, patient: p.fullName });
       setSelectedId(p.id);
       notify('Datos del paciente actualizados.', 'success');
     }
@@ -423,6 +431,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const occ = p.occupationalHistory?.length || 0;
     if (!window.confirm(`¿Eliminar a ${p.fullName} definitivamente?\n\nSe borrarán ${n} consulta(s) y ${occ} evaluación(es) laboral(es). Esta acción no se puede deshacer (descargue una copia de seguridad antes si tiene dudas).`)) return;
     onSavePatients(patients.filter(x => x.id !== p.id));
+    logAccess('Eliminó paciente', { patientId: p.id, patient: p.fullName });
     clearStoredDraft(p.id);
     setSelectedId(null);
     setView('home');
@@ -529,6 +538,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       return null;
     }
     const rec = buildRecord(draft);
+    logAccess(draft.id !== null ? 'Editó consulta' : 'Guardó consulta', { patientId: patient.id, patient: patient.fullName, detail: rec.date });
     const history = draft.id !== null
       ? patient.history.map(h => (h.id === draft.id ? rec : h))
       : [rec, ...patient.history];

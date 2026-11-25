@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { logAccess } from '../services/accessLog';
 import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus, ExternalLink, Settings } from 'lucide-react';
 import { askEngine, defaultInAppEngine, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
 import type { EngineId } from '../services/aiEngines';
@@ -10,6 +11,7 @@ export interface AiMed { drug: string; conc: string; presentation: string; qty: 
 /** Consulta el motor de IA elegido (o el primero de los elegidos que responde en la ficha).
  *  Solo viaja sexo, edad y el texto clínico (sin nombre, C.I. ni teléfono). */
 export async function runClinicalAi(mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, engine?: EngineId): Promise<AiState> {
+  logAccess('Consultó a la IA (caso sin nombre ni C.I.)', { detail: engine || '' });
   const id = engine || defaultInAppEngine();
   if (!id) return { loading: false, analysis: null, error: 'No hay una IA que responda dentro de la ficha. En Configuración > Motor de IA elija Gemini, Claude o ChatGPT y pegue su clave.' };
   try {

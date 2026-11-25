@@ -11,7 +11,7 @@ import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBi
 /* Piezas comunes                                                      */
 /* ------------------------------------------------------------------ */
 
-const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
+export const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
   <div className={`flex items-center gap-3 ${big ? 'flex-col text-center' : ''}`}>
     <div className={`${big ? 'h-16 w-16 text-3xl rounded-2xl' : 'h-9 w-9 text-base rounded-xl'} bg-teal-700 text-white font-display font-extrabold flex items-center justify-center`}>C</div>
     <div>
@@ -21,13 +21,13 @@ const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
   </div>
 );
 
-const Screen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+export const Screen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="min-h-screen bg-[#f4f6f8] flex items-center justify-center px-4 py-10">
     <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-sm p-7 flex flex-col gap-6">{children}</div>
   </div>
 );
 
-const GoogleG: React.FC = () => (
+export const GoogleG: React.FC = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
     <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
     <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
@@ -113,6 +113,9 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         <p className="text-xs text-slate-500 text-center leading-relaxed">
           Tus pacientes se guardan en tu propio Google Drive, en una carpeta privada de la app. CareApp no ve el resto de tus archivos.
         </p>
+        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('careapp:secretary-setup'))} className="text-sm font-semibold text-indigo-700 hover:underline mt-1">
+          Soy secretaria de un médico
+        </button>
       </div>
     </Screen>
   );

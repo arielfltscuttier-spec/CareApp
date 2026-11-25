@@ -13,6 +13,17 @@ export interface Letterhead {
   signature?: string; // firma para usar en este lugar (si falta, se usa la personal)
 }
 
+/** Secretaria que usa CareApp en su propio equipo, con su cuenta de Google. */
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: 'secretaria';
+  active: boolean;
+  permissionId?: string; // permiso de Drive sobre el archivo compartido (para poder quitarlo)
+  createdAt: string;
+}
+
 export interface DoctorProfile {
   name: string;
   specialty: string;
@@ -32,6 +43,8 @@ export interface DoctorProfile {
   places: Record<string, PlaceSettings>;
   docTemplates?: import('../data/docTemplates').CustomDocTemplate[]; // plantillas de documentos propias
   docSpecialty?: string; // especialidad elegida para filtrar documentos
+  staff?: StaffMember[];  // secretarias con acceso al archivo compartido del consultorio
+  sharedFileId?: string;  // archivo del consultorio en el Drive del médico (agenda, datos básicos y cobros)
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras // atención y precios por lugar (id del membrete o 'personal')
 }
 

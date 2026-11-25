@@ -3,6 +3,7 @@ import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
 import { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
+import { StaffSettings } from './StaffSettings';
 
 interface SettingsModalProps {
   profile: DoctorProfile;
@@ -191,7 +192,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
             <div className="flex justify-end">
               <button
                 onClick={() => {
-                  onSave(form);
+                  // El equipo de trabajo se guarda en su propia sección: se conserva lo último guardado.
+                  onSave({ ...form, staff: profile.staff, sharedFileId: profile.sharedFileId });
                   onClose();
                 }}
                 className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-5 py-2 rounded-xl flex items-center gap-1.5 shadow"
@@ -202,6 +204,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
           </section>
 
           <AiEngineSettings notify={notify} />
+
+          <StaffSettings profile={profile} onSave={onSave} notify={notify} />
 
           <section className="space-y-3">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>

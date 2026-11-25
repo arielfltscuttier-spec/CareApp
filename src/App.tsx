@@ -13,7 +13,10 @@ import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
 import { GlobalDictation } from './components/GlobalDictation';
+import { SecretaryRoot, readSecretaryLink } from './components/SecretaryApp';
 import { startAttachmentUploader } from './services/attachments';
+import { syncDoctorShare } from './services/doctorShare';
+import { logAccess, setActor } from './services/accessLog';
 import { BillingModule } from './components/BillingModule';
 import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
@@ -130,7 +133,19 @@ function homeStats(patients: Patient[]) {
   return { consultsToday, activeAdmissions, occupationalMonth };
 }
 
+/** Si este equipo es de la secretaria, abre su versión (agenda, pacientes y cobros); si no, la del médico. */
 export default function App() {
+  const [sec, setSec] = useState(() => !!readSecretaryLink());
+  useEffect(() => {
+    const h = () => setSec(true);
+    window.addEventListener('careapp:secretary-setup', h);
+    return () => window.removeEventListener('careapp:secretary-setup', h);
+  }, []);
+  if (sec) return <SecretaryRoot onBack={() => setSec(false)} />;
+  return <DoctorApp />;
+}
+
+function DoctorApp() {
   const [activeModule, setActiveModule] = useState<Module>('home');
   const [entry, setEntry] = useState<Entry>(initialEntry);
   const [workplace, setWorkplace] = useState<string | null>(readWorkplace);
@@ -148,6 +163,21 @@ export default function App() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useEffect(() => { startAttachmentUploader(); }, []);
+  // En el registro de accesos, el médico figura con su nombre.
+  useEffect(() => { setActor({ id: 'medico', name: settings.name || 'Médico', role: 'medico' }); }, [settings.name]);
+  // Consultorio compartido con la secretaria: cada minuto, al pedirlo y unos segundos después de cada cambio.
+  useEffect(() => {
+    const run = () => void syncDoctorShare(() => latest.current, patch => persistRef.current(patch));
+    const t = setInterval(run, 60000);
+    let soon: number | undefined;
+    const later = () => { clearTimeout(soon); soon = window.setTimeout(run, 4000); };
+    window.addEventListener('careapp:data-changed', later);
+    window.addEventListener('careapp:share-now', run);
+    window.addEventListener('online', run);
+    const first = setTimeout(run, 8000);
+    return () => { clearInterval(t); clearTimeout(first); clearTimeout(soon); window.removeEventListener('careapp:data-changed', later); window.removeEventListener('careapp:share-now', run); window.removeEventListener('online', run); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const tpl = (e: Event) => persist({ settings: { ...settingsRef.current, docTemplates: (e as CustomEvent).detail } });
@@ -173,6 +203,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: string }>>([]);
 
   const latest = useRef<Data>({ patients: [], companies: [], settings: mergeDoctor(), appointments: [] });
+  const persistRef = useRef<(patch: Partial<Data>) => void>(() => undefined);
   const revisionRef = useRef(0);
   const localVersion = useRef(0);
   const savedVersion = useRef(0);
@@ -242,9 +273,11 @@ export default function App() {
       setAppointments(next.appointments);
       localVersion.current += 1;
       flush();
+      if (patch.patients || patch.appointments) window.dispatchEvent(new CustomEvent('careapp:data-changed'));
     },
     [flush]
   );
+  persistRef.current = persist;
 
   // ------------------------------------------------------------------
   // Sincronización con el Google Drive del médico (entre PC, tablet y celular)
@@ -404,6 +437,7 @@ export default function App() {
   const handleSaveCompanies = useCallback((list: CompanyPreset[]) => persist({ companies: list }), [persist]);
 
   const handleDownloadBackup = () => {
+    logAccess('Descargó respaldo completo');
     downloadBackup().catch(e => notify(`No se pudo descargar el respaldo: ${e?.message || e}`, 'error'));
     try {
       localStorage.setItem(LS_LAST_BACKUP, new Date().toISOString());
@@ -415,6 +449,7 @@ export default function App() {
   };
 
   const handleRestore = async (json: unknown) => {
+    logAccess('Restauró un respaldo');
     const snap = await restoreDb(json);
     applySnapshot(snap);
     setSaveState({ state: 'saved', at: timeStr() });
@@ -493,7 +528,7 @@ export default function App() {
   // ------------------------------------------------------------------
   // Pantallas de entrada: Google -> huella -> ¿dónde trabajas hoy?
   // ------------------------------------------------------------------
-  const afterLogin = () => setEntry(readWorkplace() ? 'app' : 'workplace');
+  const afterLogin = () => { logAccess('Entró a CareApp'); setEntry(readWorkplace() ? 'app' : 'workplace'); };
   if (entry === 'login') return <LoginScreen onDone={afterLogin} />;
   if (entry === 'unlock') return <UnlockScreen onDone={afterLogin} />;
   if (entry === 'workplace') {

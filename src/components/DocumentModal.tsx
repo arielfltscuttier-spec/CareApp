@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
 import { downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp } from '../services/pdfShare';
+import { logAccess } from '../services/accessLog';
 import { PrintPortal } from './PrintPortal';
 import { printWithTitle } from '../utils/format';
 import { LetterheadContext, useDoctor } from '../config/doctor';
@@ -77,7 +78,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   };
   const downloadPdf = async () => {
     setBusy('pdf'); setSendMsg('');
-    try { downloadBlob(await makePdf(), pdfName); setSendMsg('PDF descargado.'); }
+    try { downloadBlob(await makePdf(), pdfName); setSendMsg('PDF descargado.'); logAccess('Descargó PDF', { patient: sendTo?.name, detail: fileTitle }); }
     catch (e) { setSendMsg('No se pudo armar el PDF: ' + ((e as Error)?.message || e)); }
     finally { setBusy(''); }
   };
@@ -87,6 +88,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     const chat = touch ? null : window.open('about:blank', '_blank');
     setBusy('wa'); setSendMsg('');
     try {
+      logAccess('Envió documento por WhatsApp', { patient: sendTo?.name, detail: fileTitle });
       const r = await sendPdfWhatsApp({ blob: await makePdf(), fileName: pdfName, phone: send.phone, text: send.text, preferShare: touch, chatWindow: chat });
       if (r === 'shared') { setSendMsg('Listo, documento compartido.'); setSend(null); }
       else if (r === 'cancelled') setSendMsg('Envío cancelado.');
@@ -205,7 +207,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               Cerrar
             </button>
             <button
-              onClick={() => printWithTitle(fileTitle)}
+              onClick={() => { logAccess('Imprimió', { patient: sendTo?.name, detail: fileTitle }); printWithTitle(fileTitle); }}
               className={`${primary} text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5`}
             >
               <Printer size={15} /> Imprimir

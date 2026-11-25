@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { logAccess } from '../services/accessLog';
 import { Download, FlaskConical, X } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
@@ -14,6 +15,7 @@ export const ResearchExportModal: React.FC<{ patients: Patient[]; profile: Docto
   const preview = useMemo(() => buildResearchWorkbook(patients, profile, f), [patients, profile, from, to, cie10]); // eslint-disable-line react-hooks/exhaustive-deps
   const download = () => {
     const r = downloadResearchWorkbook(patients, profile, f);
+    logAccess('Exportó base anónima para estudios', { detail: `${r.consults} consultas, ${r.admissions} internaciones` });
     notify(`Excel descargado: ${r.patients} pacientes, ${r.consults} consultas y ${r.admissions} internaciones, sin nombres ni C.I.`, 'success');
   };
   return (

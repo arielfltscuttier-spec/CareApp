@@ -584,7 +584,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     const savedForm = { ...formData, antecedents: evalRecord.antecedents, status: evalRecord.status as 'draft' | 'completed' };
     setFormData(savedForm);
     markClean(savedForm);
-    const stamp = new Date().toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
+    const stamp = new Date().toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false });
     setLastSavedTimestamp(stamp);
     setPrintEvaluation(evalRecord);
 

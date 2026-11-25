@@ -4,6 +4,7 @@ import type { Attachment, Patient } from '../types/clinical';
 import { fileState, getFile, prepareFile, removeFile, saveFile } from '../services/attachments';
 import { isTouchDevice } from '../services/pdfShare';
 import { todayStr } from '../utils/format';
+import { logAccess } from '../services/accessLog';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 
@@ -180,6 +181,7 @@ const AttachmentViewer: React.FC<{ list: Attachment[]; index: number; patientId:
     let alive = true;
     let made = '';
     setUrl(''); setErr(''); setZoom(false);
+    logAccess('Abrió adjunto', { patientId, detail: a.note || a.name });
     getFile(a.id, patientId)
       .then(b => { if (!alive) return; made = URL.createObjectURL(b.type ? b : new Blob([b], { type: a.type })); setUrl(made); })
       .catch(e => alive && setErr((e as Error)?.message || String(e)));

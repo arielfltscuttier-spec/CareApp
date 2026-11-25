@@ -8,7 +8,7 @@ import { mergeById, mergePatient } from '../utils/merge';
 import {
   getAllRecords, getMeta, getRevision, isPatientKey, markSynced, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
-import { loadDb, DbSnapshot, isAgendaKey } from './dbService';
+import { loadDb, DbSnapshot, isAgendaKey, isLogKey } from './dbService';
 import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail } from './googleAuth';
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -159,7 +159,7 @@ function mergeRecord(local: StoredRecord, remote: StoredRecord, now: string): St
     const b: Patient = { ...remote.data, updatedAt: remote.updatedAt };
     return { ...base, data: mergePatient(a, b) };
   }
-  if (local.key === 'companies' || isAgendaKey(local.key)) {
+  if (local.key === 'companies' || isAgendaKey(local.key) || isLogKey(local.key)) {
     const localNewer = local.updatedAt >= remote.updatedAt;
     const [first, second] = localNewer ? [local.data, remote.data] : [remote.data, local.data];
     return { ...base, data: mergeById(first || [], second || []) };
