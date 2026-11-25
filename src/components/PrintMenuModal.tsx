@@ -119,6 +119,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onTab={id => setTab(id as PrintTab)}
       document={doc}
       fileTitle={fileTitle}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
       sidePanel={activeTab === 'otros' ? (
         <DocGeneratorPanel
           specialty={docSpec}
@@ -154,7 +155,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
             title="Copia el texto de la receta para pegarlo en WhatsApp"
           >
             {copied ? <Check size={15} className="text-emerald-600" /> : <Smartphone size={15} />}
-            {copied ? '¡Copiado!' : 'Copiar para WhatsApp'}
+            {copied ? '¡Copiado!' : 'Copiar texto'}
           </button>
         ) : null
       }

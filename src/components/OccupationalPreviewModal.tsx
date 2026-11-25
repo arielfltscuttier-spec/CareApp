@@ -22,6 +22,7 @@ export const OccupationalPreviewModal: React.FC<{
       subtitle={`${patient.fullName} (C.I. ${patient.id}) • ${evaluation.examType} • ${evaluation.date}`}
       onClose={onClose}
       document={<OccupationalDocument patient={patient} evaluation={evaluation} profile={profile} />}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: 'su certificado de aptitud laboral' }}
       fileTitle={`Certificado_laboral_${safeFileName(patient.fullName)}_${safeFileName(evaluation.date)}`}
     />
   );

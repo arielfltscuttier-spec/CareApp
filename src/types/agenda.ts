@@ -1,5 +1,5 @@
 /** Turno de la agenda. */
-export type AppointmentStatus = 'pendiente' | 'atendido' | 'no-vino' | 'cancelado';
+export type AppointmentStatus = 'pendiente' | 'confirmado' | 'atendido' | 'no-vino' | 'cancelado';
 
 export interface Appointment {
   id: string;
@@ -16,6 +16,7 @@ export interface Appointment {
   coverageId?: string;
   notes?: string;
   status: AppointmentStatus;
+  remindedAt?: string; // cuándo se le mandó el recordatorio por WhatsApp
   createdAt: string;
   editedAt: string;
   deleted?: boolean;   // borrado (se guarda la marca para que no reaparezca al sincronizar)

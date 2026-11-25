@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
+import { downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp } from '../services/pdfShare';
 import { PrintPortal } from './PrintPortal';
 import { printWithTitle } from '../utils/format';
 import { LetterheadContext, useDoctor } from '../config/doctor';
@@ -28,6 +29,8 @@ interface DocumentModalProps {
   defaultLetterhead?: string;
   /** Formulario al costado de la vista previa (no se imprime). */
   sidePanel?: React.ReactNode;
+  /** Paciente a quien enviar el documento por WhatsApp (activa el botón "Enviar por WhatsApp"). */
+  sendTo?: { name: string; phone?: string; text?: string; what?: string };
 }
 
 export const DocumentModal: React.FC<DocumentModalProps> = ({
@@ -44,6 +47,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   letterheads = true,
   defaultLetterhead,
   sidePanel,
+  sendTo,
 }) => {
   const profile = useDoctor();
   const [lhId, setLhId] = useState<string>(() => {
@@ -56,6 +60,43 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     setLhId(id);
     try { localStorage.setItem(LH_KEY, id); } catch { /* ignorar */ }
   };
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [send, setSend] = useState<{ phone: string; text: string } | null>(null);
+  const [busy, setBusy] = useState<'' | 'pdf' | 'wa'>('');
+  const [sendMsg, setSendMsg] = useState('');
+  const touch = isTouchDevice();
+  const pdfName = `${fileTitle}.pdf`;
+  const defaultText = () => {
+    if (sendTo?.text) return sendTo.text;
+    const first = (sendTo?.name || '').split(/\s+/)[0] || '';
+    return `Hola ${first}, le envío ${sendTo?.what || 'su documento'}. Saludos, ${profile.name}.`;
+  };
+  const makePdf = async () => {
+    if (!previewRef.current) throw new Error('No se encontró el documento.');
+    return pdfFromSheets(previewRef.current);
+  };
+  const downloadPdf = async () => {
+    setBusy('pdf'); setSendMsg('');
+    try { downloadBlob(await makePdf(), pdfName); setSendMsg('PDF descargado.'); }
+    catch (e) { setSendMsg('No se pudo armar el PDF: ' + ((e as Error)?.message || e)); }
+    finally { setBusy(''); }
+  };
+  const doSend = async () => {
+    if (!send) return;
+    // En la PC la pestaña del chat se abre ya, porque el navegador bloquea ventanas que se abren tarde.
+    const chat = touch ? null : window.open('about:blank', '_blank');
+    setBusy('wa'); setSendMsg('');
+    try {
+      const r = await sendPdfWhatsApp({ blob: await makePdf(), fileName: pdfName, phone: send.phone, text: send.text, preferShare: touch, chatWindow: chat });
+      if (r === 'shared') { setSendMsg('Listo, documento compartido.'); setSend(null); }
+      else if (r === 'cancelled') setSendMsg('Envío cancelado.');
+      else setSendMsg(`Se abrió WhatsApp y el PDF se descargó (${pdfName}). Arrastre el PDF al chat (o use el clip 📎 > Documento) y pulse enviar.`);
+    } catch (e) {
+      chat?.close();
+      setSendMsg('No se pudo armar el PDF: ' + ((e as Error)?.message || e));
+    } finally { setBusy(''); }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -99,19 +140,45 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
         {sidePanel ? (
           <div className="flex-1 min-h-0 flex flex-col md:flex-row">
             <div className="md:w-80 shrink-0 overflow-auto p-4 border-b md:border-b-0 md:border-r border-slate-200 max-h-[40vh] md:max-h-none">{sidePanel}</div>
-            <div className="doc-preview-wrap flex-1 min-h-0">
+            <div ref={previewRef} className="doc-preview-wrap flex-1 min-h-0">
               <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
             </div>
           </div>
         ) : (
-          <div className="doc-preview-wrap flex-1 min-h-0">
+          <div ref={previewRef} className="doc-preview-wrap flex-1 min-h-0">
             <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
           </div>
         )}
 
+        {send ? (
+          <div className="px-4 py-3 bg-green-50 border-t border-green-200 flex flex-col gap-2" data-testid="enviar-whatsapp">
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-[11px] font-bold text-slate-700 flex flex-col gap-1">
+                Celular del paciente
+                <input value={send.phone} onChange={e => setSend({ ...send, phone: e.target.value })} placeholder="0981 123 456" inputMode="tel" aria-label="Celular del paciente" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm w-40 bg-white" />
+              </label>
+              <label className="text-[11px] font-bold text-slate-700 flex flex-col gap-1 flex-1 min-w-[220px]">
+                Mensaje
+                <textarea value={send.text} onChange={e => setSend({ ...send, text: e.target.value })} rows={2} aria-label="Mensaje de WhatsApp" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white resize-y" />
+              </label>
+              <button onClick={doSend} disabled={!!busy} className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                {busy === 'wa' ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />} {touch ? 'Compartir PDF' : 'Abrir WhatsApp con el PDF'}
+              </button>
+              <button onClick={() => { setSend(null); setSendMsg(''); }} className="px-2 py-2 text-slate-500 hover:text-slate-800 text-xs font-semibold">Cancelar</button>
+            </div>
+            <p className="text-[11px] text-slate-600">
+              {touch
+                ? 'Se abre "Compartir" con el PDF adjunto: elija WhatsApp y el contacto del paciente.'
+                : 'Se descarga el PDF y se abre el chat del paciente en WhatsApp con el mensaje. Después arrastre el PDF al chat.'}
+              {!send.phone.trim() && !touch ? ' Sin número, WhatsApp le pedirá elegir el contacto.' : ''}
+            </p>
+          </div>
+        ) : null}
+        {sendMsg ? <p className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-50 border-t border-slate-200" role="status">{sendMsg}</p> : null}
+
         <div className="p-3.5 bg-white border-t border-slate-200 flex flex-wrap justify-between items-center gap-2">
           <p className="text-[11px] text-slate-500 max-w-md">
-            Para guardar en <b>PDF</b>: pulse “Imprimir” y en <i>Destino</i> elija <b>“Guardar como PDF”</b>.
+            Para imprimir pulse “Imprimir”. Para tener el archivo use <b>“Descargar PDF”</b>{sendTo ? <> o mándelo directo con <b>“Enviar por WhatsApp”</b></> : null}.
           </p>
           <div className="flex items-center gap-2 flex-wrap">
             {letterheads && lhList.length > 0 ? (
@@ -126,6 +193,14 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
             ) : null}
             {extraActions}
+            <button onClick={downloadPdf} disabled={!!busy} className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Descarga el documento como archivo PDF">
+              {busy === 'pdf' ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Descargar PDF
+            </button>
+            {sendTo ? (
+              <button onClick={() => { setSendMsg(''); setSend(send ? null : { phone: sendTo.phone || '', text: defaultText() }); }} className="bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Envía este documento en PDF por WhatsApp">
+                <MessageCircle size={15} /> Enviar por WhatsApp
+              </button>
+            ) : null}
             <button onClick={onClose} className="px-3.5 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-xs font-semibold">
               Cerrar
             </button>
@@ -133,7 +208,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               onClick={() => printWithTitle(fileTitle)}
               className={`${primary} text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5`}
             >
-              <Printer size={15} /> Imprimir / Guardar PDF
+              <Printer size={15} /> Imprimir
             </button>
           </div>
         </div>

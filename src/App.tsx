@@ -548,7 +548,7 @@ export default function App() {
             </div>
           </button>
 
-          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto">
             {([
               ['clinical', 'Consultorio', Stethoscope],
               ['agenda', 'Agenda', CalendarDays],
@@ -559,14 +559,14 @@ export default function App() {
               <button
                 key={key}
                 onClick={() => (key === 'hospital' ? openHospital() : setActiveModule(key))}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${activeModule === key ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition ${activeModule === key ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
               >
                 <Icon size={14} /> {label}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center gap-3 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium max-w-full">
             <button
               onClick={() => setEntry('workplace')}
               className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 max-w-[200px]"

@@ -537,6 +537,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           title="Documentos de internación" subtitle={p.fullName} onClose={close}
           tabs={tabs} activeTab={active} onTab={id => setPrintReq({ ...printReq, tab: id })}
           document={doc} fileTitle={`${names[active] || 'Documento'}_${fname}`}
+          sendTo={{ name: p.fullName, phone: p.phone, what: ({ ingreso: 'su historia de ingreso', indicaciones: 'sus indicaciones', evolucion: 'su evolución', constancia: 'su constancia de internación', epicrisis: 'su epicrisis', receta: 'su receta de alta', estudios: 'su orden de estudios' } as Record<string, string>)[active] }}
           defaultLetterhead={(profile.letterheads || []).find(l => a.sanatorium && norm(l.name + ' ' + l.title).includes(norm(a.sanatorium).slice(0, 6)))?.id}
         />
       );
@@ -544,7 +545,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     if (printReq.preopId != null) {
       const e = p.preopEvaluations?.find(x => x.id === printReq.preopId);
       if (!e) return null;
-      return <DocumentModal title="Evaluación pre-quirúrgica" subtitle={p.fullName} onClose={close} document={<PreopDocument patient={p} data={e} profile={profile} />} fileTitle={`Evaluacion_prequirurgica_${fname}`} />;
+      return <DocumentModal title="Evaluación pre-quirúrgica" subtitle={p.fullName} onClose={close} document={<PreopDocument patient={p} data={e} profile={profile} />} fileTitle={`Evaluacion_prequirurgica_${fname}`} sendTo={{ name: p.fullName, phone: p.phone, what: 'su evaluación pre-quirúrgica' }} />;
     }
     return null;
   };

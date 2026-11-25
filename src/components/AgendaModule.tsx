@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  CalendarDays, ChevronLeft, ChevronRight, Plus, X, Check, UserX, Ban, MessageCircle, Pencil, FileText, Trash2, Settings2, Search, Clock, ListOrdered,
+  CalendarDays, ChevronLeft, ChevronRight, Plus, X, Check, CheckCheck, UserX, Ban, MessageCircle, Pencil, FileText, Trash2, Settings2, Search, Clock, ListOrdered, BellRing,
 } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import type { Appointment, AppointmentStatus } from '../types/agenda';
@@ -10,6 +10,9 @@ import {
   DAY_LONG, DAY_SHORT, MODALITIES, PERSONAL_PLACE, modalityLabel, WorkSchedule, dateFromIso, hhmm, isoDay, listPlaces, minutes, newId, placeName, placeSettings, todayWorkplace,
 } from '../config/practice';
 import { PlaceEditor } from './EntryScreens';
+import { waNumber, waLink } from '../services/pdfShare';
+
+export { waNumber };
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 type View = 'dia' | 'semana' | 'mes';
@@ -20,6 +23,7 @@ const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 
 
 const STATUS: Record<AppointmentStatus, { label: string; cls: string }> = {
   pendiente: { label: 'Pendiente', cls: 'bg-slate-100 text-slate-600' },
+  confirmado: { label: 'Confirmó', cls: 'bg-green-100 text-green-800' },
   atendido: { label: 'Atendido', cls: 'bg-teal-100 text-teal-800' },
   'no-vino': { label: 'No vino', cls: 'bg-amber-100 text-amber-800' },
   cancelado: { label: 'Cancelado', cls: 'bg-red-100 text-red-700' },
@@ -42,22 +46,12 @@ const longDate = (iso: string) => {
 };
 const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-/** Número para WhatsApp: 0981 123 456 → 595981123456 (Paraguay por defecto). */
-export function waNumber(phone: string): string {
-  let d = String(phone || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('0')) d = '595' + d.slice(1);
-  else if (d.length === 9 && d.startsWith('9')) d = '595' + d;
-  return d;
-}
-
-function reminderText(a: Appointment, profile: DoctorProfile): string {
+export function reminderText(a: Appointment, profile: DoctorProfile): string {
   const when = a.time ? `el ${longDate(a.date)} a las ${a.time}` : `el ${longDate(a.date)} (por orden de llegada)`;
   const first = a.name.split(/\s+/)[0] || '';
   const where = a.modality === 'telematica' ? 'por videollamada' : a.modality === 'domicilio' ? `en su domicilio${a.address ? ` (${a.address})` : ''}` : `en ${placeName(profile, a.placeId)}`;
   const kind = a.modality === 'telematica' ? `${a.visitType} telemática` : a.modality === 'domicilio' ? 'visita domiciliaria' : a.visitType;
-  return `Hola ${first}, le recordamos su turno de ${kind} con ${profile.name} ${when} ${where}. Por favor avísenos si no puede asistir.`;
+  return `Hola ${first}, le recordamos su turno de ${kind} con ${profile.name} ${when} ${where}. Por favor responda *SI* para confirmar o *NO* si no puede venir. Gracias.`;
 }
 
 /** Horarios de un lugar que caen en ese día de la semana. */
@@ -90,6 +84,8 @@ export const AgendaModule: React.FC<{
     onSave(exists ? appointments.map(x => (x.id === a.id ? a : x)) : [...appointments, a]);
   };
   const setStatus = (a: Appointment, status: AppointmentStatus) => upsert({ ...a, status, editedAt: new Date().toISOString() });
+  const markReminded = (a: Appointment) => upsert({ ...a, remindedAt: new Date().toISOString(), editedAt: new Date().toISOString() });
+  const [reminders, setReminders] = useState<string | null>(null);
   const remove = (a: Appointment) => {
     upsert({ ...a, deleted: true, editedAt: new Date().toISOString() });
     notify('Turno borrado.', 'info');
@@ -127,6 +123,7 @@ export const AgendaModule: React.FC<{
       profile={profile}
       showPlace={place === 'todos'}
       onStatus={s => setStatus(a, s)}
+      onReminded={() => markReminded(a)}
       onEdit={() => setEditing(a)}
       onOpenPatient={a.patientId && patients.some(p => p.id === a.patientId) ? () => onOpenPatient(a.patientId!) : undefined}
     />
@@ -277,7 +274,10 @@ export const AgendaModule: React.FC<{
           <h1 className="text-2xl font-extrabold text-slate-900">Agenda</h1>
           <p className="text-sm text-slate-500 first-letter:uppercase">{title}</p>
         </div>
-        <button onClick={() => newAppt()} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><Plus size={16} /> Nuevo turno</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setReminders(addDays(isoDay(), 1))} className="border border-green-600 text-green-700 hover:bg-green-50 font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><BellRing size={16} /> Recordar turnos de mañana</button>
+          <button onClick={() => newAppt()} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><Plus size={16} /> Nuevo turno</button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -316,7 +316,77 @@ export const AgendaModule: React.FC<{
           nextOrder={nextOrder}
         />
       ) : null}
+      {reminders ? (
+        <RemindersModal
+          day={reminders}
+          onDay={setReminders}
+          list={live.filter(a => a.date === reminders && a.status !== 'atendido').sort((x, y) => x.placeId.localeCompare(y.placeId) || (x.time || '99').localeCompare(y.time || '99') || (x.order || 0) - (y.order || 0))}
+          profile={profile}
+          onReminded={markReminded}
+          onStatus={setStatus}
+          onClose={() => setReminders(null)}
+        />
+      ) : null}
       {config ? <PlaceEditor profile={profile} placeId={config} initialTab="atencion" onSave={onSaveProfile} onClose={() => setConfig(null)} notify={notify} /> : null}
+    </div>
+  );
+};
+
+/** Lista de turnos de un día para mandar el recordatorio uno por uno y anotar la respuesta. */
+const RemindersModal: React.FC<{
+  day: string;
+  onDay: (d: string) => void;
+  list: Appointment[];
+  profile: DoctorProfile;
+  onReminded: (a: Appointment) => void;
+  onStatus: (a: Appointment, s: AppointmentStatus) => void;
+  onClose: () => void;
+}> = ({ day, onDay, list, profile, onReminded, onStatus, onClose }) => {
+  const sent = list.filter(a => a.remindedAt).length;
+  const confirmed = list.filter(a => a.status === 'confirmado').length;
+  const btn = 'px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1';
+  return (
+    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-3" data-testid="recordatorios">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display font-bold text-slate-900 flex items-center gap-2"><BellRing size={18} className="text-green-700" /> Recordatorios por WhatsApp</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Toque <b>WhatsApp</b> en cada paciente: se abre el chat con el mensaje listo y solo tiene que pulsar enviar. Cuando le respondan, marque <b>Confirmó</b> o <b>Canceló</b>.</p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800 p-1" aria-label="Cerrar"><X size={20} /></button>
+        </div>
+        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 text-sm">
+          <input type="date" value={day} onChange={e => e.target.value && onDay(e.target.value)} className="border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-sm" aria-label="Día de los turnos" />
+          <span className="font-semibold text-slate-700 first-letter:uppercase">{longDate(day)}</span>
+          <span className="text-xs text-slate-500 ml-auto">{list.filter(a => a.status !== 'cancelado').length} turnos · {sent} recordados · {confirmed} confirmaron</span>
+        </div>
+        <div className="flex-1 overflow-auto divide-y divide-slate-100">
+          {list.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">No hay turnos ese día.</p> : null}
+          {list.map(a => {
+            const wa = waNumber(a.phone || '');
+            return (
+              <div key={a.id} className={`px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2 ${a.status === 'cancelado' ? 'opacity-60' : ''}`}>
+                <span className="w-12 font-semibold tabular-nums text-sm">{a.time || `#${a.order || ''}`}</span>
+                <div className="min-w-0 flex-1 basis-40">
+                  <div className="font-semibold text-sm text-slate-900 truncate">{a.name || 'Sin nombre'}</div>
+                  <div className="text-xs text-slate-500 truncate">{placeName(profile, a.placeId)}{a.phone ? ` · ${a.phone}` : ' · sin celular'}{a.remindedAt ? ' · recordado' : ''}</div>
+                </div>
+                <span className={`text-[11px] font-semibold rounded-full px-2 py-0.5 ${STATUS[a.status].cls}`}>{STATUS[a.status].label}</span>
+                <div className="flex items-center gap-1.5">
+                  {wa ? (
+                    <a href={waLink(wa, reminderText(a, profile))} onClick={() => onReminded(a)} target="_blank" rel="noreferrer" className={`${btn} ${a.remindedAt ? 'bg-green-100 text-green-800' : 'bg-green-600 text-white hover:bg-green-700'}`} aria-label={`Recordar a ${a.name}`}>
+                      <MessageCircle size={14} /> {a.remindedAt ? 'Enviado' : 'WhatsApp'}
+                    </a>
+                  ) : <span className="text-[11px] text-slate-400">Cargue el celular</span>}
+                  <button onClick={() => onStatus(a, a.status === 'confirmado' ? 'pendiente' : 'confirmado')} className={`${btn} border ${a.status === 'confirmado' ? 'bg-green-600 text-white border-green-600' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`} aria-label={`${a.name} confirmó`}><CheckCheck size={14} /> Confirmó</button>
+                  <button onClick={() => onStatus(a, 'cancelado')} className={`${btn} border border-slate-300 text-red-700 hover:bg-red-50`} aria-label={`${a.name} canceló`}><Ban size={14} /> Canceló</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <p className="px-4 py-2.5 border-t border-slate-200 text-[11px] text-slate-500">Los turnos cancelados liberan el horario en la agenda. El envío automático sin tocar nada necesita WhatsApp Business de pago; por ahora es un toque por paciente.</p>
+      </div>
     </div>
   );
 };
@@ -326,9 +396,10 @@ const ApptRow: React.FC<{
   profile: DoctorProfile;
   showPlace: boolean;
   onStatus: (s: AppointmentStatus) => void;
+  onReminded: () => void;
   onEdit: () => void;
   onOpenPatient?: () => void;
-}> = ({ a, profile, showPlace, onStatus, onEdit, onOpenPatient }) => {
+}> = ({ a, profile, showPlace, onStatus, onReminded, onEdit, onOpenPatient }) => {
   const cov = placeSettings(profile, a.placeId).coverages.find(c => c.id === a.coverageId);
   const wa = waNumber(a.phone || '');
   const btn = 'p-2 rounded-lg hover:bg-slate-100';
@@ -345,13 +416,15 @@ const ApptRow: React.FC<{
           {a.notes ? ` · ${a.notes}` : ''}
         </div>
       </div>
+      {a.remindedAt && a.status === 'pendiente' ? <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-green-50 text-green-700" title={`Recordatorio enviado el ${new Date(a.remindedAt).toLocaleString()}`}>Recordado</span> : null}
       <span className={`text-[11px] font-semibold rounded-full px-2 py-0.5 ${STATUS[a.status].cls}`}>{STATUS[a.status].label}</span>
       <div className="flex items-center text-slate-500">
+        <button onClick={() => onStatus(a.status === 'confirmado' ? 'pendiente' : 'confirmado')} className={`${btn} ${a.status === 'confirmado' ? 'text-green-700' : 'hover:text-green-700'}`} title="Confirmó que viene" aria-label="Marcar confirmó"><CheckCheck size={17} /></button>
         <button onClick={() => onStatus(a.status === 'atendido' ? 'pendiente' : 'atendido')} className={`${btn} ${a.status === 'atendido' ? 'text-teal-700' : 'hover:text-teal-700'}`} title="Atendido" aria-label="Marcar atendido"><Check size={17} /></button>
         <button onClick={() => onStatus(a.status === 'no-vino' ? 'pendiente' : 'no-vino')} className={`${btn} hover:text-amber-700`} title="No vino" aria-label="Marcar no vino"><UserX size={17} /></button>
         <button onClick={() => onStatus(a.status === 'cancelado' ? 'pendiente' : 'cancelado')} className={`${btn} hover:text-red-600`} title="Cancelar turno" aria-label="Cancelar turno"><Ban size={17} /></button>
         {wa ? (
-          <a href={`https://wa.me/${wa}?text=${encodeURIComponent(reminderText(a, profile))}`} target="_blank" rel="noreferrer" className={`${btn} hover:text-green-700`} title="Recordar por WhatsApp" aria-label="Recordar por WhatsApp"><MessageCircle size={17} /></a>
+          <a href={waLink(wa, reminderText(a, profile))} onClick={onReminded} target="_blank" rel="noreferrer" className={`${btn} ${a.remindedAt ? 'text-green-600' : ''} hover:text-green-700`} title="Recordar por WhatsApp" aria-label="Recordar por WhatsApp"><MessageCircle size={17} /></a>
         ) : null}
         {onOpenPatient ? <button onClick={onOpenPatient} className={`${btn} hover:text-teal-700`} title="Abrir ficha" aria-label="Abrir ficha"><FileText size={17} /></button> : null}
         <button onClick={onEdit} className={`${btn} hover:text-slate-900`} title="Editar" aria-label="Editar turno"><Pencil size={16} /></button>
