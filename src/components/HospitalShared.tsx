@@ -5,6 +5,7 @@ import { agoLabel, dxKey } from '../utils/episodes';
 import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import type { EvolutionSystems } from '../types/hospital';
 import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
+import { usePyDrugs } from '../data/drugsPy';
 import { BASE_DRUGS, PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 
@@ -170,10 +171,11 @@ export const QuickPatientModal: React.FC<{ existingIds: string[]; initialId?: st
 const emptyMed = (): Medication => ({ drug: '', conc: '', presentation: 'Comp', qty: '', dose: '', freq: '', duration: '' });
 
 export const MedsEditor: React.FC<{ meds: Medication[]; onChange: (m: Medication[]) => void }> = ({ meds, onChange }) => {
+  const pyDrugNames = usePyDrugs().names;
   const upd = (i: number, patch: Partial<Medication>) => onChange(meds.map((m, k) => (k === i ? { ...m, ...patch } : m)));
   return (
     <div className="space-y-2">
-      <datalist id="hosp-drugs">{BASE_DRUGS.map(d => <option key={d} value={d} />)}</datalist>
+      <datalist id="hosp-drugs">{pyDrugNames.map(d => <option key={d} value={d} />)}</datalist>
       <datalist id="hosp-pres">{PRESENTATIONS.map(d => <option key={d} value={d} />)}</datalist>
       {meds.map((m, i) => (
         <div key={i} className="border border-slate-200 rounded-lg p-2.5 bg-white grid grid-cols-2 sm:grid-cols-6 gap-2">

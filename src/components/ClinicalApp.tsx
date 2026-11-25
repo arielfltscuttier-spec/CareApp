@@ -21,6 +21,7 @@ import { AntecedentsEditor } from './HospitalShared';
 import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
+import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
 import type { DoctorProfile } from '../config/doctor';
 import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
@@ -339,6 +340,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ loading: false, analysis: null });
   const [learned, setLearned] = useState<Cie10Entry[]>(() => loadLearned());
+  const pyDrugs = usePyDrugs();
   const [dirty, setDirty] = useState(false);
   const draftTimer = useRef<number | undefined>(undefined);
 
@@ -814,7 +816,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
-      <datalist id="dl-drugs">{BASE_DRUGS.map(d => <option key={d} value={d} />)}</datalist>
+      <datalist id="dl-drugs">{pyDrugs.names.map(d => <option key={d} value={d} />)}</datalist>
+      {draft.medications.map((m, i) => { const d = pyDrugs.find(m.drug); return d ? <datalist key={i} id={`dl-conc-${i}`}>{d.forms.map(f => <option key={f.conc} value={f.conc}>{f.pres}</option>)}</datalist> : null; })}
       <datalist id="dl-pres">{PRESENTATIONS.map(d => <option key={d} value={d} />)}</datalist>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -916,8 +919,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {draft.medications.map((m, i) => (
           <div key={i} className="border border-slate-200 rounded-lg p-3 bg-slate-50/60">
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-              <div className="col-span-2 sm:col-span-2"><label className={labelCls}>Medicamento</label><input list="dl-drugs" className={inputCls} value={m.drug} onChange={e => updateMed(i, { drug: e.target.value })} /></div>
-              <div><label className={labelCls}>Concentración</label><input className={inputCls} placeholder="500 mg" value={m.conc} onChange={e => updateMed(i, { conc: e.target.value })} /></div>
+              <div className="col-span-2 sm:col-span-2"><label className={labelCls}>Medicamento</label><input list="dl-drugs" className={inputCls} value={m.drug} onChange={e => { const drug = e.target.value; const d = pyDrugs.find(drug); const patch: Partial<Medication> = { drug }; if (d && d.forms.length === 1 && !m.conc) { patch.conc = d.forms[0].conc; if (d.forms[0].pres) patch.presentation = d.forms[0].pres; } updateMed(i, patch); }} /></div>
+              <div><label className={labelCls}>Concentración</label><input list={`dl-conc-${i}`} className={inputCls} placeholder="500 mg" value={m.conc} onChange={e => { const conc = e.target.value; const f = pyDrugs.find(m.drug)?.forms.find(x => x.conc === conc); updateMed(i, f?.pres ? { conc, presentation: f.pres } : { conc }); }} /></div>
               <div><label className={labelCls}>Presentación</label><input list="dl-pres" className={inputCls} value={m.presentation} onChange={e => updateMed(i, { presentation: e.target.value })} /></div>
               <div><label className={labelCls}>Cantidad</label><input className={inputCls} value={String(m.qty)} onChange={e => updateMed(i, { qty: e.target.value })} /></div>
               <div><label className={labelCls}>Dosis</label><input className={inputCls} placeholder="1 comp" value={m.dose} onChange={e => updateMed(i, { dose: e.target.value })} /></div>
