@@ -1,4 +1,5 @@
 import type { Medication, StudyRequest } from './clinical';
+import type { AdmissionOutcomes, EncounterData } from '../data/baseline';
 
 /** Una fila Sí/No con observación (antecedentes prequirúrgicos). */
 export interface YesNoRow {
@@ -109,6 +110,7 @@ export interface AdmissionEntry {
   consults: string; // interconsultas
   pendingStudies: string; // estudios solicitados en el ingreso
   plan: string;
+  research?: EncounterData; // datos para estadística del ingreso
 }
 export const emptyEntry = (): AdmissionEntry => ({
   motive: '', hpi: '', antecedents: '', pathHistory: [], pathOther: '', state: '',
@@ -151,6 +153,7 @@ export interface DischargeInfo {
   followUp: string;
   wantsStudies?: boolean; // ¿solicitará estudios o métodos diagnósticos posteriores?
   certificateNote: string; // texto extra para la constancia (ej. "medicación antibiótica IV ambulatoria")
+  outcomes?: AdmissionOutcomes; // UTI, respirador, complicaciones (para estadística)
 }
 
 export interface Admission {

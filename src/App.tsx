@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
-  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt,
+  AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
 } from 'lucide-react';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
@@ -9,6 +9,7 @@ import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
+import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
 import { BillingModule } from './components/BillingModule';
@@ -140,6 +141,7 @@ export default function App() {
   const [saveState, setSaveState] = useState<SaveState>({ state: 'idle' });
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
+  const [showResearch, setShowResearch] = useState(false);
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
     window.addEventListener('careapp:open-settings', h);
@@ -641,6 +643,7 @@ export default function App() {
                   { title: 'Internación', desc: 'Evolución diaria, indicaciones, alta, epicrisis y pre-quirúrgico.', Icon: BedDouble, go: () => openHospital() },
                   { title: 'Agenda', desc: 'Turnos con hora o por orden de llegada, horarios por lugar y recordatorio por WhatsApp.', Icon: CalendarDays, go: () => setActiveModule('agenda') },
                   { title: 'Cobros de seguros', desc: 'Planillas por seguro y lugar: lo pendiente y lo cobrado, en Excel o impreso.', Icon: Receipt, go: () => setActiveModule('billing') },
+                  { title: 'Estudios científicos', desc: 'Base anónima en Excel (PAC-001) con la ficha basal, signos, laboratorio y desenlaces, filtrada por fecha y CIE-10.', Icon: FlaskConical, go: () => setShowResearch(true) },
                 ].map(m => (
                   <button
                     key={m.title}
@@ -711,6 +714,8 @@ export default function App() {
             focus={settingsFocus}
           />
         )}
+
+        {showResearch && <ResearchExportModal patients={patients} profile={settings} onClose={() => setShowResearch(false)} notify={notify} />}
 
         <CalculatorsPanel onSaveProfile={p => persist({ settings: p })} />
         <ToastStack toasts={toasts} />

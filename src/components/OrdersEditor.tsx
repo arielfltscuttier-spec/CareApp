@@ -3,6 +3,7 @@ import { Plus, Trash2, Save, Printer, Copy } from 'lucide-react';
 import type { Patient, Medication } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, PastHistoryRow } from '../types/hospital';
+import { EncounterDataEditor } from './EncounterDataEditor';
 import { emptyEntry, emptyOrders, EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM, NORMAL_EXAM_GENERAL } from '../types/hospital';
 import { DxListEditor, ModalShell, SystemsExamEditor, inputCls, labelCls, newId, norm } from './HospitalShared';
 
@@ -218,6 +219,9 @@ export const EntryModal: React.FC<{
         </div>
         <SystemsExamEditor value={e.systems} onChange={v => patch({ systems: v })} />
       </div>
+
+      <EncounterDataEditor value={e.research} onChange={r => patch({ research: r })} askHeight
+        weight={e.vitals.weight} respRate={e.vitals.fr} systolic={(e.vitals.pa || '').split('/')[0]} />
 
       <div className="bg-white border rounded-xl p-4 space-y-2">
         <label className={labelCls}>Diagnósticos de ingreso</label>

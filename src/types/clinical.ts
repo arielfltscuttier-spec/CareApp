@@ -1,6 +1,6 @@
 import type { OccupationalEvaluation } from './occupational';
 import type { Admission, PreopEvaluation, UrgencyRecord } from './hospital';
-import type { Baseline } from '../data/baseline';
+import type { Baseline, EncounterData } from '../data/baseline';
 
 export interface VitalSigns {
   bp_systolic: string;
@@ -76,6 +76,7 @@ export interface ConsultationRecord {
   coverageName?: string;
   paysLater?: boolean;     // lo paga el seguro después (planilla de control)
   paidAt?: string;         // aaaa-mm-dd: cuándo pagó el seguro
+  research?: EncounterData; // datos para estadística (días de evolución, escalas, laboratorio numérico)
 }
 
 export interface Patient {

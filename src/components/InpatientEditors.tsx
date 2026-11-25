@@ -7,6 +7,8 @@ import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
 import { ddi as ddiFn, dmyToIso, isoToDisplay, timeStr, todayStr } from '../utils/format';
 import { DxListEditor, MedsEditor, ModalShell, StudiesEditor, SystemsExamEditor, inputCls, labelCls, newId } from './HospitalShared';
+import { YesNo } from './BaselineEditor';
+import { stayDays } from '../data/baseline';
 
 /** Fecha dd/mm/aaaa editada con el selector de fecha del navegador. */
 export const DmyDate: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => (
@@ -258,6 +260,15 @@ export const DischargeEditor: React.FC<{
         <div><label className={labelCls}>Hora</label><input type="time" className={inputCls} value={d.time} onChange={e => patch({ time: e.target.value })} /></div>
         <div><label className={labelCls}>Condición al alta</label><select className={inputCls} value={d.condition} onChange={e => patch({ condition: e.target.value as DischargeCondition })}>{CONDITIONS.map(c => <option key={c}>{c}</option>)}</select></div>
         <div><label className={labelCls}>Reposo (días)</label><input className={inputCls} value={d.restDays} onChange={e => patch({ restDays: e.target.value })} /></div>
+      </div>
+      <div className="bg-white border border-teal-200 rounded-xl p-4 space-y-2" data-testid="desenlaces">
+        <div className="text-xs font-bold text-slate-700">Desenlaces (para estadística) · Días de estadía: <b>{stayDays(admission.date, d.date) ?? '—'}</b></div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+          <span className="flex items-center gap-2">Terapia intensiva <YesNo label="Terapia intensiva" value={d.outcomes?.icu ?? null} onChange={v => patch({ outcomes: { ...(d.outcomes || {}), icu: v } })} /></span>
+          <span className="flex items-center gap-2">Asistencia respiratoria mecánica <YesNo label="ARM" value={d.outcomes?.ventilation ?? null} onChange={v => patch({ outcomes: { ...(d.outcomes || {}), ventilation: v } })} /></span>
+          <span className="flex items-center gap-2">Complicaciones <YesNo label="Complicaciones" value={d.outcomes?.complications ?? null} onChange={v => patch({ outcomes: { ...(d.outcomes || {}), complications: v } })} /></span>
+        </div>
+        {d.outcomes?.complications && <input className={inputCls} placeholder="¿Cuáles? (ej.: neumonía intrahospitalaria, IRA, flebitis)" value={d.outcomes?.complicationsText || ''} onChange={ev => patch({ outcomes: { ...(d.outcomes || {}), complicationsText: ev.target.value } })} />}
       </div>
       <div className="bg-white border rounded-xl p-4"><label className={labelCls}>Diagnósticos de egreso</label><DxListEditor value={d.diagnoses} onChange={v => patch({ diagnoses: v })} /></div>
       <div className="bg-white border rounded-xl p-4 space-y-2">

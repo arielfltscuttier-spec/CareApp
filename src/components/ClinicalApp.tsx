@@ -8,7 +8,8 @@ import type {
 } from '../types/clinical';
 import { calculateAgeFromBirthDate, patientAgeLabel, patientAgeYears } from '../types/clinical';
 import { BaselineEditor } from './BaselineEditor';
-import type { Baseline } from '../data/baseline';
+import type { Baseline, EncounterData } from '../data/baseline';
+import { EncounterDataEditor } from './EncounterDataEditor';
 import type { HospitalFocus } from './HospitalModule';
 import { newAdmission } from './InpatientEditors';
 import { ordersFromMedications } from './OrdersEditor';
@@ -96,6 +97,7 @@ interface ConsultationDraft {
   coverageId: string;
   paidAt?: string;
   baseline?: Baseline; // ficha basal editada en esta consulta (se guarda en el paciente)
+  research?: EncounterData;
 }
 
 /** Consulta o control: control si tuvo una consulta en los últimos 30 días. */
@@ -150,6 +152,7 @@ const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
   medications: JSON.parse(JSON.stringify(r.medications || [])),
   studyRequests: JSON.parse(JSON.stringify(r.studyRequests || [])),
   studyResults: JSON.parse(JSON.stringify(r.studyResults || [])),
+  research: r.research ? JSON.parse(JSON.stringify(r.research)) : undefined,
   goals: r.goals || '',
   nextVisit: r.nextVisit || '',
   activeAntecedents: JSON.parse(JSON.stringify(r.activeAntecedents || [])),
@@ -498,6 +501,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       costTotal: cons + proc,
       costs: { consultation: cons, procedures: proc },
       goals: d.goals.trim(),
+      research: d.research,
       activeAntecedents: d.activeAntecedents,
       nextVisit: d.nextVisit || undefined,
       editedAt: d.id !== null ? new Date().toISOString() : undefined,
@@ -894,6 +898,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         )}
         <div><label className={labelCls}>Examen físico</label><textarea rows={4} className={inputCls} value={draft.physicalExam} onChange={e => patchDraft({ physicalExam: e.target.value })} /></div>
       </section>
+
+      <EncounterDataEditor value={draft.research} onChange={r => patchDraft({ research: r })}
+        weight={draft.vitals.weight} height={draft.vitals.height} respRate={draft.vitals.respRate} systolic={draft.vitals.bp_systolic} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm">Antecedentes activos</h3>
