@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
-  Wallet, BarChart3,
+  Wallet, BarChart3, House, Ellipsis, X as XIcon,
 } from 'lucide-react';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
@@ -150,6 +150,7 @@ export default function App() {
 
 function DoctorApp() {
   const [activeModule, setActiveModule] = useState<Module>('home');
+  const [showMore, setShowMore] = useState(false);
   const [entry, setEntry] = useState<Entry>(initialEntry);
   const [workplace, setWorkplace] = useState<string | null>(readWorkplace);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -590,7 +591,7 @@ function DoctorApp() {
             </div>
           </button>
 
-          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto">
+          <nav className="hidden sm:flex items-center gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto">
             {([
               ['clinical', 'Consultorio', Stethoscope],
               ['agenda', 'Agenda', CalendarDays],
@@ -613,19 +614,19 @@ function DoctorApp() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium max-w-full">
             <button
               onClick={() => setEntry('workplace')}
-              className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 max-w-[200px]"
+              className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 max-w-[120px] sm:max-w-[200px]"
               title="Cambiar el lugar de trabajo de hoy (membrete y firma)"
             >
               <MapPin size={14} className="shrink-0" /> <span className="truncate">{workplaceName}</span>
             </button>
-            {saveBadge}
-            {syncBadge}
+            <span className="hidden sm:contents">{saveBadge}{syncBadge}</span>
             <button
               onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }}
               className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5"
               title="Datos del médico, logo, firma y respaldos"
+              aria-label="Configuración"
             >
-              <Settings size={14} /> Configuración
+              <Settings size={14} /> <span className="hidden sm:inline">Configuración</span>
             </button>
           </div>
         </header>
@@ -655,7 +656,7 @@ function DoctorApp() {
           </div>
         )}
 
-        <main className="flex-1">
+        <main className="flex-1 pb-20 sm:pb-0">
           {activeModule === 'home' && (
             <div className="max-w-5xl mx-auto w-full px-4 py-8 md:py-12 flex flex-col gap-6">
               <div>
@@ -754,6 +755,40 @@ function DoctorApp() {
             />
           )}
         </main>
+
+        {/* Celular: barra de abajo con las secciones (en tablet y PC están arriba). */}
+        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] print:hidden" aria-label="Secciones">
+          {([
+            ['home', 'Inicio', House],
+            ['clinical', 'Pacientes', Stethoscope],
+            ['agenda', 'Agenda', CalendarDays],
+            ['cash', 'Caja', Wallet],
+          ] as const).map(([key, label, Icon]) => (
+            <button key={key} onClick={() => { setShowMore(false); setActiveModule(key); }} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${activeModule === key && !showMore ? 'text-teal-800' : 'text-slate-500'}`}>
+              <span className={`px-4 py-1 rounded-full ${activeModule === key && !showMore ? 'bg-teal-50' : ''}`}><Icon size={20} /></span>{label}
+            </button>
+          ))}
+          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
+            <span className={`px-4 py-1 rounded-full ${showMore ? 'bg-teal-50' : ''}`}>{showMore ? <XIcon size={20} /> : <Ellipsis size={20} />}</span>Más
+          </button>
+        </nav>
+        {showMore && (
+          <div className="sm:hidden fixed inset-0 z-[45] bg-slate-900/30" onClick={() => setShowMore(false)}>
+            <div className="absolute inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] bg-white rounded-t-3xl p-4 flex flex-col gap-1 shadow-2xl" onClick={e => e.stopPropagation()}>
+              {([
+                ['billing', 'Cobros de seguros', Receipt],
+                ['stats', 'Estadísticas', BarChart3],
+                ['hospital', 'Internación', BedDouble],
+                ['occupational', 'Salud laboral', HardHat],
+              ] as const).map(([key, label, Icon]) => (
+                <button key={key} onClick={() => { setShowMore(false); key === 'hospital' ? openHospital() : setActiveModule(key); }} className={`flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold ${activeModule === key ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  <Icon size={20} /> {label}
+                </button>
+              ))}
+              <div className="border-t border-slate-100 mt-2 pt-3 px-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">{saveBadge}{syncBadge}</div>
+            </div>
+          </div>
+        )}
 
         {showSettings && (
           <SettingsModal

@@ -9,11 +9,11 @@ export interface Series { name: string; color: string; values: number[] }
  * Barras verticales agrupadas (p. ej. ingresos y gastos por mes). Un solo eje, desde cero.
  * Al pasar el mouse (o tocar) muestra los valores de ese grupo.
  */
-export const GroupedBars: React.FC<{ labels: string[]; series: Series[]; format: (n: number) => string; height?: number; ariaLabel: string }> = ({ labels, series, format, height = 180, ariaLabel }) => {
+export const GroupedBars: React.FC<{ labels: string[]; series: Series[]; format: (n: number) => string; height?: number; ariaLabel: string; maxLabels?: number }> = ({ labels, series, format, height = 180, ariaLabel, maxLabels = 12 }) => {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...series.flatMap(s => s.values));
   const nice = max <= 10 ? Math.max(2, Math.ceil(max / 2) * 2) : niceMax(max);
-  const step = Math.ceil(labels.length / 12);
+  const step = Math.ceil(labels.length / maxLabels);
   const ticks = [0, nice / 2, nice];
   return (
     <div className="relative" role="img" aria-label={ariaLabel}>

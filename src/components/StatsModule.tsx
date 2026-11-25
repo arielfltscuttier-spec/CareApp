@@ -226,7 +226,7 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
               </section>
               <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0">
                 <h2 className="text-sm font-bold text-slate-900 mb-3">Consultas por mes</h2>
-                <GroupedBars ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} series={[{ name: 'Consultas', color: SERIES[0], values: perMonth }]} format={n => `${n} consulta(s)`} height={130} />
+                <GroupedBars ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} series={[{ name: 'Consultas', color: SERIES[0], values: perMonth }]} format={n => `${n} consulta(s)`} height={130} maxLabels={6} />
               </section>
             </div>
           </div>

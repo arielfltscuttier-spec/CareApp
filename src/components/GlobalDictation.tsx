@@ -63,7 +63,7 @@ export const GlobalDictation: React.FC<{ notify: (m: string, t?: 'info' | 'succe
   };
 
   return (
-    <div className="fixed z-[61] right-4 bottom-20 sm:right-6 sm:bottom-24 flex items-center gap-2 print:hidden" data-no-dictation>
+    <div className="fixed z-[61] right-4 bottom-[calc(148px+env(safe-area-inset-bottom))] sm:right-6 sm:bottom-24 flex items-center gap-2 print:hidden" data-no-dictation>
       {on ? (
         <span className="bg-white border border-rose-200 shadow-lg rounded-xl px-3 py-1.5 text-xs text-rose-700 max-w-[60vw] truncate" aria-live="polite">
           {heard ? `${heard}…` : 'Escuchando… hable ahora'}
