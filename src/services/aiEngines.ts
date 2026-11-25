@@ -83,11 +83,11 @@ export const defaultInAppEngine = (prefs = loadAiPrefs()) => prefs.selected.find
 // ---------------------------------------------------------------
 // Pedido y respuesta (mismo formato que el servidor del programa)
 // ---------------------------------------------------------------
-const STUDY_TYPE_LIST = [
+export const STUDY_TYPE_LIST = [
   'Laboratorio Clínico', 'Ecografía', 'Radiografía (Rayos X)', 'Tomografía (TAC)', 'Resonancia (RMN)',
   'Estudios cardiológicos (ECG, Holter, Eco)', 'Endoscopía digestiva', 'Otros',
 ];
-const PRESENTATION_LIST = ['Comp', 'Cáps', 'Amp', 'Frasco', 'Sobre', 'Gotas', 'Crema', 'Supositorio', 'Inhalador', 'Jarabe', 'Otro'];
+export const PRESENTATION_LIST = ['Comp', 'Cáps', 'Amp', 'Frasco', 'Sobre', 'Gotas', 'Crema', 'Supositorio', 'Inhalador', 'Jarabe', 'Otro'];
 
 const str = { type: 'string' };
 const obj = (props: Record<string, unknown>) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
@@ -196,13 +196,13 @@ ${String(dossier || '').slice(0, 60000)}`;
 // ---------------------------------------------------------------
 // Llamadas a cada motor
 // ---------------------------------------------------------------
-async function callGemini(key: string, model: string, prompt: string) {
+async function callGemini(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: toGoogle(JSON_SCHEMA), temperature: 0.2, maxOutputTokens: 16384 },
+      generationConfig: { responseMimeType: 'application/json', responseSchema: toGoogle(schema), temperature: 0.2, maxOutputTokens: 16384 },
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -218,12 +218,12 @@ async function callGemini(key: string, model: string, prompt: string) {
   return JSON.parse(text);
 }
 
-async function callClaude(key: string, model: string, prompt: string) {
+async function callClaude(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA) {
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const base = {
     model,
     max_tokens: 16000,
-    output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema: JSON_SCHEMA } },
+    output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema } },
     messages: [{ role: 'user' as const, content: prompt }],
   };
   let msg;
@@ -243,14 +243,14 @@ async function callClaude(key: string, model: string, prompt: string) {
   return JSON.parse(text);
 }
 
-async function callChatGpt(key: string, model: string, prompt: string) {
+async function callChatGpt(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, name = 'analisis_clinico') {
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
       messages: [{ role: 'user', content: prompt }],
-      response_format: { type: 'json_schema', json_schema: { name: 'analisis_clinico', strict: true, schema: JSON_SCHEMA } },
+      response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -304,6 +304,38 @@ export async function askEngine(id: EngineId, mode: 'consult' | 'admission', pat
     throw e;
   }
   return { analysis: await normalizeAnalysis(raw), source: `${info.name} · ${model}` };
+}
+
+/**
+ * Pedido con respuesta JSON de forma libre (por ejemplo, ordenar un dictado en los campos de la consulta).
+ * `schema` va en formato JSON Schema estándar; para Google se convierte solo.
+ */
+export async function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs()): Promise<{ data: any; source: string }> {
+  const info = engineInfo(id);
+  if (!info) throw new Error('Motor de IA desconocido.');
+  if (id === 'servidor') {
+    let res: Response;
+    try {
+      res = await fetch('/api/ai/structured', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, schema: toGoogle(schema) }) });
+    } catch {
+      throw new Error('No se pudo conectar con la IA del programa (revise su conexión a internet).');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success && data.data) return { data: data.data, source: data.source ? `IA del programa (${data.source})` : 'IA del programa' };
+    if (res.status === 404) throw new Error('La IA del programa solo funciona en la versión de PC (y con el programa actualizado). Elija otra IA en Configuración > Motor de IA.');
+    throw new Error(data.error || `Error ${res.status} al consultar la IA.`);
+  }
+  const key = prefs.keys[id]?.trim();
+  if (!key) throw new Error(`Falta la clave de ${info.name}. Cárguela en Configuración > Motor de IA.`);
+  const model = prefs.models[id]?.trim() || info.defaultModel || '';
+  try {
+    const data = id === 'gemini' ? await callGemini(key, model, prompt, schema) : id === 'claude' ? await callClaude(key, model, prompt, schema) : await callChatGpt(key, model, prompt, schema, name);
+    return { data, source: `${info.name} · ${model}` };
+  } catch (e: any) {
+    if (e instanceof SyntaxError) throw new Error(`${info.name} devolvió una respuesta incompleta. Pruebe de nuevo.`);
+    if (e instanceof TypeError) throw new Error(`No se pudo conectar con ${info.name} (revise su conexión a internet).`);
+    throw e;
+  }
 }
 
 /** Prueba corta de la clave, sin enviar datos de pacientes. */

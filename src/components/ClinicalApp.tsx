@@ -18,6 +18,9 @@ import { PrintMenuModal, PrintTab } from './PrintMenuModal';
 import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
+import { DictateButton } from './DictateButton';
+import { ConsultDictation } from './ConsultDictation';
+import type { DictationResult } from './ConsultDictation';
 import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier } from '../utils/aiDossier';
@@ -630,6 +633,36 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const body = buildConsultDossier(patient, draft);
     return (head + body).slice(0, 6000) + ask;
   };
+  const dictBtn = (k: 'motive' | 'hpi' | 'physicalExam' | 'goals', label: string) =>
+    draft ? <DictateButton value={draft[k]} onChange={v => patchDraft({ [k]: v } as Partial<ConsultationDraft>)} label={label} onError={m => notify(m, 'error')} /> : null;
+  /** Pasa a la consulta lo que la IA ordenó del dictado: completa lo vacío y agrega al final de lo ya escrito. */
+  const applyDictation = (r: DictationResult) => {
+    if (!draft) return;
+    const para = (prev: string, add: string) => (add ? (prev.trim() ? prev.replace(/\s+$/, '') + '\n' + add : add) : prev);
+    const vitals = { ...draft.vitals } as Record<string, string | undefined>;
+    for (const [k, v] of Object.entries(r.vitals)) if (v && !String(vitals[k] || '').trim()) vitals[k] = v;
+    const dx = [...draft.diagnoses];
+    for (const d of r.diagnoses) if (!dx.some(x => (d.code && x.code === d.code) || norm(x.name) === norm(d.name))) dx.push(d);
+    const studies = [...draft.studyRequests];
+    r.studies.forEach((st, i) => studies.push({ id: Date.now() + i + studies.length, type: STUDY_TYPES.includes(st.type) ? st.type : 'Otros', content: st.content }));
+    const meds = draft.medications.filter(m => m.drug.trim()).map(m => ({ ...m }));
+    for (const m of r.medications) meds.push({ drug: m.drug, conc: m.conc, presentation: PRESENTATIONS.includes(m.presentation) ? m.presentation : 'Otro', qty: m.qty, dose: m.dose, freq: m.freq, duration: m.duration });
+    const research = { ...(draft.research || {}) };
+    if (r.symptomDays && !research.symptomDays) research.symptomDays = r.symptomDays;
+    if (r.eva && !research.eva) research.eva = r.eva;
+    if (r.glasgow && !research.glasgow) research.glasgow = r.glasgow;
+    patchDraft({
+      motive: draft.motive.trim() ? (r.motive && !norm(draft.motive).includes(norm(r.motive)) ? `${draft.motive}; ${r.motive}` : draft.motive) : r.motive,
+      hpi: para(draft.hpi, r.hpi),
+      physicalExam: para(draft.physicalExam, r.physicalExam),
+      goals: para(draft.goals, r.goals),
+      vitals: vitals as unknown as VitalSigns,
+      diagnoses: dx,
+      studyRequests: studies,
+      medications: meds.length ? meds : draft.medications,
+      research,
+    });
+  };
   const aiAddStudy = (type: string, content: string) => {
     if (!draft) return;
     patchDraft({ studyRequests: [...draft.studyRequests, { id: Date.now() + draft.studyRequests.length, type: STUDY_TYPES.includes(type) ? type : 'Otros', content }] });
@@ -869,10 +902,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
       )}
 
+      <ConsultDictation patient={patient} onApply={applyDictation} notify={notify} />
+
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><FileText size={16} className="text-teal-600" /> Motivo y enfermedad actual</h3>
-        <div><label className={labelCls}>Motivo de consulta</label><input className={inputCls} value={draft.motive} onChange={e => patchDraft({ motive: e.target.value })} /></div>
-        <div><label className={labelCls}>Enfermedad actual</label><textarea rows={4} className={inputCls} value={draft.hpi} onChange={e => patchDraft({ hpi: e.target.value })} /></div>
+        <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Motivo de consulta</label>{dictBtn('motive', 'Motivo de consulta')}</div><input className={inputCls} value={draft.motive} onChange={e => patchDraft({ motive: e.target.value })} /></div>
+        <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Enfermedad actual</label>{dictBtn('hpi', 'Enfermedad actual')}</div><textarea rows={4} className={inputCls} value={draft.hpi} onChange={e => patchDraft({ hpi: e.target.value })} /></div>
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -896,7 +931,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             <ul className="list-disc ml-5">{alerts.map(a => <li key={a}>{a}</li>)}</ul>
           </div>
         )}
-        <div><label className={labelCls}>Examen físico</label><textarea rows={4} className={inputCls} value={draft.physicalExam} onChange={e => patchDraft({ physicalExam: e.target.value })} /></div>
+        <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Examen físico</label>{dictBtn('physicalExam', 'Examen físico')}</div><textarea rows={4} className={inputCls} value={draft.physicalExam} onChange={e => patchDraft({ physicalExam: e.target.value })} /></div>
       </section>
 
       <EncounterDataEditor value={draft.research} onChange={r => patchDraft({ research: r })}
@@ -994,7 +1029,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <div><label className={labelCls}>Indicaciones / recomendaciones al paciente</label><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
+        <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Indicaciones / recomendaciones al paciente</label>{dictBtn('goals', 'Indicaciones')}</div><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-3"><label className={labelCls}>Próxima visita</label><input type="date" className={inputCls} value={draft.nextVisit} onChange={e => patchDraft({ nextVisit: e.target.value })} /></div>
         </div>

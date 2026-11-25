@@ -12,6 +12,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
+import { GlobalDictation } from './components/GlobalDictation';
 import { BillingModule } from './components/BillingModule';
 import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
@@ -728,6 +729,7 @@ export default function App() {
         {showResearch && <ResearchExportModal patients={patients} profile={settings} onClose={() => setShowResearch(false)} notify={notify} />}
 
         <CalculatorsPanel onSaveProfile={p => persist({ settings: p })} />
+        <GlobalDictation notify={notify} />
         <ToastStack toasts={toasts} />
       </div>
     </DoctorContext.Provider>

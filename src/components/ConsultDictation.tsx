@@ -1,0 +1,229 @@
+import React, { useEffect, useState } from 'react';
+import { ChevronDown, Loader2, Mic, Settings, Sparkles, Trash2 } from 'lucide-react';
+import type { Patient } from '../types/clinical';
+import { patientAgeLabel } from '../types/clinical';
+import { DictateButton } from './DictateButton';
+import { speechSupported } from '../services/speech';
+import { PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
+import type { EngineId } from '../services/aiEngines';
+import { loadCie10Full } from '../data/cie10Full';
+import { openAiSettings } from './AiPanel';
+
+/** Lo que la IA saca del dictado. Campos vacíos = no se dijo. */
+export interface DictationResult {
+  motive: string;
+  hpi: string;
+  physicalExam: string;
+  vitals: { bp_systolic: string; bp_diastolic: string; pulse: string; respRate: string; temp: string; satO2: string; glycemia: string; weight: string; height: string };
+  diagnoses: { code: string; name: string }[];
+  studies: { type: string; content: string }[];
+  medications: { drug: string; conc: string; presentation: string; qty: string; dose: string; freq: string; duration: string }[];
+  goals: string;
+  symptomDays: string;
+  eva: string;
+  glasgow: string;
+}
+
+const str = { type: 'string' };
+const obj = (props: Record<string, unknown>) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
+const SCHEMA = obj({
+  motive: str,
+  hpi: str,
+  physicalExam: str,
+  vitals: obj({ bp_systolic: str, bp_diastolic: str, pulse: str, respRate: str, temp: str, satO2: str, glycemia: str, weight: str, height: str }),
+  diagnoses: { type: 'array', items: obj({ cie10: str, name: str }) },
+  studies: { type: 'array', items: obj({ type: str, content: str }) },
+  medications: { type: 'array', items: obj({ drug: str, conc: str, presentation: str, qty: str, dose: str, freq: str, duration: str }) },
+  goals: str,
+  symptomDays: str,
+  eva: str,
+  glasgow: str,
+});
+
+const VITAL_LABEL: Record<string, string> = { bp_systolic: 'PAS', bp_diastolic: 'PAD', pulse: 'FC', respRate: 'FR', temp: 'T°', satO2: 'SatO₂', glycemia: 'Glucemia', weight: 'Peso', height: 'Talla' };
+
+/** Palabras comunes que también son nombres: solas no se tapan (sí junto al resto del nombre). */
+const COMMON = new Set(['paciente', 'tres', 'rosa', 'luz', 'paz', 'blanca', 'cruz', 'dolores', 'mercedes', 'angeles', 'pilar', 'consuelo', 'socorro', 'amparo', 'esperanza', 'gloria', 'victoria', 'soledad', 'flor', 'sol', 'mar', 'leal', 'franco', 'blanco', 'moreno', 'rubio', 'bueno', 'santo', 'santa', 'del', 'los', 'las']);
+const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Saca nombre y C.I. del paciente del texto antes de mandarlo a la IA. */
+export function anonymize(text: string, p: Pick<Patient, 'fullName' | 'id'>): string {
+  let t = text;
+  const words = String(p.fullName || '').split(/\s+/).filter(w => w.length >= 3);
+  if (words.length) {
+    // Nombre completo y pares de palabras seguidas ("Juan Pérez"), después cada palabra rara sola.
+    const word = (pat: string) => new RegExp(`(^|[^\\p{L}])${pat}(?![\\p{L}])`, 'giu');
+    t = t.replace(word(words.map(esc).join('\\s+')), '$1[paciente]');
+    for (let i = 0; i + 1 < words.length; i++) t = t.replace(word(`${esc(words[i])}\\s+${esc(words[i + 1])}`), '$1[paciente]');
+    for (const w of words) {
+      const plain = w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (w.length >= 4 && !COMMON.has(plain)) t = t.replace(word(esc(w)), '$1[paciente]');
+    }
+    t = t.replace(/(\[paciente\]\s*){2,}/g, '[paciente] ');
+  }
+  const ci = String(p.id || '').replace(/\D/g, '');
+  if (ci.length >= 5) t = t.replace(new RegExp(ci.split('').join('[.\\s]?'), 'g'), '[C.I.]');
+  return t;
+}
+
+function buildPrompt(text: string, sex: string, age: string) {
+  return `Sos un asistente de un médico de Paraguay. El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).
+Paciente: ${sex}, ${age || 'edad no indicada'}.
+
+Ordená el dictado en los campos de la historia clínica, en español, con redacción clínica breve y en tercera persona.
+Reglas:
+- Usá SOLO lo que el médico dijo. No inventes datos, hallazgos, diagnósticos, estudios ni medicamentos. Si algo no se dijo, dejá el campo vacío ("") o la lista vacía.
+- Corregí palabras médicas mal reconocidas por el dictado cuando sea evidente (ej.: "amoxi silina" → "amoxicilina").
+- motive: motivo de consulta corto (pocas palabras).
+- hpi: enfermedad actual (inicio, evolución, síntomas, lo que ya tomó).
+- physicalExam: examen físico tal como lo describió, sin los signos vitales.
+- vitals: solo números (sin unidades). Presión "120 80" → bp_systolic "120", bp_diastolic "80". Peso en kg, talla en cm, temperatura en °C.
+- diagnoses: cada diagnóstico que el médico dijo, con su código CIE-10 más probable (ej. "J02.9") y el nombre.
+- studies: estudios que pidió. type debe ser uno de: ${STUDY_TYPE_LIST.join(', ')}. content: el detalle (ej. "Hemograma, PCR").
+- medications: medicamentos que indicó. presentation debe ser una de: ${PRESENTATION_LIST.join(', ')}. dose (ej. "1 comp"), freq (ej. "cada 8 horas"), duration (ej. "7 días"), qty: cantidad total si la dijo.
+- goals: indicaciones y recomendaciones para el paciente (reposo, dieta, signos de alarma, próximo control).
+- symptomDays: días desde el inicio de los síntomas, como número, si se puede saber. eva: dolor 0 a 10 si lo dijo. glasgow: 3 a 15 si lo dijo.
+
+Dictado:
+"""
+${text}
+"""`;
+}
+
+function normalize(r: any, cie: Map<string, string>): DictationResult {
+  const s = (v: unknown) => String(v ?? '').trim();
+  const numStr = (v: unknown) => { const m = /-?\d+(?:[.,]\d+)?/.exec(s(v)); return m ? m[0].replace(',', '.') : ''; };
+  const vit = r?.vitals || {};
+  return {
+    motive: s(r?.motive), hpi: s(r?.hpi), physicalExam: s(r?.physicalExam), goals: s(r?.goals),
+    vitals: Object.fromEntries(Object.keys(VITAL_LABEL).map(k => [k, numStr(vit[k])])) as DictationResult['vitals'],
+    diagnoses: (Array.isArray(r?.diagnoses) ? r.diagnoses : []).map((d: any) => {
+      const code = s(d?.cie10).toUpperCase().replace(/[^A-Z0-9.]/g, '');
+      const official = cie.get(code);
+      return { code: official ? code : '', name: official || s(d?.name) };
+    }).filter((d: any) => d.name),
+    studies: (Array.isArray(r?.studies) ? r.studies : []).map((x: any) => ({ type: STUDY_TYPE_LIST.includes(s(x?.type)) ? s(x?.type) : 'Otros', content: s(x?.content) })).filter((x: any) => x.content),
+    medications: (Array.isArray(r?.medications) ? r.medications : []).map((m: any) => ({
+      drug: s(m?.drug), conc: s(m?.conc), presentation: PRESENTATION_LIST.includes(s(m?.presentation)) ? s(m?.presentation) : 'Otro',
+      qty: s(m?.qty), dose: s(m?.dose), freq: s(m?.freq), duration: s(m?.duration),
+    })).filter((m: any) => m.drug),
+    symptomDays: numStr(r?.symptomDays), eva: numStr(r?.eva), glasgow: numStr(r?.glasgow),
+  };
+}
+
+export const ConsultDictation: React.FC<{
+  patient: Patient;
+  onApply: (r: DictationResult) => void;
+  notify: (m: string, t?: 'info' | 'success' | 'error') => void;
+}> = ({ patient, onApply, notify }) => {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [prefs, setPrefs] = useState(loadAiPrefs);
+  const engines = prefs.selected.filter(id => runsInApp(id, prefs)) as EngineId[];
+  const [engine, setEngine] = useState<EngineId | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<DictationResult | null>(null);
+  const [source, setSource] = useState('');
+
+  useEffect(() => {
+    const h = () => setPrefs(loadAiPrefs());
+    window.addEventListener('careapp:ai-prefs', h);
+    return () => window.removeEventListener('careapp:ai-prefs', h);
+  }, []);
+  const chosen = engine && engines.includes(engine) ? engine : engines[0];
+
+  const organize = async () => {
+    if (!chosen) return;
+    if (text.trim().length < 15) return notify('Dicte o escriba primero lo ocurrido en la consulta.', 'error');
+    setBusy(true); setResult(null);
+    try {
+      const sex = patient.gender === 'M' ? 'masculino' : patient.gender === 'F' ? 'femenino' : 'sexo no indicado';
+      const age = patientAgeLabel(patient) ? `${patientAgeLabel(patient)} años` : '';
+      const [r, cie] = await Promise.all([
+        askStructured(chosen, buildPrompt(anonymize(text, patient), sex, age), SCHEMA, 'dictado_consulta'),
+        loadCie10Full().then(l => new Map(l.map(e => [e.code, e.name]))).catch(() => new Map<string, string>()),
+      ]);
+      setResult(normalize(r.data, cie));
+      setSource(r.source);
+    } catch (e) {
+      notify((e as Error)?.message || String(e), 'error');
+    } finally { setBusy(false); }
+  };
+
+  const apply = () => {
+    if (!result) return;
+    onApply(result);
+    setResult(null); setText(''); setOpen(false);
+    notify('Dictado pasado a la consulta. Revise cada campo antes de guardar.', 'success');
+  };
+
+  const vitals = result ? Object.entries(result.vitals).filter(([, v]) => v) : [];
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="grid grid-cols-[110px_1fr] gap-2 py-1.5 border-b border-violet-100 last:border-0">
+      <span className="text-[11px] font-bold text-violet-900 uppercase tracking-wide">{label}</span>
+      <div className="text-sm text-slate-800 whitespace-pre-wrap">{value || <span className="text-slate-400">—</span>}</div>
+    </div>
+  );
+
+  return (
+    <section className="bg-gradient-to-br from-violet-50 to-white rounded-xl border border-violet-200" data-testid="dictado-consulta">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full px-4 py-3 flex items-center gap-2 text-left">
+        <Mic size={17} className="text-violet-700" />
+        <span className="font-bold text-slate-900 text-sm">Dictar la consulta</span>
+        <span className="text-xs text-slate-500 hidden sm:inline">Hable y la IA completa motivo, examen, diagnóstico, receta e indicaciones</span>
+        <ChevronDown size={16} className={`ml-auto text-slate-500 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open ? (
+        <div className="px-4 pb-4 space-y-3">
+          <p className="text-xs text-slate-600">
+            Toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.
+            Puede decir <b>"coma"</b>, <b>"punto"</b> o <b>"punto y aparte"</b>. Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.
+          </p>
+          <div className="relative">
+            <textarea rows={6} value={text} onChange={e => setText(e.target.value)} aria-label="Texto dictado"
+              placeholder={speechSupported() ? 'Toque el micrófono y hable… (o escriba aquí)' : 'Este navegador no permite dictar: escriba aquí o use Chrome / Edge / el celular.'}
+              className="w-full border border-violet-200 rounded-xl px-3 py-2 pr-12 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            <div className="absolute top-2 right-2"><DictateButton value={text} onChange={setText} label="la consulta" onError={m => notify(m, 'error')} /></div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {engines.length ? (
+              <>
+                {engines.length > 1 ? (
+                  <select value={chosen} onChange={e => setEngine(e.target.value as EngineId)} className="border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white font-semibold" aria-label="IA para ordenar">
+                    {engines.map(id => <option key={id} value={id}>{engineInfo(id)?.name}</option>)}
+                  </select>
+                ) : null}
+                <button type="button" onClick={organize} disabled={busy || !text.trim()} className="bg-violet-700 hover:bg-violet-800 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {busy ? 'Ordenando…' : `Ordenar con ${engineInfo(chosen)?.name || 'IA'}`}
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-slate-600">Para ordenar el dictado elija una IA que responda en la ficha (Gemini, Claude o ChatGPT con su clave, o la IA del programa en la PC). <button type="button" onClick={openAiSettings} className="font-bold text-violet-700 underline">Elegir IA</button></span>
+            )}
+            {text ? <button type="button" onClick={() => { setText(''); setResult(null); }} className="text-xs font-semibold text-slate-500 hover:text-red-600 flex items-center gap-1 ml-auto"><Trash2 size={13} /> Borrar dictado</button> : null}
+            {engines.length ? <button type="button" onClick={openAiSettings} className="text-[11px] font-semibold text-slate-500 hover:text-violet-700 flex items-center gap-1" title="Elegir qué IA usar"><Settings size={12} /> Elegir IA</button> : null}
+          </div>
+
+          {result ? (
+            <div className="bg-white border border-violet-200 rounded-xl p-3" data-testid="dictado-resultado">
+              <div className="text-xs text-slate-500 mb-1">Así quedaría la consulta ({source}). Lo que ya escribió no se borra: se agrega.</div>
+              {row('Motivo', result.motive)}
+              {row('Enf. actual', result.hpi)}
+              {row('Signos vitales', vitals.map(([k, v]) => `${VITAL_LABEL[k]} ${v}`).join(' · '))}
+              {row('Examen físico', result.physicalExam)}
+              {row('Diagnósticos', result.diagnoses.map(d => `${d.code ? d.code + ' - ' : ''}${d.name}`).join('\n'))}
+              {row('Estudios', result.studies.map(s => `${s.type}: ${s.content}`).join('\n'))}
+              {row('Receta', result.medications.map(m => `${m.drug} ${m.conc} (${m.presentation}${m.qty ? ' x' + m.qty : ''}) ${[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}`).join('\n'))}
+              {row('Indicaciones', result.goals)}
+              {result.symptomDays || result.eva || result.glasgow ? row('Estadística', [result.symptomDays && `${result.symptomDays} días de evolución`, result.eva && `EVA ${result.eva}`, result.glasgow && `Glasgow ${result.glasgow}`].filter(Boolean).join(' · ')) : null}
+              <div className="flex flex-wrap gap-2 pt-3">
+                <button type="button" onClick={apply} className="bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 rounded-xl text-xs font-bold">Pasar a la consulta</button>
+                <button type="button" onClick={() => setResult(null)} className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Descartar</button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+};

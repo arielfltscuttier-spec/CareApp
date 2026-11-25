@@ -372,7 +372,7 @@ async function candidateModels() {
   return chain;
 }
 
-async function callGemini(body) {
+async function callGemini(body, opts = {}) {
   const models = await candidateModels();
   let lastErr;
   const tried = [];
@@ -382,7 +382,7 @@ async function callGemini(body) {
     let anyRetryable = false;
     for (const model of models) {
       try {
-        const analysis = await callGeminiOnce(body, model);
+        const analysis = await callGeminiOnce(body, model, opts);
         return { analysis, model };
       } catch (e) {
         lastErr = e;
@@ -406,7 +406,7 @@ async function callGemini(body) {
   throw err;
 }
 
-async function callGeminiOnce(body, model) {
+async function callGeminiOnce(body, model, opts = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 170000);
   try {
@@ -414,8 +414,8 @@ async function callGeminiOnce(body, model) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: buildClinicalPrompt(body) }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: AI_SCHEMA, temperature: 0.2, maxOutputTokens: 16384 },
+        contents: [{ role: 'user', parts: [{ text: opts.prompt || buildClinicalPrompt(body) }] }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema: opts.schema || AI_SCHEMA, temperature: 0.2, maxOutputTokens: 16384 },
       }),
       signal: controller.signal,
     });
@@ -435,7 +435,7 @@ async function callGeminiOnce(body, model) {
       err.retryable = true;
       throw err;
     }
-    return normalizeAnalysis(JSON.parse(text));
+    return opts.raw ? JSON.parse(text) : normalizeAnalysis(JSON.parse(text));
   } finally {
     clearTimeout(timer);
   }
@@ -593,6 +593,22 @@ async function handleApi(req, res, pathname) {
     try {
       const { analysis, model } = await callGemini(body);
       return sendJson(res, 200, { success: true, analysis, source: model });
+    } catch (e) {
+      console.warn('Fallo de la IA:', e.message);
+      return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
+    }
+  }
+
+  // Pedido con respuesta JSON libre (ej.: ordenar un dictado en los campos de la consulta).
+  if (req.method === 'POST' && pathname === '/api/ai/structured') {
+    if (!GEMINI_KEY_VALID) {
+      return sendJson(res, 503, { success: false, error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave (vea el LEEME).' });
+    }
+    const body = await readBody(req);
+    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
+    try {
+      const { analysis, model } = await callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true });
+      return sendJson(res, 200, { success: true, data: analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);
       return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
