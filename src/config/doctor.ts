@@ -30,6 +30,8 @@ export interface DoctorProfile {
   legalFooter: string; // línea legal al pie del certificado laboral
   letterheads: Letterhead[];
   places: Record<string, PlaceSettings>;
+  docTemplates?: import('../data/docTemplates').CustomDocTemplate[]; // plantillas de documentos propias
+  docSpecialty?: string; // especialidad elegida para filtrar documentos
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras // atención y precios por lugar (id del membrete o 'personal')
 }
 

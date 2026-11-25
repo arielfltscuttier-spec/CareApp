@@ -7,8 +7,13 @@ import { DocumentModal } from './DocumentModal';
 import { ClinicalDocument, ClinicalDocMode, posology, medQuantity } from './documents/ClinicalDocument';
 import { HistoryDocument } from './documents/HistoryDocument';
 import { isoToDisplay, safeFileName, todayStr } from '../utils/format';
+import { TemplateDocument } from './documents/TemplateDocument';
+import { DocGeneratorPanel } from './DocGeneratorPanel';
+import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolveTemplate } from '../data/docTemplates';
+import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
+import { placeName, todayWorkplace } from '../config/practice';
 
-export type PrintTab = ClinicalDocMode | 'history';
+export type PrintTab = ClinicalDocMode | 'history' | 'otros';
 
 interface PrintMenuModalProps {
   isOpen: boolean;
@@ -22,6 +27,10 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
+  const [tplId, setTplId] = useState('reposo');
+  const [tplVals, setTplVals] = useState<Record<string, Record<string, string>>>({});
+  const [editBody, setEditBody] = useState<string | null>(null);
+  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all'>(() => (profile.docSpecialty as DocSpecialty) || 'all');
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
@@ -41,17 +50,29 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
         ]
       : []),
     { id: 'history', label: 'Historia clínica completa' },
+    { id: 'otros', label: 'Otros documentos' },
   ];
-  const activeTab: PrintTab = !hasConsultation ? 'history' : tab;
+  const activeTab: PrintTab = !hasConsultation && tab !== 'otros' ? 'history' : tab;
+
+  // ----- Otros documentos (plantillas) -----
+  const ctx = buildContext(patient, consultation, profile, placeName(profile, consultation?.placeId || todayWorkplace()));
+  const custom = profile.docTemplates || [];
+  const rawTpl = custom.find(c => c.id === tplId) || BUILTIN_TEMPLATES.find(t => t.id === tplId) || BUILTIN_TEMPLATES[0];
+  const editedTpl = editBody !== null ? ('fields' in rawTpl ? { ...rawTpl, body: editBody } : { ...rawTpl, body: editBody }) : rawTpl;
+  const tpl = resolveTemplate(editedTpl, ctx);
+  const tplValues = { ...initialValues(tpl, ctx), ...(tplVals[tpl.id] || {}) };
+  const saveTemplates = (list: CustomDocTemplate[]) => window.dispatchEvent(new CustomEvent('careapp:doc-templates', { detail: list }));
 
   const doc =
-    activeTab === 'history' ? (
+    activeTab === 'otros' ? (
+      <TemplateDocument patient={patient} profile={profile} tag={tpl.tag} date={data.date || todayStr()} lines={renderTemplate(tpl, ctx, tplValues)} patientBox={tpl.patientBox} />
+    ) : activeTab === 'history' ? (
       <HistoryDocument patient={patient} profile={profile} />
     ) : (
       <ClinicalDocument patient={patient} data={data} mode={activeTab} profile={profile} />
     );
 
-  const label = { prescription: 'Receta', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia_clinica' }[activeTab];
+  const label = activeTab === 'otros' ? safeFileName(tpl.title) : { prescription: 'Receta', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia_clinica' }[activeTab];
   const fileTitle = `${label}_${safeFileName(patient.fullName)}_${safeFileName(data.date || todayStr())}`;
 
   const copyWhatsApp = async () => {
@@ -98,8 +119,35 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onTab={id => setTab(id as PrintTab)}
       document={doc}
       fileTitle={fileTitle}
+      sidePanel={activeTab === 'otros' ? (
+        <DocGeneratorPanel
+          specialty={docSpec}
+          onSpecialty={sp => { setDocSpec(sp); window.dispatchEvent(new CustomEvent('careapp:doc-specialty', { detail: sp })); }}
+          custom={custom}
+          selectedId={tpl.id}
+          onSelect={id => { setTplId(id); setEditBody(null); }}
+          template={tpl}
+          values={tplValues}
+          onValue={(id, v) => setTplVals(all => ({ ...all, [tpl.id]: { ...(all[tpl.id] || {}), [id]: v } }))}
+          editing={editBody !== null}
+          body={editBody ?? rawTpl.body}
+          onEdit={on => setEditBody(on ? rawTpl.body : null)}
+          onBody={setEditBody}
+          onSaveCustom={title => {
+            const existing = custom.find(c => c.id === tplId);
+            const item: CustomDocTemplate = {
+              id: existing ? existing.id : `mia-${Date.now()}`, title, specialty: tpl.specialty,
+              body: editBody ?? rawTpl.body, baseId: existing ? existing.baseId : ('fields' in rawTpl ? rawTpl.id : undefined), editedAt: new Date().toISOString(),
+            };
+            saveTemplates(existing ? custom.map(c => (c.id === existing.id ? item : c)) : [...custom, item]);
+            setTplId(item.id); setEditBody(null);
+          }}
+          onDeleteCustom={id => { saveTemplates(custom.filter(c => c.id !== id)); setTplId('reposo'); setEditBody(null); }}
+          ctx={ctx}
+        />
+      ) : undefined}
       extraActions={
-        activeTab !== 'history' ? (
+        activeTab !== 'history' && activeTab !== 'otros' ? (
           <button
             onClick={copyWhatsApp}
             className="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"

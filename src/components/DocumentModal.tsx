@@ -26,6 +26,8 @@ interface DocumentModalProps {
   letterheads?: boolean;
   /** Membrete sugerido al abrir (id). Si no se indica se recuerda el último usado. */
   defaultLetterhead?: string;
+  /** Formulario al costado de la vista previa (no se imprime). */
+  sidePanel?: React.ReactNode;
 }
 
 export const DocumentModal: React.FC<DocumentModalProps> = ({
@@ -41,6 +43,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   accent = 'teal',
   letterheads = true,
   defaultLetterhead,
+  sidePanel,
 }) => {
   const profile = useDoctor();
   const [lhId, setLhId] = useState<string>(() => {
@@ -66,7 +69,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-950/75 flex justify-center items-center z-50 p-2 md:p-4 print:hidden">
-      <div className="bg-white rounded-2xl w-full max-w-[1000px] shadow-2xl flex flex-col max-h-[95vh] overflow-hidden">
+      <div className={'bg-white rounded-2xl w-full shadow-2xl flex flex-col max-h-[95vh] overflow-hidden ' + (sidePanel ? 'max-w-[1300px]' : 'max-w-[1000px]')}>
         <div className="bg-slate-900 text-white p-4 px-6 flex justify-between items-center">
           <div>
             <h3 className="text-base font-bold">{title}</h3>
@@ -93,9 +96,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
           </div>
         ) : null}
 
-        <div className="doc-preview-wrap flex-1 min-h-0">
-          <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
-        </div>
+        {sidePanel ? (
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+            <div className="md:w-80 shrink-0 overflow-auto p-4 border-b md:border-b-0 md:border-r border-slate-200 max-h-[40vh] md:max-h-none">{sidePanel}</div>
+            <div className="doc-preview-wrap flex-1 min-h-0">
+              <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
+            </div>
+          </div>
+        ) : (
+          <div className="doc-preview-wrap flex-1 min-h-0">
+            <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
+          </div>
+        )}
 
         <div className="p-3.5 bg-white border-t border-slate-200 flex flex-wrap justify-between items-center gap-2">
           <p className="text-[11px] text-slate-500 max-w-md">

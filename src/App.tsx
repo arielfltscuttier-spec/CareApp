@@ -142,6 +142,16 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
   const [showResearch, setShowResearch] = useState(false);
+  // Plantillas de documentos y especialidad elegida (se guardan en la configuración y se sincronizan)
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  useEffect(() => {
+    const tpl = (e: Event) => persist({ settings: { ...settingsRef.current, docTemplates: (e as CustomEvent).detail } });
+    const spec = (e: Event) => persist({ settings: { ...settingsRef.current, docSpecialty: (e as CustomEvent).detail } });
+    window.addEventListener('careapp:doc-templates', tpl);
+    window.addEventListener('careapp:doc-specialty', spec);
+    return () => { window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
+  });
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
     window.addEventListener('careapp:open-settings', h);
