@@ -5,7 +5,7 @@ import type { DoctorProfile } from '../../config/doctor';
 import { useLetterhead } from '../../config/doctor';
 import { genderLabel, isoToDisplay } from '../../utils/format';
 
-export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: string; sub?: string }> = ({ profile, tag, date, sub }) => {
+export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: string; sub?: string; dateLabel?: string }> = ({ profile, tag, date, sub, dateLabel = 'Fecha' }) => {
   const lh = useLetterhead();
   if (lh) {
     const lines = (lh.lines || '').split('\n').map(l => l.trim()).filter(Boolean);
@@ -23,7 +23,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
         </div>
         <div className="doc-lh-tagrow">
           <span className="doc-tag">{tag}</span>
-          <span className="doc-small">{sub ? sub + ' • ' : ''}Fecha: {date}</span>
+          <span className="doc-small">{sub ? sub + ' • ' : ''}{dateLabel}: {date}</span>
         </div>
       </div>
     );
@@ -47,7 +47,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
       <div className="doc-right">
         <span className="doc-tag">{tag}</span>
         <p className="doc-small" style={{ marginTop: 4 }}>
-          Fecha: {date}
+          {dateLabel}: {date}
         </p>
       </div>
     </div>

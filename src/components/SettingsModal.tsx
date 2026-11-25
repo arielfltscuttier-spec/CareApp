@@ -142,6 +142,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <input type="number" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
               </Field>
             </div>
+            <label className="flex items-start gap-2 text-sm bg-fuchsia-50/60 border border-fuchsia-200 rounded-xl p-3 cursor-pointer">
+              <input type="checkbox" className="mt-0.5 accent-fuchsia-600" checked={!!form.aesthetic} onChange={e => set({ aesthetic: e.target.checked })} />
+              <span><b>Hago procedimientos estéticos</b> (rellenos, toxina botulínica…). Agrega la "Ficha estética" en la ficha de cada paciente, con presupuesto, anamnesis, consentimiento y la cara para marcar a mano.</span>
+            </label>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Línea legal en la cabecera del certificado laboral" hint="Verifique que la normativa citada sea la que usted necesita.">
                 <input className={inputCls} value={form.legalHeader} onChange={e => set({ legalHeader: e.target.value })} />

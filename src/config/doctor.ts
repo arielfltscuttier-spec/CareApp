@@ -46,6 +46,7 @@ export interface DoctorProfile {
   sharedFileId?: string;  // archivo del consultorio en el Drive del médico (agenda, datos básicos y cobros)
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
   country?: CountryCode;      // país donde atiende (textos legales sugeridos)
+  aesthetic?: boolean;        // usa fichas de estética (rellenos, toxina botulínica…)
 }
 
 export type CountryCode = 'PY' | 'BR' | 'OTRO';

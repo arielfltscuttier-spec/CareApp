@@ -21,6 +21,8 @@ import { AiPanel, runClinicalAi } from './AiPanel';
 import { DictateButton } from './DictateButton';
 import { logAccess } from '../services/accessLog';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { AestheticPanel } from './AestheticPanel';
+import type { AestheticRecord } from '../types/aesthetic';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
 import type { DictationResult } from './ConsultDictation';
@@ -650,6 +652,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, attachments: list, updatedAt: new Date().toISOString() } : p)));
   };
+  const saveAesthetic = (list: AestheticRecord[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, aesthetic: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const dictBtn = (k: 'motive' | 'hpi' | 'physicalExam' | 'goals', label: string) =>
     draft ? <DictateButton value={draft[k]} onChange={v => patchDraft({ [k]: v } as Partial<ConsultationDraft>)} label={label} onError={m => notify(m, 'error')} /> : null;
   /** Pasa a la consulta lo que la IA ordenó del dictado: completa lo vacío y agrega al final de lo ya escrito. */
@@ -844,6 +850,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
 
         <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
+
+        {(profile.aesthetic || (patient.aesthetic || []).some(r => !r.deleted)) && (
+          <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />
+        )}
 
         <div className="flex justify-between items-center">
           <h3 className="font-bold text-slate-900 flex items-center gap-2"><History size={18} className="text-teal-600" /> Consultas ({patient.history.length})</h3>

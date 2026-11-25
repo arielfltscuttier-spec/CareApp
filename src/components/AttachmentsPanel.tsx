@@ -31,7 +31,8 @@ export const AttachmentsPanel: React.FC<{
   admissionId?: string | number;
   title?: string;
   showAll?: boolean;                 // ficha del paciente: todos los adjuntos juntos
-}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll }) => {
+  emptyText?: string;
+}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll, emptyText }) => {
   const all = (patient.attachments || []).filter(a => !a.deleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const here = showAll ? all : all.filter(a => (admissionId != null ? String(a.admissionId) === String(admissionId) : a.date === date));
   const others = all.filter(a => !here.includes(a));
@@ -121,7 +122,7 @@ export const AttachmentsPanel: React.FC<{
       {here.length ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">{here.map(card)}</div>
       ) : (
-        <p className="text-xs text-slate-400">{showAll ? 'Todavía no hay adjuntos.' : admissionId != null ? 'Sin adjuntos en esta internación.' : 'Sin adjuntos en esta fecha.'} Fotos de lesiones, resultados de laboratorio, placas, informes…</p>
+        <p className="text-xs text-slate-400">{emptyText || <>{showAll ? 'Todavía no hay adjuntos.' : admissionId != null ? 'Sin adjuntos en esta internación.' : 'Sin adjuntos en esta fecha.'} Fotos de lesiones, resultados de laboratorio, placas, informes…</>}</p>
       )}
 
       {others.length ? (
