@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LogoMark } from './Logo';
 import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, LogOut, Loader2, ShieldCheck } from 'lucide-react';
 import type { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
@@ -13,7 +14,7 @@ import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBi
 
 export const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
   <div className={`flex items-center gap-3 ${big ? 'flex-col text-center' : ''}`}>
-    <div className={`${big ? 'h-16 w-16 text-3xl rounded-2xl' : 'h-9 w-9 text-base rounded-xl'} bg-teal-700 text-white font-display font-extrabold flex items-center justify-center`}>C</div>
+    <LogoMark size={big ? 72 : 36} />
     <div>
       <div className={`font-display font-extrabold text-slate-900 ${big ? 'text-3xl' : 'text-[15px]'}`}>CareApp</div>
       {big ? <p className="text-sm text-slate-500 mt-1">Historia clínica y estadísticas para tu consultorio</p> : null}

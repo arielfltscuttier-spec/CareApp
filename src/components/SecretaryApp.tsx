@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LogoMark } from './Logo';
 import { AlertTriangle, CalendarDays, CheckCircle, Cloud, CloudOff, Loader2, LogOut, Pencil, Phone, Plus, Receipt, RefreshCw, Search, Users, X } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import type { Appointment } from '../types/agenda';
@@ -226,7 +227,7 @@ const SecretaryApp: React.FC<{ link: SecretaryLink; onExit: () => void }> = ({ l
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <header className="bg-white/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 bg-indigo-700 rounded-xl flex items-center justify-center text-white font-display font-extrabold text-base">C</div>
+            <LogoMark size={36} />
             <div>
               <span className="font-display font-extrabold text-[15px] block leading-none">Consultorio de {shared?.doctor?.name || link.doctor}</span>
               <span className="text-[11px] text-slate-500">Secretaria: {me?.name || link.email}</span>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LogoMark } from './components/Logo';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
@@ -582,7 +583,7 @@ function DoctorApp() {
       <div className="min-h-screen bg-[#f4f6f8] flex flex-col font-sans">
         <header className="bg-white/95 backdrop-blur text-slate-900 border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2">
           <button onClick={() => setActiveModule('home')} className="flex items-center gap-2.5 text-left">
-            <div className="h-9 w-9 bg-teal-700 rounded-xl flex items-center justify-center text-white font-display font-extrabold text-base">C</div>
+            <LogoMark size={36} />
             <div>
               <span className="font-display font-extrabold text-[15px] block leading-none">CareApp</span>
               <span className="text-[11px] text-slate-500">
