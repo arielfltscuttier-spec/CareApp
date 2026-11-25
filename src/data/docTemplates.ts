@@ -1,0 +1,607 @@
+/**
+ * Documentos automáticos: plantillas de texto que se completan con los datos de la consulta.
+ *
+ * Formato del texto:
+ *   "# Título"      título del documento
+ *   "## Sección"    subtítulo
+ *   **negrita**
+ *   {{campo}}       dato de la consulta o del formulario
+ * Un renglón cuyo campo opcional quedó vacío no se imprime.
+ * En las plantillas propias, cualquier {{palabra}} desconocida se vuelve un campo para completar.
+ */
+import type { ConsultationRecord, Patient } from '../types/clinical';
+import { patientAgeLabel } from '../types/clinical';
+import type { DoctorProfile } from '../config/doctor';
+import { genderLabel, isoToDisplay, todayStr } from '../utils/format';
+
+export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'obstetricia' | 'pediatria' | 'cardio';
+
+export const DOC_SPECIALTIES: Array<[DocSpecialty, string]> = [
+  ['todas', 'Para todos'],
+  ['clinica', 'Clínica médica'],
+  ['cirugia', 'Cirugía / traumatología'],
+  ['obstetricia', 'Ginecología y obstetricia'],
+  ['pediatria', 'Pediatría'],
+  ['cardio', 'Cardiología'],
+];
+
+export interface DocField {
+  id: string;
+  label: string;
+  kind: 'text' | 'textarea' | 'number' | 'date' | 'time' | 'select' | 'check';
+  options?: string[];
+  /** Valor inicial a partir de los datos de la consulta. */
+  initial?: (c: DocContext) => string;
+  optional?: boolean;
+  placeholder?: string;
+}
+
+export interface DocTemplate {
+  id: string;
+  title: string;
+  tag: string; // etiqueta del encabezado
+  specialty: DocSpecialty;
+  description: string;
+  fields: DocField[];
+  body: string;
+  /** Valores calculados (ej. fecha "hasta" a partir de los días). */
+  derive?: (v: Record<string, string>, c: DocContext) => Record<string, string>;
+  /** Muestra el recuadro con los datos del paciente. */
+  patientBox?: boolean;
+}
+
+/** Plantilla propia del médico (se guarda en la configuración y se sincroniza). */
+export interface CustomDocTemplate {
+  id: string;
+  title: string;
+  specialty?: DocSpecialty;
+  body: string;
+  baseId?: string; // si es copia de una plantilla de la app, usa sus campos
+  editedAt?: string;
+}
+
+export type DocContext = Record<string, string>;
+
+const NUM = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
+const TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+export function numberWords(n: number): string {
+  if (!Number.isInteger(n) || n < 0 || n > 999) return String(n);
+  if (n < 30) return NUM[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' y ' + NUM[n % 10] : '');
+  if (n === 100) return 'cien';
+  const H = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+  return H[Math.floor(n / 100)] + (n % 100 ? ' ' + numberWords(n % 100) : '');
+}
+
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const dmyToDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+const dmy = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+export const longDate = (s: string) => { const d = dmyToDate(s); return d ? `${d.getDate()} de ${MONTHS[d.getMonth()]} de ${d.getFullYear()}` : s; };
+/** "aaaa-mm-dd" (input date) a "dd/mm/aaaa". */
+const fromIso = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? isoToDisplay(s) : s);
+const isoOf = (s: string) => { const d = dmyToDate(s); return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; };
+const addDays = (s: string, n: number) => { const d = dmyToDate(fromIso(s)); if (!d) return ''; d.setDate(d.getDate() + n); return dmy(d); };
+
+/** Datos disponibles en todas las plantillas. */
+export function buildContext(patient: Patient, c: Partial<ConsultationRecord> | null, profile: DoctorProfile, placeName: string): DocContext {
+  const date = c?.date || todayStr();
+  const age = patientAgeLabel(patient);
+  const dx = (c?.diagnoses || []).filter(d => d.name).map(d => (d.code ? `${d.name} (CIE-10 ${d.code})` : d.name));
+  const v = c?.vitals;
+  const vit = v ? [v.bp_systolic && `PA ${v.bp_systolic}/${v.bp_diastolic} mmHg`, v.pulse && `FC ${v.pulse} lpm`, v.respRate && `FR ${v.respRate} rpm`, v.temp && `T ${v.temp} °C`, v.satO2 && `SpO2 ${v.satO2}%`, v.weight && `Peso ${v.weight} kg`].filter(Boolean).join(', ') : '';
+  const ants = (patient.structuredAntecedents || []).map(a => [a.name, a.time && `(${a.time})`, a.treatment && a.medication && `en tratamiento con ${a.medication}`].filter(Boolean).join(' '));
+  const meds = (c?.medications || []).filter(m => m.drug).map(m => `${m.drug} ${m.conc || ''}: ${[m.dose, m.freq, m.duration && `por ${m.duration}`].filter(Boolean).join(', ')}`.replace(/\s+:/, ':'));
+  const studies = [...(c?.studyResults || []), ...(c?.studyRequests || [])].filter(s => s.content);
+  const female = patient.gender === 'F';
+  return {
+    paciente: patient.fullName,
+    ci: patient.id,
+    edad: age || '—',
+    sexo: genderLabel(patient.gender).toLowerCase(),
+    el_la: female ? 'la' : 'el',
+    paciente_a: female ? 'la paciente' : 'el paciente',
+    al_paciente: female ? 'a la paciente' : 'al paciente',
+    evaluado_a: female ? 'evaluada' : 'evaluado',
+    fecha: date,
+    fecha_larga: longDate(date),
+    ciudad: (profile.city || '').split(',')[0].trim(),
+    lugar: placeName,
+    medico: profile.name,
+    especialidad: profile.specialty || '',
+    registro: profile.license || '',
+    motivo: c?.motive || '',
+    enfermedad_actual: c?.hpi || '',
+    examen: [vit, c?.physicalExam].filter(Boolean).join('. '),
+    diagnostico: dx.join('; '),
+    antecedentes: ants.join('; ') || 'Sin antecedentes patológicos de relevancia.',
+    alergias: patient.allergies || 'No refiere',
+    medicacion: meds.join('\n'),
+    estudios: studies.map(s => `${s.type}: ${s.content}`).join('\n'),
+    indicaciones: c?.goals || '',
+    proximo_control: c?.nextVisit ? isoToDisplay(c.nextVisit) : '',
+  };
+}
+
+
+const CONSENT_SIGNER: DocField[] = [
+  { id: 'representante', label: 'Firma un representante (opcional)', kind: 'text', optional: true, placeholder: 'Nombre del familiar o tutor' },
+  { id: 'rep_ci', label: 'C.I. del representante', kind: 'text', optional: true },
+  { id: 'vinculo', label: 'Vínculo con el paciente', kind: 'text', optional: true, placeholder: 'ej.: hijo, madre, tutor legal' },
+];
+const signer = (v: Record<string, string>, c: DocContext) => v.representante?.trim()
+  ? { firmante: v.representante.trim(), firmante_ci: v.rep_ci || '____', en_caracter: `en mi carácter de ${v.vinculo || 'representante'} ${c.el_la === 'la' ? 'de la paciente' : 'del paciente'} ${c.paciente} (C.I. N° ${c.ci}), ` }
+  : { firmante: c.paciente, firmante_ci: c.ci, en_caracter: '' };
+const CONSENT_COMMON = `He tenido la oportunidad de hacer todas las preguntas que consideré necesarias y fueron respondidas a mi satisfacción. Comprendo que la medicina no es una ciencia exacta y que no se me han garantizado resultados.
+
+Sé que puedo **revocar este consentimiento en cualquier momento**, sin que ello afecte la atención que se me brinde, y que puedo solicitar una segunda opinión.
+
+En consecuencia, **doy mi consentimiento** en forma libre y voluntaria.
+
+{{ciudad}}, {{fecha_larga}}.
+
+[[firmas]]`;
+
+export const CONSENT_TEMPLATES: DocTemplate[] = [
+  {
+    id: 'consentimiento-internacion', title: 'Consentimiento informado: internación', tag: 'Consentimiento informado', specialty: 'todas', patientBox: true,
+    description: 'Motivo, tratamiento previsto, riesgos y alternativas de la internación.',
+    fields: [
+      { id: 'establecimiento', label: 'Establecimiento', kind: 'text', initial: c => c.lugar },
+      { id: 'motivo_int', label: 'Motivo de la internación', kind: 'text', initial: c => c.diagnostico },
+      { id: 'plan', label: 'Tratamiento y estudios previstos', kind: 'textarea', placeholder: 'ej.: hidratación y antibióticos endovenosos, laboratorio y radiografía de tórax' },
+      { id: 'riesgos', label: 'Riesgos', kind: 'textarea', initial: () => 'Reacciones a medicamentos, flebitis en el sitio de la vía venosa, infecciones adquiridas en el hospital, caídas y empeoramiento de la enfermedad a pesar del tratamiento.' },
+      { id: 'alternativas', label: 'Alternativas y riesgo de no internarse', kind: 'textarea', initial: () => 'Tratamiento ambulatorio con controles frecuentes, con mayor riesgo de complicaciones y de demora en detectar un empeoramiento.' },
+      ...CONSENT_SIGNER,
+    ],
+    derive: signer,
+    body: `# CONSENTIMIENTO INFORMADO PARA INTERNACIÓN
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara y comprensible la necesidad de internación en **{{establecimiento}}** por **{{motivo_int}}**.
+
+## Tratamiento y estudios previstos
+{{plan}}
+
+## Riesgos que me fueron explicados
+{{riesgos}}
+
+## Alternativas y riesgo de no internarse
+{{alternativas}}
+
+Autorizo al equipo de salud a realizar los estudios, tratamientos y controles que sean necesarios durante la internación, y a tomar las medidas urgentes que surjan para preservar mi vida o mi salud.
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-procedimiento', title: 'Consentimiento informado: procedimiento', tag: 'Consentimiento informado', specialty: 'todas', patientBox: true,
+    description: 'Procedimiento o cirugía: en qué consiste, beneficios, riesgos, anestesia y alternativas.',
+    fields: [
+      { id: 'procedimiento', label: 'Procedimiento o cirugía', kind: 'text', placeholder: 'ej.: colecistectomía videolaparoscópica, endoscopía, punción lumbar' },
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'descripcion', label: 'En qué consiste', kind: 'textarea' },
+      { id: 'beneficios', label: 'Beneficios esperados', kind: 'textarea' },
+      { id: 'anestesia', label: 'Anestesia', kind: 'select', options: ['sin anestesia', 'local', 'sedación', 'regional', 'general'] },
+      { id: 'riesgos_frecuentes', label: 'Riesgos frecuentes', kind: 'textarea', initial: () => 'Dolor, sangrado leve, hematoma, infección de la herida o del sitio de punción.' },
+      { id: 'riesgos_graves', label: 'Riesgos poco frecuentes pero graves', kind: 'textarea', initial: () => 'Sangrado importante que requiera transfusión, lesión de órganos vecinos, reacciones alérgicas graves, complicaciones de la anestesia, necesidad de otra intervención y, excepcionalmente, la muerte.' },
+      { id: 'riesgos_personales', label: 'Riesgos propios del paciente (opcional)', kind: 'textarea', optional: true, initial: c => c.antecedentes.startsWith('Sin antecedentes') ? '' : `Por sus antecedentes (${c.antecedentes}) el riesgo puede ser mayor.` },
+      { id: 'alternativas', label: 'Alternativas', kind: 'textarea', optional: true },
+      { id: 'no_realizar', label: 'Consecuencias de no realizarlo', kind: 'textarea', optional: true },
+      { id: 'muestras', label: 'Autoriza enviar muestras a anatomía patológica', kind: 'check', initial: () => 'si' },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => ({ ...signer(v, c), muestras_texto: v.muestras === 'si' ? 'Autorizo el envío de tejidos o muestras para su estudio y su posterior descarte según las normas vigentes.' : '' }),
+    body: `# CONSENTIMIENTO INFORMADO PARA PROCEDIMIENTO
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara y comprensible que, por el diagnóstico de **{{diagnostico}}**, se me propone realizar: **{{procedimiento}}**, con anestesia {{anestesia}}.
+
+## En qué consiste
+{{descripcion}}
+
+## Beneficios esperados
+{{beneficios}}
+
+## Riesgos frecuentes
+{{riesgos_frecuentes}}
+
+## Riesgos poco frecuentes pero graves
+{{riesgos_graves}}
+
+## Riesgos propios del paciente
+{{riesgos_personales}}
+
+## Alternativas
+{{alternativas}}
+
+## Consecuencias de no realizarlo
+{{no_realizar}}
+
+Autorizo que, si durante el procedimiento surge una situación imprevista, se realicen las acciones necesarias para resolverla. {{muestras_texto}}
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-tratamiento', title: 'Consentimiento informado: tratamiento', tag: 'Consentimiento informado', specialty: 'todas', patientBox: true,
+    description: 'Tratamiento con medicamentos de riesgo (ej.: anticoagulantes, quimioterapia, inmunosupresores, fuera de indicación).',
+    fields: [
+      { id: 'tratamiento', label: 'Tratamiento', kind: 'textarea', initial: c => c.medicacion },
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'objetivo', label: 'Objetivo del tratamiento', kind: 'textarea' },
+      { id: 'duracion', label: 'Duración estimada', kind: 'text', optional: true },
+      { id: 'efectos', label: 'Efectos adversos posibles', kind: 'textarea' },
+      { id: 'controles', label: 'Controles necesarios', kind: 'textarea', optional: true, placeholder: 'ej.: laboratorio mensual, control de presión' },
+      { id: 'alternativas', label: 'Alternativas', kind: 'textarea', optional: true },
+      ...CONSENT_SIGNER,
+    ],
+    derive: signer,
+    body: `# CONSENTIMIENTO INFORMADO PARA TRATAMIENTO
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara y comprensible que, por el diagnóstico de **{{diagnostico}}**, se me indica el siguiente tratamiento:
+
+{{tratamiento}}
+
+## Objetivo
+{{objetivo}}
+
+**Duración estimada:** {{duracion}}
+
+## Efectos adversos posibles
+{{efectos}}
+
+## Controles necesarios
+{{controles}}
+
+## Alternativas
+{{alternativas}}
+
+Me comprometo a cumplir las indicaciones y los controles, y a consultar ante cualquier efecto no deseado.
+
+` + CONSENT_COMMON,
+  },
+];
+
+export const BUILTIN_TEMPLATES: DocTemplate[] = [
+  {
+    id: 'reposo', title: 'Certificado de reposo', tag: 'Certificado médico', specialty: 'todas',
+    description: 'Días de reposo, desde y hasta, con o sin diagnóstico.',
+    fields: [
+      { id: 'dias', label: 'Días de reposo', kind: 'number', initial: () => '2' },
+      { id: 'desde', label: 'Desde', kind: 'date', initial: c => isoOf(c.fecha) },
+      { id: 'tipo', label: 'Tipo', kind: 'select', options: ['reposo', 'reposo absoluto', 'reposo relativo', 'reposo domiciliario'] },
+      { id: 'con_dx', label: 'Mostrar el diagnóstico', kind: 'check', initial: () => 'si' },
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'destino', label: 'Para presentar ante (opcional)', kind: 'text', optional: true, placeholder: 'ej.: su lugar de trabajo' },
+    ],
+    derive: v => {
+      const n = parseInt(v.dias, 10) || 0;
+      return {
+        dias_letras: numberWords(n),
+        desde: fromIso(v.desde),
+        hasta: n > 0 ? addDays(v.desde, n - 1) : fromIso(v.desde),
+        dx_texto: v.con_dx === 'si' && v.diagnostico ? `, con diagnóstico de ${v.diagnostico}` : '',
+      };
+    },
+    body: `# CERTIFICADO MÉDICO
+
+Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} en consulta el día {{fecha}}{{dx_texto}}.
+
+Por tal motivo se indica **{{tipo}} por {{dias}} ({{dias_letras}}) días**, desde el {{desde}} hasta el {{hasta}} inclusive.
+
+A solicitud del interesado y para ser presentado ante {{destino}}.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'constancia', title: 'Constancia de atención', tag: 'Constancia', specialty: 'todas',
+    description: 'Asistió a consulta tal día y horario (trabajo, colegio).',
+    fields: [
+      { id: 'hora_desde', label: 'Desde (hora)', kind: 'time' },
+      { id: 'hora_hasta', label: 'Hasta (hora)', kind: 'time' },
+      { id: 'acompanante', label: 'Acompañante (opcional)', kind: 'text', optional: true, placeholder: 'ej.: su madre, María López, C.I. 1.234.567' },
+      { id: 'destino', label: 'Para presentar ante', kind: 'text', initial: () => 'quien corresponda' },
+    ],
+    body: `# CONSTANCIA DE ATENCIÓN MÉDICA
+
+Dejo constancia de que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, asistió a consulta médica en {{lugar}} el día {{fecha_larga}}, de {{hora_desde}} a {{hora_hasta}} horas.
+
+Concurrió acompañado/a por {{acompanante}}.
+
+Se expide la presente a solicitud del interesado para ser presentada ante {{destino}}.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'derivacion', title: 'Derivación / interconsulta', tag: 'Interconsulta', specialty: 'todas', patientBox: true,
+    description: 'Carta al especialista con el resumen del caso.',
+    fields: [
+      { id: 'a', label: 'Para (especialidad o colega)', kind: 'text', placeholder: 'ej.: Servicio de Cardiología / Dr. …' },
+      { id: 'prioridad', label: 'Prioridad', kind: 'select', options: ['programada', 'preferente', 'urgente'] },
+      { id: 'motivo_derivacion', label: 'Motivo de la derivación', kind: 'textarea', placeholder: 'ej.: evaluación y manejo de HTA resistente' },
+      { id: 'enfermedad_actual', label: 'Resumen del cuadro', kind: 'textarea', initial: c => [c.motivo, c.enfermedad_actual].filter(Boolean).join('. ') },
+      { id: 'examen', label: 'Examen físico', kind: 'textarea', initial: c => c.examen, optional: true },
+      { id: 'diagnostico', label: 'Diagnóstico presuntivo', kind: 'text', initial: c => c.diagnostico },
+      { id: 'medicacion', label: 'Tratamiento actual', kind: 'textarea', initial: c => c.medicacion, optional: true },
+      { id: 'estudios', label: 'Estudios realizados', kind: 'textarea', initial: c => c.estudios, optional: true },
+    ],
+    body: `# DERIVACIÓN / INTERCONSULTA
+
+**Para:** {{a}}
+**Prioridad:** {{prioridad}}
+
+Estimado/a colega: derivo {{al_paciente}} **{{paciente}}**, de {{edad}} años, por **{{motivo_derivacion}}**.
+
+## Resumen del cuadro
+{{enfermedad_actual}}
+
+## Antecedentes
+{{antecedentes}}
+Alergias: {{alergias}}
+
+## Examen físico
+{{examen}}
+
+## Diagnóstico presuntivo
+{{diagnostico}}
+
+## Tratamiento actual
+{{medicacion}}
+
+## Estudios realizados
+{{estudios}}
+
+Agradezco su evaluación y contrarreferencia. Saludos cordiales.`,
+  },
+  {
+    id: 'indicaciones', title: 'Indicaciones para el paciente', tag: 'Indicaciones', specialty: 'todas',
+    description: 'Tratamiento, cuidados, signos de alarma y control, en lenguaje simple.',
+    fields: [
+      { id: 'medicacion', label: 'Medicamentos', kind: 'textarea', initial: c => c.medicacion, optional: true },
+      { id: 'cuidados', label: 'Cuidados en casa', kind: 'textarea', initial: c => c.indicaciones, placeholder: 'ej.: abundante líquido, dieta liviana, reposo' },
+      { id: 'alarma', label: 'Signos de alarma', kind: 'textarea', initial: () => 'Fiebre que no baja con la medicación, dificultad para respirar, dolor de pecho, vómitos que no ceden, desmayo, confusión, sangrado o cualquier empeoramiento.' },
+      { id: 'proximo_control', label: 'Próximo control', kind: 'text', initial: c => c.proximo_control, optional: true },
+    ],
+    body: `# INDICACIONES PARA {{paciente}}
+
+## Diagnóstico
+{{diagnostico}}
+
+## Medicamentos (respetar horarios y días)
+{{medicacion}}
+
+## Cuidados en casa
+{{cuidados}}
+
+## Volver a consultar o acudir a urgencias si presenta
+{{alarma}}
+
+**Próximo control:** {{proximo_control}}`,
+  },
+  {
+    id: 'buena-salud', title: 'Certificado de buena salud', tag: 'Certificado médico', specialty: 'todas',
+    description: 'Apto para actividad física, escuela, trabajo o carnet.',
+    fields: [
+      { id: 'apto_para', label: 'Apto para', kind: 'select', options: ['realizar actividad física', 'actividades deportivas competitivas', 'actividades escolares', 'actividades laborales', 'tramitar el carnet de conducir'] },
+      { id: 'observaciones', label: 'Observaciones (opcional)', kind: 'textarea', optional: true },
+    ],
+    body: `# CERTIFICADO DE SALUD
+
+Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} el día {{fecha}}, no presentando al examen clínico patología que contraindique **{{apto_para}}**.
+
+Observaciones: {{observaciones}}
+
+Se expide el presente a solicitud del interesado.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'informe', title: 'Informe médico', tag: 'Informe médico', specialty: 'clinica', patientBox: true,
+    description: 'Para seguros, juzgado o trabajo, con antecedentes, evolución y pronóstico.',
+    fields: [
+      { id: 'destino', label: 'Dirigido a', kind: 'text', initial: () => 'quien corresponda' },
+      { id: 'evolucion', label: 'Historia y evolución', kind: 'textarea', initial: c => [c.motivo, c.enfermedad_actual].filter(Boolean).join('. ') },
+      { id: 'examen', label: 'Examen físico', kind: 'textarea', initial: c => c.examen, optional: true },
+      { id: 'estudios', label: 'Estudios', kind: 'textarea', initial: c => c.estudios, optional: true },
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'medicacion', label: 'Tratamiento', kind: 'textarea', initial: c => c.medicacion, optional: true },
+      { id: 'pronostico', label: 'Pronóstico / conclusión', kind: 'textarea', optional: true },
+    ],
+    body: `# INFORME MÉDICO
+
+A {{destino}}:
+
+Informo que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, se encuentra en seguimiento en este consultorio.
+
+## Antecedentes
+{{antecedentes}}
+
+## Historia y evolución
+{{evolucion}}
+
+## Examen físico
+{{examen}}
+
+## Estudios
+{{estudios}}
+
+## Diagnóstico
+{{diagnostico}}
+
+## Tratamiento
+{{medicacion}}
+
+## Pronóstico / conclusión
+{{pronostico}}
+
+Se expide el presente a solicitud del interesado. {{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'protocolo-quirurgico', title: 'Protocolo quirúrgico', tag: 'Protocolo quirúrgico', specialty: 'cirugia', patientBox: true,
+    description: 'Técnica, hallazgos, equipo, anestesia y material enviado.',
+    fields: [
+      { id: 'hora_inicio', label: 'Hora de inicio', kind: 'time' },
+      { id: 'hora_fin', label: 'Hora de finalización', kind: 'time' },
+      { id: 'cirujano', label: 'Cirujano', kind: 'text', initial: c => c.medico },
+      { id: 'ayudantes', label: 'Ayudantes', kind: 'text', optional: true },
+      { id: 'anestesia', label: 'Anestesia', kind: 'select', options: ['general', 'raquídea', 'peridural', 'regional', 'local', 'sedación'] },
+      { id: 'anestesiologo', label: 'Anestesiólogo', kind: 'text', optional: true },
+      { id: 'dx_pre', label: 'Diagnóstico preoperatorio', kind: 'text', initial: c => c.diagnostico },
+      { id: 'dx_post', label: 'Diagnóstico postoperatorio', kind: 'text', initial: c => c.diagnostico },
+      { id: 'cirugia', label: 'Cirugía realizada', kind: 'text' },
+      { id: 'tecnica', label: 'Técnica / descripción', kind: 'textarea', placeholder: 'Paciente en decúbito dorsal, asepsia y antisepsia, colocación de campos…' },
+      { id: 'hallazgos', label: 'Hallazgos', kind: 'textarea' },
+      { id: 'sangrado', label: 'Sangrado estimado (mL)', kind: 'number', optional: true },
+      { id: 'drenajes', label: 'Drenajes', kind: 'text', optional: true, initial: () => 'no' },
+      { id: 'anatomia', label: 'Material a anatomía patológica', kind: 'select', options: ['no', 'sí'] },
+      { id: 'complicaciones', label: 'Complicaciones', kind: 'text', initial: () => 'ninguna' },
+      { id: 'recuento', label: 'Recuento de gasas y compresas correcto', kind: 'check', initial: () => 'si' },
+    ],
+    derive: v => ({ recuento_texto: v.recuento === 'si' ? 'correcto' : 'NO verificado' }),
+    body: `# PROTOCOLO QUIRÚRGICO
+
+**Fecha:** {{fecha}} · **Inicio:** {{hora_inicio}} · **Fin:** {{hora_fin}}
+**Cirujano:** {{cirujano}}
+**Ayudantes:** {{ayudantes}}
+**Anestesia:** {{anestesia}}
+**Anestesiólogo:** {{anestesiologo}}
+
+**Diagnóstico preoperatorio:** {{dx_pre}}
+**Diagnóstico postoperatorio:** {{dx_post}}
+**Cirugía realizada:** {{cirugia}}
+
+## Técnica quirúrgica
+{{tecnica}}
+
+## Hallazgos
+{{hallazgos}}
+
+**Sangrado estimado:** {{sangrado}} mL
+**Drenajes:** {{drenajes}}
+**Material enviado a anatomía patológica:** {{anatomia}}
+**Complicaciones:** {{complicaciones}}
+**Recuento de gasas y compresas:** {{recuento_texto}}`,
+  },
+  {
+    id: 'embarazo', title: 'Certificado de embarazo', tag: 'Certificado médico', specialty: 'obstetricia',
+    description: 'Edad gestacional y fecha probable de parto calculadas por FUM.',
+    fields: [
+      { id: 'fum', label: 'FUM', kind: 'date' },
+      { id: 'por_eco', label: 'Edad gestacional por ecografía (opcional)', kind: 'text', optional: true, placeholder: 'ej.: 12 semanas 3 días (eco del 01/10)' },
+      { id: 'destino', label: 'Para presentar ante', kind: 'text', initial: () => 'quien corresponda' },
+    ],
+    derive: (v, c) => {
+      const fum = dmyToDate(fromIso(v.fum));
+      const today = dmyToDate(c.fecha);
+      if (!fum || !today) return { eg: '____', fpp: '____', fum: fromIso(v.fum) || '____' };
+      const days = Math.round((today.getTime() - fum.getTime()) / 86400000);
+      const fpp = new Date(fum); fpp.setDate(fpp.getDate() + 280);
+      return { eg: `${Math.floor(days / 7)} semanas y ${days % 7} días`, fpp: dmy(fpp), fum: dmy(fum) };
+    },
+    body: `# CERTIFICADO DE EMBARAZO
+
+Certifico que la Sra. **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, cursa un embarazo de **{{eg}}** según FUM ({{fum}}), con fecha probable de parto el **{{fpp}}**.
+
+Edad gestacional por ecografía: {{por_eco}}.
+
+Se expide a solicitud de la interesada para ser presentado ante {{destino}}.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'salud-escolar', title: 'Certificado de salud escolar', tag: 'Certificado médico', specialty: 'pediatria',
+    description: 'Apto escolar y deportivo, con peso, talla y vacunas.',
+    fields: [
+      { id: 'peso', label: 'Peso (kg)', kind: 'number' },
+      { id: 'talla', label: 'Talla (cm)', kind: 'number' },
+      { id: 'vacunas', label: 'Vacunas', kind: 'select', options: ['completas para la edad según carnet', 'incompletas (se indica completar)', 'no presenta carnet'] },
+      { id: 'agudeza', label: 'Agudeza visual / auditiva', kind: 'text', initial: () => 'sin alteraciones groseras', optional: true },
+      { id: 'grado', label: 'Grado / curso', kind: 'text', optional: true },
+    ],
+    body: `# CERTIFICADO DE SALUD ESCOLAR
+
+Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} el día {{fecha}}.
+
+Peso: {{peso}} kg · Talla: {{talla}} cm
+Vacunas: {{vacunas}}
+Agudeza visual y auditiva: {{agudeza}}
+
+Al examen clínico no presenta patología que contraindique la realización de actividades escolares y de educación física, para el curso {{grado}}.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'apto-cardio', title: 'Evaluación cardiológica (apto)', tag: 'Informe cardiológico', specialty: 'cardio', patientBox: true,
+    description: 'ECG, ecocardiograma y ergometría con conclusión de aptitud.',
+    fields: [
+      { id: 'motivo_eval', label: 'Motivo', kind: 'select', options: ['evaluación prequirúrgica', 'apto deportivo', 'apto laboral', 'control'] },
+      { id: 'examen', label: 'Examen cardiovascular', kind: 'textarea', initial: c => c.examen },
+      { id: 'ecg', label: 'ECG', kind: 'text', optional: true, initial: () => 'ritmo sinusal, sin alteraciones agudas' },
+      { id: 'eco', label: 'Ecocardiograma', kind: 'text', optional: true },
+      { id: 'ergometria', label: 'Ergometría', kind: 'text', optional: true },
+      { id: 'conclusion', label: 'Conclusión', kind: 'textarea', initial: () => 'Sin contraindicación cardiológica para lo solicitado.' },
+    ],
+    body: `# EVALUACIÓN CARDIOLÓGICA
+
+**Motivo:** {{motivo_eval}}
+
+## Antecedentes
+{{antecedentes}}
+
+## Examen cardiovascular
+{{examen}}
+
+**ECG:** {{ecg}}
+**Ecocardiograma:** {{eco}}
+**Ergometría:** {{ergometria}}
+
+## Conclusión
+{{conclusion}}`,
+  },
+  ...CONSENT_TEMPLATES,
+];
+
+/** Palabras {{...}} del texto. */
+export const placeholders = (body: string) => [...new Set([...body.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map(m => m[1]))];
+
+/** Plantilla lista para usar (propia o de la app). */
+export function resolveTemplate(t: DocTemplate | CustomDocTemplate, ctx: DocContext): DocTemplate {
+  if ('fields' in t) return t;
+  const base = t.baseId ? BUILTIN_TEMPLATES.find(b => b.id === t.baseId) : undefined;
+  const known = new Set([...Object.keys(ctx), ...(base?.fields.map(f => f.id) || []), 'dias_letras', 'hasta', 'dx_texto', 'eg', 'fpp', 'recuento_texto', 'firmante', 'firmante_ci', 'en_caracter', 'muestras_texto']);
+  const extra: DocField[] = placeholders(t.body).filter(p => !known.has(p)).map(p => ({ id: p, label: p.replace(/_/g, ' ').replace(/^./, s => s.toUpperCase()), kind: 'textarea', optional: true }));
+  return {
+    id: t.id, title: t.title, tag: base?.tag || t.title, specialty: t.specialty || 'todas', description: 'Plantilla propia',
+    fields: [...(base?.fields || []), ...extra], body: t.body, derive: base?.derive, patientBox: base?.patientBox,
+  };
+}
+
+export function initialValues(t: DocTemplate, ctx: DocContext): Record<string, string> {
+  const v: Record<string, string> = {};
+  for (const f of t.fields) v[f.id] = f.initial ? f.initial(ctx) : f.kind === 'select' ? f.options?.[0] || '' : '';
+  return v;
+}
+
+export interface RenderedLine { kind: 'title' | 'h' | 'p' | 'signs'; text: string }
+
+/** Completa el texto. Los renglones con un campo opcional vacío se omiten; un campo obligatorio vacío queda como "____". */
+export function renderTemplate(t: DocTemplate, ctx: DocContext, values: Record<string, string>): RenderedLine[] {
+  const derived = t.derive ? t.derive(values, ctx) : {};
+  const all: Record<string, string> = { ...ctx, ...values, ...derived };
+  const optional = new Set(t.fields.filter(f => f.optional).map(f => f.id));
+  const out: RenderedLine[] = [];
+  const blocks = t.body.split(/\n{2,}/);
+  for (const block of blocks) {
+    const lines: string[] = [];
+    let heading: RenderedLine | null = null;
+    for (const raw of block.split('\n')) {
+      const names = placeholders(raw);
+      if (names.some(n => optional.has(n) && !String(all[n] ?? '').trim())) continue;
+      const text = raw.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, n) => { if (n in derived) return String(derived[n] ?? ''); const val = String(all[n] ?? '').trim(); return val || '____'; });
+      if (text.trim() === '[[firmas]]') { if (lines.length) { out.push({ kind: 'p', text: lines.join('\n') }); lines.length = 0; } out.push({ kind: 'signs', text: `${all.firmante || ''}|${all.firmante_ci || ''}` }); continue; }
+      if (/^#\s/.test(text)) out.push({ kind: 'title', text: text.replace(/^#\s+/, '') });
+      else if (/^##\s/.test(text)) heading = { kind: 'h', text: text.replace(/^##\s+/, '') };
+      else lines.push(text);
+    }
+    // una sección sin contenido no se imprime
+    if (heading && lines.length) out.push(heading);
+    if (lines.length) out.push({ kind: 'p', text: lines.join('\n') });
+  }
+  return out;
+}
