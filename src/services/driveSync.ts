@@ -164,6 +164,15 @@ function mergeRecord(local: StoredRecord, remote: StoredRecord, now: string): St
     const [first, second] = localNewer ? [local.data, remote.data] : [remote.data, local.data];
     return { ...base, data: mergeById(first || [], second || []) };
   }
+  if (local.key === 'settings') {
+    // Gana la versión más nueva, pero un dato vacío no borra uno cargado en otro equipo
+    // (ej.: un celular nuevo que todavía tiene el perfil en blanco).
+    const [newer, older] = local.updatedAt >= remote.updatedAt ? [local.data, remote.data] : [remote.data, local.data];
+    const out: any = { ...(older || {}), ...(newer || {}) };
+    const blank = (v: any) => v == null || v === '' || v === 0 || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
+    for (const k of Object.keys(older || {})) if (blank(out[k]) && !blank(older[k])) out[k] = older[k];
+    return { ...base, data: out };
+  }
   return { ...base, data: local.updatedAt >= remote.updatedAt ? local.data : remote.data };
 }
 

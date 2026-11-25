@@ -1,6 +1,5 @@
 import { createContext, useContext } from 'react';
 import type { PlaceSettings } from './practice';
-import { LOGO_CLINIC_CENTER, LOGO_HDPF, LOGO_MSPBS_BANNER } from '../data/defaultLogos';
 
 /** Membrete de una institución (sanatorio, hospital). El membrete "Personal" es el del propio médico. */
 export interface Letterhead {
@@ -45,30 +44,51 @@ export interface DoctorProfile {
   docSpecialty?: string; // especialidad elegida para filtrar documentos
   staff?: StaffMember[];  // secretarias con acceso al archivo compartido del consultorio
   sharedFileId?: string;  // archivo del consultorio en el Drive del médico (agenda, datos básicos y cobros)
-  calcSpecialties?: string[]; // especialidades elegidas para las calculadoras // atención y precios por lugar (id del membrete o 'personal')
+  calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
+  country?: CountryCode;      // país donde atiende (textos legales sugeridos)
 }
 
+export type CountryCode = 'PY' | 'BR' | 'OTRO';
+
+/** Textos legales sugeridos para el certificado laboral, por país. El médico puede cambiarlos. */
+export const COUNTRY_PRESETS: Record<CountryCode, { label: string; legalHeader: string; legalFooter: string }> = {
+  PY: {
+    label: 'Paraguay',
+    legalHeader: 'REPÚBLICA DEL PARAGUAY • MTESS • IPS • LEY N° 5804/17',
+    legalFooter: 'Documento válido según Decreto N° 14390/92 y Ley 5804/17 - Paraguay.',
+  },
+  BR: {
+    label: 'Brasil',
+    legalHeader: 'REPÚBLICA FEDERATIVA DO BRASIL • ATESTADO DE SAÚDE OCUPACIONAL (ASO) • NR-7',
+    legalFooter: 'Documento emitido conforme a Norma Regulamentadora NR-7 (PCMSO) - Brasil.',
+  },
+  OTRO: { label: 'Otro país', legalHeader: '', legalFooter: '' },
+};
+
+/** Perfil vacío: cada médico completa sus datos en Configuración la primera vez. */
 export const DEFAULT_DOCTOR: DoctorProfile = {
-  name: 'Dr. Felix Ariel Fleitas Cuttier',
-  specialty: 'Especialista en Medicina Interna',
-  occupationalTitle: 'Medicina Interna & Salud Ocupacional',
-  license: '10.010',
-  city: 'Ciudad del Este, Alto Paraná, Paraguay',
+  name: '',
+  specialty: '',
+  occupationalTitle: '',
+  license: '',
+  city: '',
   address: '',
   phone: '',
   email: '',
   logo: '',
   signature: '',
   stamp: '',
-  defaultFee: 150000,
-  legalHeader: 'REPÚBLICA DEL PARAGUAY • MTESS • IPS • LEY N° 5804/17',
-  legalFooter: 'Documento válido según Decreto N° 14390/92 y Ley 5804/17 - Paraguay.',
+  defaultFee: 0,
+  legalHeader: '',
+  legalFooter: '',
   places: {},
-  letterheads: [
-    { id: 'clinic-center', name: 'Sanatorio Clinic Center', title: 'SANATORIO CLINIC CENTER', lines: '', logo: '', logoRight: LOGO_CLINIC_CENTER },
-    { id: 'hdpf', name: 'Hospital Distrital de Presidente Franco', title: '', lines: '', logo: LOGO_MSPBS_BANNER, logoRight: LOGO_HDPF },
-  ],
+  letterheads: [],
 };
+
+/** ¿Falta completar los datos básicos que salen impresos? */
+export function profileIncomplete(p: DoctorProfile): boolean {
+  return !String(p.name || '').trim() || !String(p.license || '').trim();
+}
 
 export function mergeDoctor(partial?: Partial<DoctorProfile> | null): DoctorProfile {
   const merged = { ...DEFAULT_DOCTOR, ...(partial || {}) };

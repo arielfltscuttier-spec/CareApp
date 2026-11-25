@@ -26,7 +26,7 @@ import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
 import type { Appointment } from './types/agenda';
-import { DoctorContext, DoctorProfile, mergeDoctor } from './config/doctor';
+import { DoctorContext, DoctorProfile, mergeDoctor, profileIncomplete } from './config/doctor';
 import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
@@ -108,7 +108,7 @@ function todayLong(d = new Date()): string {
   return d.toLocaleDateString('es-PY', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-/** "Dr. Felix Ariel Fleitas Cuttier" -> "Dr. Fleitas" (apellido paterno aproximado). */
+/** "Dra. Ana María Souza Lima" -> "Dra. Souza" (apellido paterno aproximado). */
 function doctorShortName(full: string): string {
   const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '';
@@ -666,6 +666,17 @@ function DoctorApp() {
                   {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'} · {syncStatus.state === 'ok' || syncStatus.state === 'syncing' || syncStatus.state === 'offline' ? `sincronizado con Google Drive` : 'guardado en este equipo'}
                 </p>
               </div>
+
+              {profileIncomplete(settings) && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <p className="text-sm text-amber-900 flex-1">
+                    <b>Complete sus datos.</b> Su nombre, especialidad y registro profesional salen impresos en recetas, informes y certificados.
+                  </p>
+                  <button onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }} className="shrink-0 bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold rounded-xl px-4 py-2">
+                    Completar mis datos
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[

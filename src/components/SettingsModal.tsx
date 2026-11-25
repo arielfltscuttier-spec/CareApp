@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
-import { DoctorProfile, Letterhead } from '../config/doctor';
+import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
 import { StaffSettings } from './StaffSettings';
@@ -35,6 +35,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
   const [busy, setBusy] = useState(false);
   const restoreRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<DoctorProfile>) => setForm(prev => ({ ...prev, ...patch }));
+  // Al elegir el país se sugieren sus textos legales (solo si estaban vacíos o eran los de otro país).
+  const setCountry = (c: CountryCode) => setForm(prev => {
+    const presets = Object.values(COUNTRY_PRESETS);
+    const swap = (cur: string, k: 'legalHeader' | 'legalFooter') => (!cur.trim() || presets.some(p => p[k] === cur) ? COUNTRY_PRESETS[c][k] : cur);
+    return { ...prev, country: c, legalHeader: swap(prev.legalHeader || '', 'legalHeader'), legalFooter: swap(prev.legalFooter || '', 'legalFooter') };
+  });
 
   const pickImage = async (file: File | undefined, key: 'logo' | 'signature') => {
     if (!file) return;
@@ -102,11 +108,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
           <section className="space-y-3">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Datos que salen impresos en recetas, informes y certificados</h3>
             <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="País donde atiende" hint="Sugiere los textos legales del certificado laboral. Puede cambiarlos abajo.">
+                <select className={inputCls} value={form.country || ''} onChange={e => setCountry(e.target.value as CountryCode)}>
+                  <option value="" disabled>Elegir…</option>
+                  {(Object.keys(COUNTRY_PRESETS) as CountryCode[]).map(c => <option key={c} value={c}>{COUNTRY_PRESETS[c].label}</option>)}
+                </select>
+              </Field>
               <Field label="Nombre completo (con título)">
-                <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} />
+                <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="Ej.: Dra. Ana Souza" />
               </Field>
               <Field label="Especialidad">
-                <input className={inputCls} value={form.specialty} onChange={e => set({ specialty: e.target.value })} />
+                <input className={inputCls} value={form.specialty} onChange={e => set({ specialty: e.target.value })} placeholder="Ej.: Clínica médica" />
               </Field>
               <Field label="Registro profesional N°">
                 <input className={inputCls} value={form.license} onChange={e => set({ license: e.target.value })} />
