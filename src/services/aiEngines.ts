@@ -265,11 +265,22 @@ async function callChatGpt(key: string, model: string, prompt: string, schema: a
   return JSON.parse(text);
 }
 
+/** Encabezados para la "IA del programa". En la versión de internet se manda el pase de Google del médico para comprobar quién es. */
+async function serverHeaders(): Promise<Record<string, string>> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const { getAccessToken } = await import('./googleAuth');
+    const t = await getAccessToken(false);
+    if (t) h.Authorization = `Bearer ${t}`;
+  } catch { /* sin sesión de Google: la PC no la necesita */ }
+  return h;
+}
+
 async function callServer(mode: string, patient: { gender: string; age: string }, dossier: string) {
   let res: Response;
   try {
     res = await fetch('/api/ai/clinical-analysis', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: await serverHeaders(),
       body: JSON.stringify({ mode, patient: { gender: patient.gender, age: patient.age }, dossier }),
     });
   } catch {
@@ -277,7 +288,7 @@ async function callServer(mode: string, patient: { gender: string; age: string }
   }
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.success && data.analysis) return { analysis: data.analysis, source: data.source as string | undefined };
-  if (res.status === 404) throw new Error('La IA del programa solo funciona en la versión de PC. Elija otra IA en Configuración > Motor de IA.');
+  if (res.status === 404) throw new Error('La IA del programa no está disponible aquí. Elija otra IA en Configuración > Motor de IA.');
   throw new Error(data.error || `Error ${res.status} al consultar la IA.`);
 }
 
@@ -316,13 +327,13 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
   if (id === 'servidor') {
     let res: Response;
     try {
-      res = await fetch('/api/ai/structured', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, schema: toGoogle(schema) }) });
+      res = await fetch('/api/ai/structured', { method: 'POST', headers: await serverHeaders(), body: JSON.stringify({ prompt, schema: toGoogle(schema) }) });
     } catch {
       throw new Error('No se pudo conectar con la IA del programa (revise su conexión a internet).');
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.success && data.data) return { data: data.data, source: data.source ? `IA del programa (${data.source})` : 'IA del programa' };
-    if (res.status === 404) throw new Error('La IA del programa solo funciona en la versión de PC (y con el programa actualizado). Elija otra IA en Configuración > Motor de IA.');
+    if (res.status === 404) throw new Error('La IA del programa no está disponible aquí (o el programa no está actualizado). Elija otra IA en Configuración > Motor de IA.');
     throw new Error(data.error || `Error ${res.status} al consultar la IA.`);
   }
   const key = prefs.keys[id]?.trim();
