@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
+  Wallet, BarChart3,
 } from 'lucide-react';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
@@ -18,6 +19,8 @@ import { startAttachmentUploader } from './services/attachments';
 import { syncDoctorShare } from './services/doctorShare';
 import { logAccess, setActor } from './services/accessLog';
 import { BillingModule } from './components/BillingModule';
+import { CashModule } from './components/CashModule';
+import { StatsModule } from './components/StatsModule';
 import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
@@ -51,7 +54,7 @@ function initialEntry(): Entry {
   return 'app';
 }
 
-type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing';
+type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing' | 'cash' | 'stats';
 type SaveState = { state: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'; at?: string; message?: string };
 type Data = { patients: Patient[]; companies: CompanyPreset[]; settings: DoctorProfile; appointments: Appointment[] };
 
@@ -594,6 +597,8 @@ function DoctorApp() {
               ['occupational', 'Salud laboral', HardHat],
               ['hospital', 'Internación', BedDouble],
               ['billing', 'Cobros', Receipt],
+              ['cash', 'Caja', Wallet],
+              ['stats', 'Estadísticas', BarChart3],
             ] as const).map(([key, label, Icon]) => (
               <button
                 key={key}
@@ -731,6 +736,8 @@ function DoctorApp() {
           )}
 
           {activeModule === 'billing' && <BillingModule patients={patients} onSavePatients={handleSavePatients} notify={notify} />}
+          {activeModule === 'cash' && <CashModule patients={patients} notify={notify} />}
+          {activeModule === 'stats' && <StatsModule patients={patients} />}
 
           {activeModule === 'hospital' && (
             <HospitalModule key={hospitalKey} patients={patients} onSavePatients={handleSavePatients} notify={notify} focus={hospitalFocus} />

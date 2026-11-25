@@ -8,7 +8,7 @@ import { mergeById, mergePatient } from '../utils/merge';
 import {
   getAllRecords, getMeta, getRevision, isPatientKey, markSynced, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
-import { loadDb, DbSnapshot, isAgendaKey, isLogKey } from './dbService';
+import { loadDb, DbSnapshot, isAgendaKey, isLogKey, isExpenseKey } from './dbService';
 import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail } from './googleAuth';
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -159,7 +159,7 @@ function mergeRecord(local: StoredRecord, remote: StoredRecord, now: string): St
     const b: Patient = { ...remote.data, updatedAt: remote.updatedAt };
     return { ...base, data: mergePatient(a, b) };
   }
-  if (local.key === 'companies' || isAgendaKey(local.key) || isLogKey(local.key)) {
+  if (local.key === 'companies' || isAgendaKey(local.key) || isLogKey(local.key) || isExpenseKey(local.key)) {
     const localNewer = local.updatedAt >= remote.updatedAt;
     const [first, second] = localNewer ? [local.data, remote.data] : [remote.data, local.data];
     return { ...base, data: mergeById(first || [], second || []) };
@@ -300,6 +300,7 @@ export class DriveSync<B> {
           else if (w.key === 'companies') companies = true;
           else if (w.key === 'settings') settings = true;
         }
+        if (writes.some(w => isExpenseKey(w.key))) window.dispatchEvent(new CustomEvent('careapp:expenses-changed'));
         this.hooks.apply(baseline, { snapshot, patientIds, companies, settings, appointments });
       });
     }

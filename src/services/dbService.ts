@@ -91,6 +91,14 @@ export function isAgendaKey(key: RecordKey): boolean {
 export function isLogKey(key: RecordKey): boolean {
   return key.startsWith('log:');
 }
+/** Gastos del consultorio: un registro 'g:aaaa-mm' por mes. Se guardan aparte, como el registro de accesos. */
+export function isExpenseKey(key: RecordKey): boolean {
+  return key.startsWith('g:');
+}
+/** Registros que se guardan por su cuenta (no forman parte de la foto de datos de la pantalla). */
+export function isSideKey(key: RecordKey): boolean {
+  return isLogKey(key) || isExpenseKey(key);
+}
 
 /** Arma la foto completa de los datos a partir de los registros guardados en el dispositivo. */
 function snapshotFromRecords(records: StoredRecord[], revision: number): DbSnapshot {
@@ -113,7 +121,7 @@ const savedJson = new Map<RecordKey, string>();
 
 function rememberSaved(records: StoredRecord[]) {
   savedJson.clear();
-  for (const r of records) if (!r.deleted && r.data != null && !isLogKey(r.key)) savedJson.set(r.key, JSON.stringify(r.data));
+  for (const r of records) if (!r.deleted && r.data != null && !isSideKey(r.key)) savedJson.set(r.key, JSON.stringify(r.data));
 }
 
 /** Avisos a quien quiera saber que los datos locales cambiaron (por ejemplo, la sincronización). */
@@ -171,7 +179,7 @@ function diffRecords(snapshot: Omit<DbSnapshot, 'revision'>, now: string, replac
 
 function applyToCache(records: StoredRecord[]) {
   for (const r of records) {
-    if (isLogKey(r.key)) continue;
+    if (isSideKey(r.key)) continue;
     if (r.deleted || r.data == null) savedJson.delete(r.key);
     else savedJson.set(r.key, JSON.stringify(r.data));
   }
@@ -221,6 +229,10 @@ export async function restoreDb(json: unknown): Promise<DbSnapshot> {
   const changes = diffRecords(incoming, new Date().toISOString(), true);
   const revision = await writeRecords(changes, null, {}, true);
   applyToCache(changes);
+  if (Array.isArray(raw.expenses) && raw.expenses.length) {
+    const { importExpenses } = await import('./expenses');
+    await importExpenses(raw.expenses);
+  }
   emitLocalChange();
   return { ...incoming, revision: revision ?? 0 };
 }
@@ -233,7 +245,8 @@ function dateStamp(d = new Date()): string {
 /** Descarga un respaldo .json con todos los datos (mismo formato que MediGestión). */
 export async function downloadBackup(): Promise<void> {
   const snap = await loadDb();
-  const body = JSON.stringify({ version: 2, ...snap, exportedAt: new Date().toISOString() });
+  const expenses = (await getAllRecords()).filter(r => isExpenseKey(r.key) && !r.deleted && Array.isArray(r.data)).flatMap(r => r.data);
+  const body = JSON.stringify({ version: 2, ...snap, expenses, exportedAt: new Date().toISOString() });
   const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;

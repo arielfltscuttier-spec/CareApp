@@ -176,3 +176,21 @@ export async function appendToRecord(key: RecordKey, items: unknown[]): Promise<
   };
   await done;
 }
+
+/**
+ * Agrega o reemplaza (por id) un elemento dentro de un registro que es una lista
+ * (p. ej. los gastos del mes), sin cambiar la revisión de la app.
+ */
+export async function upsertInRecord<T extends { id: string }>(key: RecordKey, item: T): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(RECORDS, 'readwrite');
+  const store = tx.objectStore(RECORDS);
+  const done = txDone(tx);
+  const get = store.get(key);
+  get.onsuccess = () => {
+    const prev = get.result as StoredRecord | undefined;
+    const list: any[] = Array.isArray(prev?.data) ? prev!.data.filter((x: any) => x?.id !== item.id) : [];
+    store.put({ key, data: [...list, item], updatedAt: new Date().toISOString(), dirty: true, syncedAt: prev?.syncedAt });
+  };
+  await done;
+}
