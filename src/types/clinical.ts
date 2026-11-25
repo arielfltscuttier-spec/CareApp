@@ -79,6 +79,22 @@ export interface ConsultationRecord {
   research?: EncounterData; // datos para estadística (días de evolución, escalas, laboratorio numérico)
 }
 
+/** Foto o archivo adjunto (el archivo en sí se guarda aparte: en el equipo y en el Drive del médico). */
+export interface Attachment {
+  id: string;
+  name: string;          // nombre del archivo
+  type: string;          // image/jpeg, application/pdf…
+  size: number;          // bytes (ya comprimido)
+  kind: 'foto' | 'estudio' | 'documento' | 'otro';
+  note?: string;         // descripción breve: "Rx tórax", "lesión pierna izquierda"…
+  date: string;          // dd/mm/aaaa
+  thumb?: string;        // miniatura chica (data URL) para ver la lista sin bajar el archivo
+  admissionId?: string | number;
+  createdAt: string;
+  editedAt: string;
+  deleted?: boolean;
+}
+
 export interface Patient {
   id: string; // C.I. o identificador único
   fullName: string;
@@ -97,6 +113,7 @@ export interface Patient {
   urgencies?: UrgencyRecord[];
   bloodGroup?: string;
   baseline?: Baseline; // ficha basal para estadística (compartida entre consulta, internación y prequirúrgico)
+  attachments?: Attachment[]; // fotos y estudios adjuntos (solo los datos; el archivo va aparte)
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;

@@ -22,6 +22,7 @@ import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { BaselineEditor } from './BaselineEditor';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
@@ -361,6 +362,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
 
         <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
           onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
+
+        <AttachmentsPanel patient={p} admissionId={a.id} notify={notify} title="Fotos y estudios de la internación"
+          onChange={list => update(p.id, x => ({ ...x, attachments: list }))} />
 
         {/* Selector de días */}
         <div className="bg-slate-900 rounded-xl p-2 flex items-center gap-2 overflow-x-auto">

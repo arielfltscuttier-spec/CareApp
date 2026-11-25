@@ -13,6 +13,7 @@ import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
 import { GlobalDictation } from './components/GlobalDictation';
+import { startAttachmentUploader } from './services/attachments';
 import { BillingModule } from './components/BillingModule';
 import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
@@ -146,6 +147,8 @@ export default function App() {
   // Plantillas de documentos y especialidad elegida (se guardan en la configuración y se sincronizan)
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  useEffect(() => { startAttachmentUploader(); }, []);
+
   useEffect(() => {
     const tpl = (e: Event) => persist({ settings: { ...settingsRef.current, docTemplates: (e as CustomEvent).detail } });
     const spec = (e: Event) => persist({ settings: { ...settingsRef.current, docSpecialty: (e as CustomEvent).detail } });

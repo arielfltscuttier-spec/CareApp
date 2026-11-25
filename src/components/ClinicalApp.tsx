@@ -19,6 +19,8 @@ import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import { DictateButton } from './DictateButton';
+import { AttachmentsPanel } from './AttachmentsPanel';
+import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
 import type { DictationResult } from './ConsultDictation';
 import type { AiState, AiMed } from './AiPanel';
@@ -633,6 +635,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const body = buildConsultDossier(patient, draft);
     return (head + body).slice(0, 6000) + ask;
   };
+  /** Los adjuntos se guardan enseguida en la ficha (no esperan a "Guardar" la consulta). */
+  const saveAttachments = (list: Attachment[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, attachments: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const dictBtn = (k: 'motive' | 'hpi' | 'physicalExam' | 'goals', label: string) =>
     draft ? <DictateButton value={draft[k]} onChange={v => patchDraft({ [k]: v } as Partial<ConsultationDraft>)} label={label} onError={m => notify(m, 'error')} /> : null;
   /** Pasa a la consulta lo que la IA ordenó del dictado: completa lo vacío y agrega al final de lo ya escrito. */
@@ -825,6 +832,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             </div>
           )}
         </div>
+
+        <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
 
         <div className="flex justify-between items-center">
           <h3 className="font-bold text-slate-900 flex items-center gap-2"><History size={18} className="text-teal-600" /> Consultas ({patient.history.length})</h3>
@@ -1027,6 +1036,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           </div>
         ))}
       </section>
+
+      <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} date={draft.date} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Indicaciones / recomendaciones al paciente</label>{dictBtn('goals', 'Indicaciones')}</div><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
