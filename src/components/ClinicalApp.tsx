@@ -608,6 +608,19 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const dossier = buildConsultDossier(patient, draft);
     setAi(await runClinicalAi('consult', { gender: genderLabel(patient.gender), age: patientAgeLabel(patient) }, dossier));
   };
+  /** Caso sin nombre ni C.I., listo para pegar en otra herramienta de IA. */
+  const externalCase = (): string | null => {
+    if (!draft || !patient) return null;
+    if (!draft.motive.trim() && !draft.hpi.trim()) {
+      notify('Escriba el motivo de consulta o la enfermedad actual primero.', 'error');
+      return null;
+    }
+    const age = patientAgeLabel(patient);
+    const head = `Paciente ${genderLabel(patient.gender).toLowerCase()}${age ? `, ${age} años` : ''}. Consulta médica (Paraguay).\n`;
+    const ask = '\nPregunta: ¿Cuáles son los diagnósticos más probables y diferenciales, qué estudios pedir y cuál es la conducta inicial recomendada según la evidencia?';
+    const body = buildConsultDossier(patient, draft);
+    return (head + body).slice(0, 6000) + ask;
+  };
   const aiAddStudy = (type: string, content: string) => {
     if (!draft) return;
     patchDraft({ studyRequests: [...draft.studyRequests, { id: Date.now() + draft.studyRequests.length, type: STUDY_TYPES.includes(type) ? type : 'Otros', content }] });
@@ -974,7 +987,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <BillingSection draft={draft} profile={profile} onPatch={patchDraft} />
 
-      <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify}
+      <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify} externalCase={externalCase}
         onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
 
       <div className="flex justify-end gap-2 pb-8">

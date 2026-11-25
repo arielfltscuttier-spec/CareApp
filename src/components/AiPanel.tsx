@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus } from 'lucide-react';
+import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus, ExternalLink } from 'lucide-react';
 
 export interface AiState { loading: boolean; analysis: any | null; source?: string; error?: string }
 
@@ -50,10 +50,20 @@ interface Props {
   onAddMed?: (m: AiMed) => void;
   addMedLabel?: string;
   addStudyLabel?: string;
+  /** Resumen anónimo del caso para llevar a otras herramientas de IA (se copia y se abre la página). */
+  externalCase?: () => string | null;
   notify?: (msg: string, kind?: 'success' | 'error' | 'info') => void;
 }
 
-export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar IA', addDxLabel = '+ Agregar', onAddDx, onAddStudy, onAddMed, addMedLabel = '+ Receta', addStudyLabel = '+ Solicitud', notify }) => {
+/** Herramientas de IA médica con versión gratuita (cada médico usa su propia cuenta). */
+const EXTERNAL_AI: Array<[string, string]> = [
+  ['OpenEvidence', 'https://www.openevidence.com/'],
+  ['Glass Health', 'https://glass.health/'],
+  ['Arkangel', 'https://arkangel.ai/'],
+  ['Consensus', 'https://consensus.app/'],
+];
+
+export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar IA', addDxLabel = '+ Agregar', onAddDx, onAddStudy, onAddMed, addMedLabel = '+ Receta', addStudyLabel = '+ Solicitud', externalCase, notify }) => {
   const a = state.analysis;
   const [copied, setCopied] = useState(false);
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -84,6 +94,31 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
           <Sparkles size={14} /> {state.loading ? 'Analizando… (puede tardar hasta 1–2 min)' : runLabel}
         </button>
       </div>
+      {externalCase ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-semibold text-slate-600">Llevar el caso a:</span>
+          {EXTERNAL_AI.map(([name, url]) => (
+            <button
+              key={name}
+              type="button"
+              onClick={async () => {
+                const text = externalCase();
+                if (!text) return;
+                try {
+                  await navigator.clipboard.writeText(text);
+                  notify?.(`Caso copiado sin nombre ni C.I. Pegue el texto en ${name} (Ctrl+V).`, 'success');
+                } catch {
+                  notify?.('No se pudo copiar el caso al portapapeles.', 'error');
+                }
+                window.open(url, '_blank', 'noopener');
+              }}
+              className="px-2.5 py-1 rounded-lg border border-violet-200 text-violet-800 font-semibold hover:bg-violet-50 flex items-center gap-1"
+            >
+              {name} <ExternalLink size={11} />
+            </button>
+          ))}
+        </div>
+      ) : null}
       <p className="text-[11px] text-slate-500">Solo se envía el cuadro clínico, sexo y edad. No se envían nombre, C.I. ni teléfono. Solo se consulta al presionar el botón. Todo es <b>sugerencia: revise dosis, interacciones y disponibilidad</b>; la decisión es suya.</p>
       {state.error && <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2">{state.error}</div>}
       {a && (
