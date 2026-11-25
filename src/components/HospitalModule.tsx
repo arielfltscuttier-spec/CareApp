@@ -20,6 +20,7 @@ import {
 } from './InpatientEditors';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
+import type { EngineId } from '../services/aiEngines';
 import { buildAdmissionDossier } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
@@ -187,10 +188,10 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   };
 
   // ---------------- IA de la internación ----------------
-  const runAdmissionAi = async (p: Patient, a: Admission, dayKey: string) => {
+  const runAdmissionAi = async (p: Patient, a: Admission, dayKey: string, engine?: EngineId) => {
     setAiAdm({ patientId: p.id, admissionId: a.id, dayKey, state: { loading: true, analysis: null } });
     const dossier = buildAdmissionDossier(p, a);
-    const state = await runClinicalAi('admission', { gender: genderLabel(p.gender), age: patientAgeLabel(p) }, dossier);
+    const state = await runClinicalAi('admission', { gender: genderLabel(p.gender), age: patientAgeLabel(p) }, dossier, engine);
     setAiAdm(cur => (cur && cur.admissionId === a.id ? { ...cur, state } : cur));
   };
   const aiPatch = (patientId: string, admissionId: number | string, dayKey: string, fn: (a: Admission) => Admission) =>
@@ -679,7 +680,13 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
         return (
           <ModalShell wide title="IA: evaluación de la internación" onClose={() => setAiAdm(null)}>
             <p className="text-xs text-slate-600 bg-white border rounded-lg p-2">Se analiza <b>toda</b> la internación (ingreso, cada evolución, signos vitales, laboratorios, imágenes, diagnósticos, indicaciones y antecedentes). Los botones <b>Agregar</b> cargan en el <b>día {dayN}</b> seleccionado: medicación → indicaciones, diagnósticos → diagnósticos del día, estudios → plan.</p>
-            <AiPanel state={aiAdm.state} onRun={() => runAdmissionAi(ap, aa, aiAdm.dayKey)} runLabel="Volver a analizar" notify={notify}
+            <AiPanel state={aiAdm.state} onRun={engine => runAdmissionAi(ap, aa, aiAdm.dayKey, engine)}
+              externalCase={() => {
+                const age = patientAgeLabel(ap);
+                const head = `Paciente ${genderLabel(ap.gender).toLowerCase()}${age ? `, ${age} años` : ''}, internado (Paraguay).\n`;
+                const ask = '\nPregunta: ¿Cómo evoluciona, qué diagnósticos considerar, qué estudios faltan y qué conviene indicar hoy según la evidencia?';
+                return (head + buildAdmissionDossier(ap, aa)).slice(0, 6000) + ask;
+              }} runLabel="Volver a analizar" notify={notify}
               addMedLabel="+ Indicaciones" addStudyLabel="+ Plan"
               onAddDx={(c, n) => aiAddDx(ap.id, aa.id, aiAdm.dayKey, c, n)}
               onAddStudy={(t, c) => aiAddStudy(ap.id, aa.id, aiAdm.dayKey, t, c)}

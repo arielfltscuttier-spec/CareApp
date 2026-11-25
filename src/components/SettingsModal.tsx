@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
 import { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
+import { AiEngineSettings } from './AiEngineSettings';
 
 interface SettingsModalProps {
   profile: DoctorProfile;
@@ -11,6 +12,8 @@ interface SettingsModalProps {
   onRestore: (json: unknown) => Promise<void>;
   lastBackupLabel: string;
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  /** Sección a mostrar al abrir (ej. 'ia'). */
+  focus?: string;
 }
 
 const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string }> = ({ label, children, hint }) => (
@@ -23,7 +26,10 @@ const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string 
 
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm';
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify, focus }) => {
+  useEffect(() => {
+    if (focus === 'ia') setTimeout(() => document.getElementById('ajustes-ia')?.scrollIntoView({ block: 'start' }), 50);
+  }, [focus]);
   const [form, setForm] = useState<DoctorProfile>(profile);
   const [busy, setBusy] = useState(false);
   const restoreRef = useRef<HTMLInputElement>(null);
@@ -194,6 +200,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               </button>
             </div>
           </section>
+
+          <AiEngineSettings notify={notify} />
 
           <section className="space-y-3">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>

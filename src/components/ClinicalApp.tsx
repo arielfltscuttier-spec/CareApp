@@ -16,6 +16,7 @@ import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
+import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
 import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
@@ -601,12 +602,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   };
 
   // ---------- IA ----------
-  const consultAi = async () => {
+  const consultAi = async (engine?: EngineId) => {
     if (!draft || !patient) return;
     if (!draft.motive.trim() && !draft.hpi.trim()) return notify('Escriba el motivo de consulta o la enfermedad actual primero.', 'error');
     setAi({ loading: true, analysis: null });
     const dossier = buildConsultDossier(patient, draft);
-    setAi(await runClinicalAi('consult', { gender: genderLabel(patient.gender), age: patientAgeLabel(patient) }, dossier));
+    setAi(await runClinicalAi('consult', { gender: genderLabel(patient.gender), age: patientAgeLabel(patient) }, dossier, engine));
   };
   /** Caso sin nombre ni C.I., listo para pegar en otra herramienta de IA. */
   const externalCase = (): string | null => {

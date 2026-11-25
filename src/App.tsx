@@ -139,6 +139,12 @@ export default function App() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [saveState, setSaveState] = useState<SaveState>({ state: 'idle' });
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
+  useEffect(() => {
+    const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
+    window.addEventListener('careapp:open-settings', h);
+    return () => window.removeEventListener('careapp:open-settings', h);
+  }, []);
   const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number }>({ n: 0 });
   const [hospitalFocus, setHospitalFocus] = useState<HospitalFocus | null>(null);
   const [hospitalKey, setHospitalKey] = useState(0);
@@ -559,7 +565,7 @@ export default function App() {
             {saveBadge}
             {syncBadge}
             <button
-              onClick={() => setShowSettings(true)}
+              onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }}
               className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5"
               title="Datos del médico, logo, firma y respaldos"
             >
@@ -702,6 +708,7 @@ export default function App() {
             onRestore={handleRestore}
             lastBackupLabel={backupTick >= 0 ? lastBackupLabel() : ''}
             notify={notify}
+            focus={settingsFocus}
           />
         )}
 
