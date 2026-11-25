@@ -20,7 +20,8 @@ export const GOOGLE_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CL
 
 /** Selector de archivos de Google (para que la secretaria elija el archivo del consultorio). */
 export const GOOGLE_APP_ID = DEFAULT_CLIENT_ID.split('-')[0]; // número del proyecto en Google Cloud
-export const GOOGLE_PICKER_KEY: string = (import.meta as any).env?.VITE_GOOGLE_PICKER_KEY || '';
+// Clave de navegador (no es secreta): solo sirve para Google Picker y solo desde localhost:5173 / :3000.
+export const GOOGLE_PICKER_KEY: string = (import.meta as any).env?.VITE_GOOGLE_PICKER_KEY || 'AIzaSyC8K2iAhE47NIfGvTRKz_6gYiHjRCFpeoE';
 
 export function googleConfigured(): boolean {
   return Boolean(GOOGLE_CLIENT_ID);
