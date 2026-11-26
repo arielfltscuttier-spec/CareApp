@@ -46,7 +46,13 @@ export const EncounterDataEditor: React.FC<Props> = ({ value, onChange, weight, 
         <span className={chip + (q !== null && q >= 2 ? ' bg-rose-50 border-rose-300 text-rose-800' : ' bg-slate-50 border-slate-200')} title="FR ≥ 22, PAS ≤ 100 y Glasgow < 15">qSOFA: <b>{q ?? '—'}</b></span>
       </div>
       <div>
-        <span className={lbl}>Laboratorio (valores en número, además del texto)</span>
+        <div className="flex flex-wrap items-end justify-between gap-2 mb-1">
+          <span className={lbl}>Laboratorio (valores en número, además del texto)</span>
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-600">Fecha de la toma
+            <input type="date" className="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white" value={v.labDate || ''} onChange={e => set({ labDate: e.target.value })} aria-label="Fecha de la toma de muestra" />
+            <span className="text-slate-400">{v.labDate ? '' : '(vacío = fecha de esta atención)'}</span>
+          </label>
+        </div>
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
           {LAB_FIELDS.map(([k, label, unit]) => (
             <label key={k} className="block"><span className="block text-[10px] text-slate-500 truncate" title={`${label} (${unit})`}>{label} <span className="text-slate-400">{unit}</span></span>

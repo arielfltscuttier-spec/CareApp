@@ -23,6 +23,8 @@ import { logAccess } from '../services/accessLog';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { AestheticPanel } from './AestheticPanel';
 import type { AestheticRecord } from '../types/aesthetic';
+import type { LabResult } from '../data/labs';
+import { LabEvolutionPanel } from './LabEvolutionPanel';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
 import type { DictationResult } from './ConsultDictation';
@@ -652,6 +654,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, attachments: list, updatedAt: new Date().toISOString() } : p)));
   };
+  const saveLabResults = (list: LabResult[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, labResults: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveAesthetic = (list: AestheticRecord[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, aesthetic: list, updatedAt: new Date().toISOString() } : p)));
@@ -848,6 +854,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             </div>
           )}
         </div>
+
+        <LabEvolutionPanel patient={patient} onSave={saveLabResults} notify={notify} />
 
         <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
 
