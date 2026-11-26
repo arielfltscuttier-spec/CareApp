@@ -1,5 +1,5 @@
 import type { Patient } from '../types/clinical';
-import { num } from './baseline';
+import { bmi, num } from './baseline';
 
 /**
  * Laboratorio con su FECHA DE TOMA (no la de carga), para ver la evolución del paciente.
@@ -59,6 +59,37 @@ export const LAB_DEFS: LabDef[] = [
 ];
 export const LAB_BY_KEY: Record<string, LabDef> = Object.fromEntries(LAB_DEFS.map(d => [d.key, d]));
 export const LAB_GROUPS = [...new Set(LAB_DEFS.map(d => d.group))];
+
+/** Signos vitales y medidas: salen de cada consulta e ingreso, por la fecha de la atención. */
+export const VITAL_DEFS: LabDef[] = [
+  { key: 'pas', label: 'Presión sistólica', unit: 'mmHg', group: 'Signos vitales y medidas', low: 90, high: 139, ref: '< 140', decimals: 0 },
+  { key: 'pad', label: 'Presión diastólica', unit: 'mmHg', group: 'Signos vitales y medidas', high: 89, ref: '< 90', decimals: 0 },
+  { key: 'pulse', label: 'Pulso', unit: 'lpm', group: 'Signos vitales y medidas', low: 50, high: 100, decimals: 0 },
+  { key: 'weight', label: 'Peso', unit: 'kg', group: 'Signos vitales y medidas', decimals: 1 },
+  { key: 'bmi', label: 'IMC', unit: 'kg/m²', group: 'Signos vitales y medidas', low: 18.5, high: 24.9, auto: true, decimals: 1 },
+  { key: 'waist', label: 'Cintura', unit: 'cm', group: 'Signos vitales y medidas', high: 102, highF: 88, ref: 'H ≤ 102 · M ≤ 88', decimals: 0 },
+  { key: 'capglu', label: 'Glucemia capilar', unit: 'mg/dL', group: 'Signos vitales y medidas', low: 70, high: 180, ref: '70–180', decimals: 0 },
+  { key: 'sat', label: 'Saturación O₂', unit: '%', group: 'Signos vitales y medidas', low: 94, ref: '≥ 94', decimals: 0 },
+];
+export const ALL_DEFS: Record<string, LabDef> = Object.fromEntries([...LAB_DEFS, ...VITAL_DEFS].map(d => [d.key, d]));
+
+/** Metas propias de un paciente: reemplazan la referencia general para los colores. */
+export type Targets = Record<string, { low?: number; high?: number; label?: string }>;
+export interface PatientTargets { values: Targets; editedAt?: string }
+
+/** Metas que se ofrecen con un toque (el médico puede escribir otras). */
+export const TARGET_PRESETS: { key: string; options: { label: string; low?: number; high?: number }[] }[] = [
+  { key: 'pas', options: [{ label: '< 140', high: 139 }, { label: '< 130', high: 129 }, { label: '< 120', high: 119 }] },
+  { key: 'pad', options: [{ label: '< 90', high: 89 }, { label: '< 80', high: 79 }] },
+  { key: 'hba1c', options: [{ label: '< 6,5', high: 6.4 }, { label: '< 7', high: 6.9 }, { label: '< 8', high: 7.9 }] },
+  { key: 'ldl', options: [{ label: '< 116', high: 115 }, { label: '< 100', high: 99 }, { label: '< 70', high: 69 }, { label: '< 55', high: 54 }] },
+  { key: 'glu', options: [{ label: '70–100', low: 70, high: 100 }, { label: '80–130', low: 80, high: 130 }] },
+  { key: 'capglu', options: [{ label: '80–130', low: 80, high: 130 }, { label: '70–180', low: 70, high: 180 }] },
+  { key: 'weight', options: [] },
+  { key: 'waist', options: [] },
+  { key: 'egfr', options: [] },
+  { key: 'acr', options: [{ label: '< 30', high: 29 }] },
+];
 
 /** Un laboratorio cargado aparte de la consulta, con su fecha de toma. */
 export interface LabResult {
@@ -177,19 +208,35 @@ export function collectLabColumns(p: Patient): LabColumn[] {
 // Colores: verde en rango, amarillo cerca (hasta 15 % afuera), rojo lejos
 // ---------------------------------------------------------------
 export type Level = 'ok' | 'near' | 'far' | 'none';
-export function limits(d: LabDef, gender?: string): { low?: number; high?: number } {
+export function limits(d: LabDef, gender?: string, targets?: Targets): { low?: number; high?: number } {
+  const t = targets?.[d.key];
+  if (t && (t.low !== undefined || t.high !== undefined)) return { low: t.low, high: t.high };
   const f = gender === 'F';
   return { low: f && d.lowF !== undefined ? d.lowF : d.low, high: f && d.highF !== undefined ? d.highF : d.high };
 }
-export function level(d: LabDef, v: number | undefined, gender?: string): Level {
+export function level(d: LabDef, v: number | undefined, gender?: string, targets?: Targets): Level {
   if (v === undefined) return 'none';
-  const { low, high } = limits(d, gender);
+  const { low, high } = limits(d, gender, targets);
   if (low === undefined && high === undefined) return 'none';
   if (low !== undefined && v < low) return v >= low * 0.85 ? 'near' : 'far';
   if (high !== undefined && v > high) return v <= high * 1.15 ? 'near' : 'far';
   return 'ok';
 }
-export function refText(d: LabDef, gender?: string): string {
+/** true si el paciente tiene meta propia para este análisis. */
+export function hasTarget(d: LabDef, targets?: Targets): boolean {
+  const t = targets?.[d.key];
+  return !!t && (t.low !== undefined || t.high !== undefined);
+}
+/** Texto de una meta propia: el de la opción elegida (ej. "< 130") o el rango escrito a mano. */
+export function targetText(t: { low?: number; high?: number; label?: string }): string {
+  if (t.label) return t.label;
+  if (t.low !== undefined && t.high !== undefined) return `${fmt(t.low)}–${fmt(t.high)}`;
+  if (t.high !== undefined) return `≤ ${fmt(t.high)}`;
+  if (t.low !== undefined) return `≥ ${fmt(t.low)}`;
+  return '';
+}
+export function refText(d: LabDef, gender?: string, targets?: Targets): string {
+  if (hasTarget(d, targets)) return targetText(targets![d.key]);
   if (d.ref) return d.ref;
   const { low, high } = limits(d, gender);
   if (low !== undefined && high !== undefined) return `${fmt(low)}–${fmt(high)}`;
@@ -200,4 +247,46 @@ export function refText(d: LabDef, gender?: string): string {
 export function fmt(n: number, decimals?: number): string {
   const d = decimals ?? (Math.abs(n) >= 100 || Number.isInteger(n) ? 0 : 1);
   return n.toLocaleString('es-PY', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+}
+
+// ---------------------------------------------------------------
+// Signos vitales por fecha de atención
+// ---------------------------------------------------------------
+export function collectVitalColumns(p: Patient): LabColumn[] {
+  type Row = { date: string; source: string; vals: Record<string, unknown>; height?: unknown };
+  const rows: Row[] = [];
+  for (const h of p.history || []) {
+    const v = h.vitals;
+    if (!v) continue;
+    rows.push({ date: displayToIso(h.date), source: 'Consulta', height: v.height,
+      vals: { pas: v.bp_systolic, pad: v.bp_diastolic, pulse: v.pulse, weight: v.weight, waist: v.abdCircumference, capglu: v.glycemia, sat: v.satO2 } });
+  }
+  for (const a of p.admissions || []) {
+    const v = a.entry?.vitals;
+    if (!v) continue;
+    const [s, d] = String(v.pa || '').split(/[/\-]/);
+    rows.push({ date: displayToIso(a.date), source: 'Internación', height: a.entry?.research?.height,
+      vals: { pas: s, pad: d, pulse: v.pulse, weight: v.weight, capglu: v.hgt, sat: v.so2 } });
+  }
+  rows.sort((x, y) => x.date.localeCompare(y.date));
+  const byDate = new Map<string, LabColumn>();
+  let lastHeight: number | null = null;
+  for (const r of rows) {
+    if (!r.date) continue;
+    const h = num(r.height);
+    if (h) lastHeight = h;
+    const col = byDate.get(r.date) || { date: r.date, values: {}, raw: {}, sources: [], resultIds: [] };
+    let any = false;
+    for (const [k, raw] of Object.entries(r.vals)) {
+      const n = num(raw);
+      if (n === null || n <= 0) continue;
+      col.values[k] = n; col.raw[k] = String(raw).trim(); any = true;
+    }
+    const b = col.values.weight !== undefined ? bmi(col.values.weight, h || lastHeight) : null;
+    if (b !== null && b > 8 && b < 90) { col.values.bmi = b; col.raw.bmi = String(b); }
+    if (!any) continue;
+    if (!col.sources.includes(r.source)) col.sources.push(r.source);
+    byDate.set(r.date, col);
+  }
+  return [...byDate.values()];
 }

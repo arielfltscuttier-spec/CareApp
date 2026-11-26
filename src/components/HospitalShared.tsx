@@ -28,14 +28,14 @@ export const Section: React.FC<{ title: string; right?: React.ReactNode; childre
 );
 
 export const ModalShell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }> = ({ title, onClose, children, footer, wide }) => (
-  <div className="fixed inset-0 z-40 bg-slate-950/60 flex items-start justify-center p-2 md:p-6 overflow-auto">
+  <div className="fixed inset-0 z-[55] bg-slate-950/60 flex items-start justify-center p-2 md:p-6 overflow-auto">
     <div className={`bg-slate-50 rounded-2xl shadow-2xl w-full ${wide ? 'max-w-5xl' : 'max-w-2xl'} my-2`}>
       <div className="flex items-center justify-between p-4 border-b bg-white rounded-t-2xl sticky top-0 z-10">
         <h3 className="font-bold text-slate-900">{title}</h3>
         <button type="button" onClick={onClose} className="p-1 text-slate-500 hover:text-slate-900"><X size={20} /></button>
       </div>
       <div className="p-4 space-y-4">{children}</div>
-      {footer ? <div className="p-4 flex justify-end gap-2 border-t bg-white rounded-b-2xl">{footer}</div> : null}
+      {footer ? <div className="p-4 flex flex-wrap justify-end gap-2 border-t bg-white rounded-b-2xl sticky bottom-0">{footer}</div> : null}
     </div>
   </div>
 );
