@@ -6,6 +6,19 @@ import { useDoctor } from '../config/doctor';
 import { PERSONAL_PLACE, ddmmToIso, isoDay, listPlaces, placeName } from '../config/practice';
 import { GroupedBars, RankBars, SERIES, pct } from './charts';
 import { logAccess } from '../services/accessLog';
+import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level } from '../data/labs';
+
+/** Datos que se promedian: último valor de cada paciente hasta la fecha "Hasta". */
+const AVG_KEYS = ['bmi', 'pas', 'pad', 'weight', 'waist', 'glu', 'hba1c', 'ldl', 'tg', 'egfr', 'creat', 'acr', 'hb', 'tsh'];
+interface AvgRow { key: string; label: string; unit: string; n: number; mean: number; sd: number; median: number; min: number; max: number; inGoal: number | null; goalN: number }
+function summarize(vals: number[]) {
+  const n = vals.length;
+  const mean = vals.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : 0;
+  const sorted = [...vals].sort((a, b) => a - b);
+  const median = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+  return { n, mean, sd, median, min: sorted[0], max: sorted[n - 1] };
+}
 
 /** Capítulos de la CIE-10 (por rango de códigos). */
 const CHAPTERS: Array<[string, string, string]> = [
@@ -108,6 +121,43 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
     for (const r of [...focus].sort((a, b) => a.iso.localeCompare(b.iso))) if (!m.has(r.patientId)) m.set(r.patientId, r);
     return [...m.values()];
   }, [focus]);
+  // Promedios de los pacientes que están en la vista (mismo filtro y diagnóstico elegido)
+  const averages = useMemo(() => {
+    const ids = new Set(focus.map(r => r.patientId));
+    const byId = new Map(patients.map(p => [p.id, p]));
+    const vals: Record<string, { v: number; ok: boolean | null }[]> = {};
+    const ages: number[] = [];
+    let paN = 0, paOk = 0;
+    for (const id of ids) {
+      const p = byId.get(id);
+      if (!p) continue;
+      const first = firstByPatient.find(r => r.patientId === id);
+      if (first?.age != null) ages.push(first.age);
+      const targets = p.targets?.values;
+      const last: Record<string, number> = {};
+      for (const c of [...collectVitalColumns(p), ...collectLabColumns(p)].filter(c => c.date <= to).sort((a, b) => a.date.localeCompare(b.date))) Object.assign(last, c.values);
+      for (const k of AVG_KEYS) {
+        if (last[k] === undefined) continue;
+        const lv = level(ALL_DEFS[k], last[k], p.gender, targets);
+        (vals[k] ||= []).push({ v: last[k], ok: lv === 'none' ? null : lv === 'ok' });
+      }
+      if (last.pas !== undefined && last.pad !== undefined) {
+        paN++;
+        if (level(ALL_DEFS.pas, last.pas, p.gender, targets) === 'ok' && level(ALL_DEFS.pad, last.pad, p.gender, targets) === 'ok') paOk++;
+      }
+    }
+    const rows: AvgRow[] = [];
+    if (ages.length) rows.push({ key: 'age', label: 'Edad', unit: 'años', ...summarize(ages), inGoal: null, goalN: 0 });
+    for (const k of AVG_KEYS) {
+      const list = vals[k];
+      if (!list?.length) continue;
+      const withGoal = list.filter(x => x.ok !== null);
+      rows.push({ key: k, label: ALL_DEFS[k].label, unit: ALL_DEFS[k].unit, ...summarize(list.map(x => x.v)), inGoal: withGoal.length ? withGoal.filter(x => x.ok).length : null, goalN: withGoal.length });
+    }
+    return { rows, paN, paOk, n: ids.size };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, patients, to]);
+
   const ageLabels = AGE_GROUPS.map(a => a[2]);
   const sexSeries = (['M', 'F'] as const).map((s, i) => ({ name: SEX[s], color: SERIES[i], values: ageLabels.map(g => firstByPatient.filter(r => r.sex === s && ageGroup(r.age) === g).length) }));
   const otherSex = firstByPatient.filter(r => r.sex !== 'M' && r.sex !== 'F').length;
@@ -141,6 +191,9 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
     }));
     ws3['!cols'] = [{ wch: 9 }, { wch: 8 }, { wch: 6 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 50 }, { wch: 40 }];
     XLSX.utils.book_append_sheet(wb, ws3, 'Detalle anónimo');
+    const ws4 = XLSX.utils.json_to_sheet(averages.rows.map(r => ({ Dato: r.label, Unidad: r.unit, 'Pacientes con dato': r.n, Promedio: Math.round(r.mean * 10) / 10, 'Desvío estándar': Math.round(r.sd * 10) / 10, Mediana: Math.round(r.median * 10) / 10, Mínimo: r.min, Máximo: r.max, '% en meta': r.inGoal === null ? '' : Math.round((r.inGoal / r.goalN) * 1000) / 10 })));
+    ws4['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, ws4, 'Promedios');
     XLSX.writeFile(wb, `Estadistica_CIE10_${from}_a_${to}.xlsx`);
     logAccess('Exportó estadística CIE-10 (anónima)', { detail: `${from} a ${to}${picked ? ' · ' + focusLabel : ''}` });
   };
@@ -230,6 +283,49 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
               </section>
             </div>
           </div>
+
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0" data-testid="promedios">
+            <div className="flex flex-wrap items-baseline gap-2 mb-3">
+              <h2 className="text-sm font-bold text-slate-900 mr-auto">Promedios de sus pacientes{picked ? <> · <span className="text-teal-800">{focusLabel}</span></> : ''}</h2>
+              <span className="text-[11px] text-slate-500">último valor de cada paciente hasta el {to.split('-').reverse().join('/')} · {averages.n} pacientes</span>
+            </div>
+            {averages.rows.length === 0 ? (
+              <p className="text-xs text-slate-500">Todavía no hay signos vitales ni laboratorio cargados en estos pacientes.</p>
+            ) : (
+              <>
+                {averages.paN > 0 && (
+                  <div className="mb-3 inline-flex items-center gap-2 rounded-xl bg-teal-50 px-3 py-2 text-sm text-teal-900">
+                    Presión en meta: <b className="text-lg font-display">{pct(averages.paOk, averages.paN)}</b> <span className="text-xs">({averages.paOk} de {averages.paN})</span>
+                  </div>
+                )}
+                <div className="overflow-x-auto">
+                  <table className="text-xs w-full border-collapse">
+                    <thead>
+                      <tr className="text-left text-slate-500 border-b border-slate-200">
+                        <th className="py-1.5 pr-2 font-semibold">Dato</th>
+                        <th className="py-1.5 px-2 font-semibold text-right">Pacientes</th>
+                        <th className="py-1.5 px-2 font-semibold text-right">Promedio ± DE</th>
+                        <th className="py-1.5 px-2 font-semibold text-right hidden sm:table-cell">Mediana (mín.–máx.)</th>
+                        <th className="py-1.5 pl-2 font-semibold text-right">En meta</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {averages.rows.map(r => (
+                        <tr key={r.key} className="border-b border-slate-100">
+                          <td className="py-1.5 pr-2 text-slate-800">{r.label} <span className="text-slate-400">{r.unit}</span></td>
+                          <td className="py-1.5 px-2 text-right tabular-nums">{r.n}</td>
+                          <td className="py-1.5 px-2 text-right tabular-nums font-bold text-slate-900">{fmt(r.mean, 1)} <span className="font-normal text-slate-500">± {fmt(r.sd, 1)}</span></td>
+                          <td className="py-1.5 px-2 text-right tabular-nums hidden sm:table-cell text-slate-600">{fmt(r.median, 1)} ({fmt(r.min, 1)}–{fmt(r.max, 1)})</td>
+                          <td className="py-1.5 pl-2 text-right tabular-nums">{r.inGoal === null ? '—' : <><b>{pct(r.inGoal, r.goalN)}</b> <span className="text-slate-400">({r.inGoal}/{r.goalN})</span></>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-2">"En meta" usa la meta propia de cada paciente si usted la puso; si no, la referencia general. Toque un diagnóstico de la lista para ver solo esos pacientes (ej.: E11 para sus diabéticos).</p>
+              </>
+            )}
+          </section>
         </>
       )}
     </div>
