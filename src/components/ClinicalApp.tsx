@@ -33,7 +33,7 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
-import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText, isChronicCode, isStandingAntecedent } from '../utils/episodes';
+import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText, dxIsChronic, isStandingAntecedent } from '../utils/episodes';
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
@@ -559,9 +559,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     });
     // Solo las enfermedades crónicas pasan a antecedentes; lo agudo queda en la consulta (consultas anteriores).
     draft.diagnoses.forEach(dx => {
-      if (isChronicCode(dx.code) && !ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
+      if (dxIsChronic(dx) && !ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
         const t = medsFor(dxKey(dx));
-        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!t, medication: t, dxDate: rec.date }];
+        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!t, medication: t, dxDate: rec.date, ...(dx.chronic !== undefined ? { chronic: dx.chronic } : {}) }];
       }
     });
     let updated: Patient = {
@@ -1029,13 +1029,20 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
-        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar, las enfermedades crónicas (HTA, diabetes, EPOC, asma…) pasan a «Antecedentes activos» con los medicamentos que usted marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
+        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Marque en cada uno si es agudo o crónico / antecedente importante (CareApp lo sugiere por el código). Al guardar, lo crónico pasa a «Antecedentes activos» con los medicamentos que marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
         <div className="flex flex-wrap gap-2">
           {draft.diagnoses.map((d, i) => (
-            <span key={i} className="bg-red-50 text-red-700 border border-red-200 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+            <span key={i} className="bg-red-50 text-red-700 border border-red-200 text-xs font-semibold pl-2.5 pr-1 py-1 rounded-full flex flex-wrap items-center gap-1.5">
               {d.code ? `${d.code} - ` : ''}{d.name}
-              <button type="button" onClick={() => patchDraft({ diagnoses: draft.diagnoses.filter((_, idx) => idx !== i) })}><X size={12} /></button>
+              <span className="inline-flex rounded-full border border-red-200 overflow-hidden text-[10px] font-bold" role="group" aria-label={`¿${d.name} es agudo o crónico?`}>
+                {([[false, 'Agudo'], [true, 'Crónico / antecedente']] as const).map(([v, l]) => (
+                  <button key={l} type="button" aria-pressed={dxIsChronic(d) === v} title={v ? 'Queda fijo en antecedentes activos' : 'Queda solo en esta consulta'}
+                    onClick={() => patchDraft({ diagnoses: draft.diagnoses.map((x, idx) => (idx === i ? { ...x, chronic: v } : x)) })}
+                    className={'px-2 py-0.5 ' + (dxIsChronic(d) === v ? 'bg-red-600 text-white' : 'bg-white text-red-700 hover:bg-red-50')}>{l}</button>
+                ))}
+              </span>
+              <button type="button" aria-label={`Quitar ${d.name}`} onClick={() => patchDraft({ diagnoses: draft.diagnoses.filter((_, idx) => idx !== i) })}><X size={12} /></button>
             </span>
           ))}
         </div>

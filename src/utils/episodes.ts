@@ -177,7 +177,14 @@ const CHRONIC_PREFIXES = [
   'K21', 'K50', 'K51', 'K58', 'K70', 'K73', 'K74', 'K75', 'K76', 'K86',
   'L20', 'L40', 'M05', 'M06', 'M08', 'M10', 'M15', 'M16', 'M17', 'M18', 'M19', 'M32', 'M33', 'M34', 'M35', 'M45', 'M79.7', 'M80', 'M81',
   'N18', 'N40', 'Q2', 'Z21', 'Z94', 'Z95', 'Z99.2',
+  // Antecedentes importantes aunque ya no estén activos: también quedan fijos
+  'A15', 'A16', 'A17', 'A18', 'A19', 'B90', 'I21', 'I22', 'I26', 'I63', 'I64', 'G45',
+  'Z85', 'Z86', 'Z87', 'Z88', 'Z90', 'Z92', 'Z96', 'Z98',
 ];
+/** Un diagnóstico de hoy queda fijo si el médico lo marcó crónico o, sin marcar, si su código es de enfermedad crónica. */
+export function dxIsChronic(d: { code?: string; chronic?: boolean }): boolean {
+  return d.chronic ?? isChronicCode(d.code);
+}
 export function isChronicCode(code?: string): boolean {
   const c = (code || '').trim().toUpperCase();
   return !!c && CHRONIC_PREFIXES.some(p => c.startsWith(p));

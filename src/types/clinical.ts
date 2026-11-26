@@ -51,6 +51,7 @@ export interface ProcedureCost {
 export interface ClinicalDiagnosis {
   code: string;
   name: string;
+  chronic?: boolean; // crónico o antecedente importante (queda fijo); sin marcar = según el código
 }
 
 export interface ConsultationRecord {
