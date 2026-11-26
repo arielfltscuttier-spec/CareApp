@@ -147,6 +147,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <input type="checkbox" className="mt-0.5 accent-fuchsia-600" checked={!!form.aesthetic} onChange={e => set({ aesthetic: e.target.checked })} />
               <span><b>Hago procedimientos estéticos</b> (rellenos, toxina botulínica…). Agrega la "Ficha estética" en la ficha de cada paciente, con presupuesto, anamnesis, consentimiento y la cara para marcar a mano.</span>
             </label>
+            <label className="flex items-start gap-2 text-sm bg-teal-50/60 border border-teal-200 rounded-xl p-3 cursor-pointer">
+              <input type="checkbox" className="mt-0.5 accent-teal-700" checked={!!form.researchMode} onChange={e => set({ researchMode: e.target.checked })} />
+              <span><b>Hago estudios científicos con mis pacientes.</b> Agrega en la consulta y en la internación la "Ficha basal" y los "Datos para el estudio" (dolor, Glasgow, días de evolución…), y en Inicio el panel "Mi estudio" con el Excel anónimo. Si lo desmarca, lo cargado no se borra: solo se oculta.</span>
+            </label>
             <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3">
               <InsurersEditor value={form.insurers || []} onChange={v => set({ insurers: v })} />
             </div>

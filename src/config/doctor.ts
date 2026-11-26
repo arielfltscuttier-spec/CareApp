@@ -48,6 +48,25 @@ export interface DoctorProfile {
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
   country?: CountryCode;      // país donde atiende (textos legales sugeridos)
   aesthetic?: boolean;        // usa fichas de estética (rellenos, toxina botulínica…)
+  researchMode?: boolean;     // hace estudios científicos (sin definir = todavía no se le preguntó)
+  researchPlan?: ResearchPlan; // lo básico de su estudio
+}
+
+/** Lo básico de un estudio con los propios pacientes. */
+export interface ResearchPlan {
+  question?: string;          // pregunta de investigación
+  population?: string;        // P: a quiénes
+  exposure?: string;          // I/E: intervención o exposición
+  comparison?: string;        // C: contra qué
+  outcome?: string;           // O: desenlace
+  design?: string;            // tipo de estudio
+  cie10?: string;             // diagnósticos que entran (CIE-10)
+  from?: string; to?: string; // período (aaaa-mm-dd)
+  inclusion?: string; exclusion?: string;
+  variables?: string[];       // grupos de datos que va a juntar
+  ethics?: string[];          // pasos de ética cumplidos
+  sample?: string;            // tamaño de muestra buscado
+  updatedAt?: string;
 }
 
 export type CountryCode = 'PY' | 'BR' | 'OTRO';

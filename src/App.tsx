@@ -11,6 +11,7 @@ import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
+import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
@@ -164,6 +165,8 @@ function DoctorApp() {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
   const [showResearch, setShowResearch] = useState(false);
+  const [showPlan, setShowPlan] = useState(false);
+  const [askResearch, setAskResearch] = useState(false);
   // Plantillas de documentos y especialidad elegida (se guardan en la configuración y se sincronizan)
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -710,7 +713,7 @@ function DoctorApp() {
                   { title: 'Internación', desc: 'Evolución diaria, indicaciones, alta, epicrisis y pre-quirúrgico.', Icon: BedDouble, go: () => openHospital() },
                   { title: 'Agenda', desc: 'Turnos con hora o por orden de llegada, horarios por lugar y recordatorio por WhatsApp.', Icon: CalendarDays, go: () => setActiveModule('agenda') },
                   { title: 'Cobros de seguros', desc: 'Planillas por seguro y lugar: lo pendiente y lo cobrado, en Excel o impreso.', Icon: Receipt, go: () => setActiveModule('billing') },
-                  { title: 'Estudios científicos', desc: 'Base anónima en Excel (PAC-001) con la ficha basal, signos, laboratorio y desenlaces, filtrada por fecha y CIE-10.', Icon: FlaskConical, go: () => setShowResearch(true) },
+                  { title: 'Estudios científicos', desc: settings.researchMode ? 'Su estudio: pregunta, quiénes entran, qué datos junta y ética. Base anónima en Excel (PAC-001).' : 'Desactivado. Tóquelo si quiere hacer estudios con sus pacientes.', Icon: FlaskConical, go: () => (settings.researchMode ? setShowPlan(true) : setAskResearch(true)) },
                 ].map(m => (
                   <button
                     key={m.title}
@@ -818,6 +821,19 @@ function DoctorApp() {
           />
         )}
 
+        {(askResearch || (loadState === 'ready' && settings.researchMode === undefined && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current))) && (
+          <ResearchIntro onAnswer={yes => {
+            persist({ settings: { ...settingsRef.current, researchMode: yes } });
+            setAskResearch(false);
+            if (yes) setShowPlan(true);
+            else notify('Listo. Si cambia de idea, lo activa en Configuración.', 'info');
+          }} />
+        )}
+        {showPlan && (
+          <ResearchPlanModal patients={patients} profile={settings} onClose={() => setShowPlan(false)}
+            onSave={plan => { persist({ settings: { ...settingsRef.current, researchPlan: plan } }); setShowPlan(false); notify('Estudio guardado.', 'success'); }}
+            onExport={() => { setShowPlan(false); setShowResearch(true); }} />
+        )}
         {showResearch && <ResearchExportModal patients={patients} profile={settings} onClose={() => setShowResearch(false)} notify={notify} />}
 
         <CalculatorsPanel onSaveProfile={p => persist({ settings: p })} />
