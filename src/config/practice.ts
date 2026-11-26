@@ -18,6 +18,7 @@ export interface Coverage {
   home?: number;      // visita domiciliaria (0 o vacío = igual que la consulta)
   tele?: number;      // consulta telemática (0 o vacío = igual que la consulta)
   paysLater: boolean; // lo paga el seguro después: entra en la planilla de control
+  inpatientDay?: number; // honorario por día de internación (seguros)
 }
 
 export interface WorkSchedule {
@@ -54,16 +55,32 @@ export function defaultPlaceSettings(profile: DoctorProfile, placeId: string): P
   };
 }
 
-export function placeSettings(profile: DoctorProfile, placeId: string | null | undefined): PlaceSettings {
+const sameName = (a?: string, b?: string) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+
+/**
+ * Ajustes de un lugar. En los lugares privados se suman los seguros cargados en Configuración
+ * (salvo que ese lugar ya tenga uno con el mismo nombre y su propio precio).
+ * withInsurers = false devuelve solo lo propio del lugar (para editarlo).
+ */
+export function placeSettings(profile: DoctorProfile, placeId: string | null | undefined, withInsurers = true): PlaceSettings {
   const id = placeId || PERSONAL_PLACE;
   const s = profile.places?.[id];
   const base = defaultPlaceSettings(profile, id);
-  if (!s) return base;
-  return {
+  const own: PlaceSettings = !s ? base : {
     kind: s.kind === 'publico' ? 'publico' : 'privado',
     coverages: Array.isArray(s.coverages) ? s.coverages : base.coverages,
     schedules: Array.isArray(s.schedules) ? s.schedules : [],
   };
+  if (!withInsurers || own.kind === 'publico') return own;
+  const extra = (profile.insurers || []).filter(i => i.name.trim() && !own.coverages.some(c => sameName(c.name, i.name)));
+  return extra.length ? { ...own, coverages: [...own.coverages, ...extra] } : own;
+}
+
+/** Busca el precio por día de internación de un seguro por su nombre (Configuración o algún lugar). */
+export function findInsurer(profile: DoctorProfile, name: string | undefined): Coverage | undefined {
+  if (!name?.trim()) return undefined;
+  const all = [...(profile.insurers || []), ...Object.values(profile.places || {}).flatMap(p => p?.coverages || [])];
+  return all.find(c => sameName(c.name, name) && c.inpatientDay) || all.find(c => sameName(c.name, name));
 }
 
 export function placeName(profile: DoctorProfile, placeId: string | null | undefined): string {

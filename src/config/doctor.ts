@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { PlaceSettings } from './practice';
+import type { Coverage, PlaceSettings } from './practice';
 
 /** Membrete de una institución (sanatorio, hospital). El membrete "Personal" es el del propio médico. */
 export interface Letterhead {
@@ -40,6 +40,7 @@ export interface DoctorProfile {
   legalFooter: string; // línea legal al pie del certificado laboral
   letterheads: Letterhead[];
   places: Record<string, PlaceSettings>;
+  insurers?: Coverage[]; // seguros médicos con sus precios (valen en todos los lugares privados)
   docTemplates?: import('../data/docTemplates').CustomDocTemplate[]; // plantillas de documentos propias
   docSpecialty?: string; // especialidad elegida para filtrar documentos
   staff?: StaffMember[];  // secretarias con acceso al archivo compartido del consultorio

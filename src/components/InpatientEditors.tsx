@@ -46,13 +46,14 @@ export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; i
       </>}
     >
       <datalist id="lh-names">{(profile.letterheads || []).map(l => <option key={l.id} value={l.name} />)}</datalist>
+      <datalist id="ins-names">{['Particular', ...(profile.insurers || []).map(i => i.name)].filter(Boolean).map(n => <option key={n} value={n} />)}</datalist>
       <div className="bg-white border rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="col-span-2 md:col-span-4 text-sm"><b>{patient.fullName}</b> — C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''}{patient.allergies ? <span className="text-red-600 font-bold"> · Alergias: {patient.allergies}</span> : null}</div>
         <div><label className={labelCls}>Fecha de ingreso</label><DmyDate value={a.date} onChange={v => patch({ date: v })} /></div>
         <div><label className={labelCls}>Hora</label><input type="time" className={inputCls} value={a.time} onChange={e => patch({ time: e.target.value })} /></div>
         <div className="col-span-2"><label className={labelCls}>Sanatorio / hospital</label><input list="lh-names" className={inputCls} value={a.sanatorium} onChange={e => patch({ sanatorium: e.target.value })} /></div>
         <div><label className={labelCls}>Habitación / sala / cama</label><input className={inputCls} value={a.room} onChange={e => patch({ room: e.target.value })} /></div>
-        <div><label className={labelCls}>Seguro</label><input className={inputCls} value={a.insurance} onChange={e => patch({ insurance: e.target.value })} /></div>
+        <div><label className={labelCls}>Seguro</label><input list="ins-names" className={inputCls} value={a.insurance} placeholder="Elija o escriba" onChange={e => patch({ insurance: e.target.value })} /></div>
         <div><label className={labelCls}>N° de registro</label><input className={inputCls} value={a.registry} onChange={e => patch({ registry: e.target.value })} /></div>
         <div><label className={labelCls}>Familiar responsable</label><input className={inputCls} value={a.familyContact} onChange={e => patch({ familyContact: e.target.value })} /></div>
         <div className="col-span-2 md:col-span-4"><label className={labelCls}>Motivo de internación</label><textarea rows={2} className={inputCls} value={a.reason} onChange={e => patch({ reason: e.target.value })} /></div>

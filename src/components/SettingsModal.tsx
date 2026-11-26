@@ -4,6 +4,7 @@ import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../conf
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
 import { StaffSettings } from './StaffSettings';
+import { InsurersEditor } from './InsurersEditor';
 
 interface SettingsModalProps {
   profile: DoctorProfile;
@@ -29,7 +30,7 @@ const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none foc
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify, focus }) => {
   useEffect(() => {
-    if (focus === 'ia') setTimeout(() => document.getElementById('ajustes-ia')?.scrollIntoView({ block: 'start' }), 50);
+    if (focus === 'ia' || focus === 'seguros') setTimeout(() => document.getElementById(`ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
   }, [focus]);
   const [form, setForm] = useState<DoctorProfile>(profile);
   const [busy, setBusy] = useState(false);
@@ -146,6 +147,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <input type="checkbox" className="mt-0.5 accent-fuchsia-600" checked={!!form.aesthetic} onChange={e => set({ aesthetic: e.target.checked })} />
               <span><b>Hago procedimientos estéticos</b> (rellenos, toxina botulínica…). Agrega la "Ficha estética" en la ficha de cada paciente, con presupuesto, anamnesis, consentimiento y la cara para marcar a mano.</span>
             </label>
+            <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3">
+              <InsurersEditor value={form.insurers || []} onChange={v => set({ insurers: v })} />
+            </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Línea legal en la cabecera del certificado laboral" hint="Verifique que la normativa citada sea la que usted necesita.">
                 <input className={inputCls} value={form.legalHeader} onChange={e => set({ legalHeader: e.target.value })} />

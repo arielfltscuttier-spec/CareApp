@@ -9,6 +9,7 @@ import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
+import { findInsurer, formatGs } from '../config/practice';
 import { ddi, parseDmy, safeFileName, todayStr } from '../utils/format';
 import { EntryModal, OrdersModal, cloneOrders, ordersCount } from './OrdersEditor';
 import { DocumentModal } from './DocumentModal';
@@ -322,6 +323,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     const prevOrders = prevDay ? ordersOf(a, prevDay.key) : undefined;
     const active = a.status === 'active';
     const todayDay = active ? ddi(a.date, todayStr()) : null;
+    // Honorarios de internación: días desde el ingreso hasta el alta (o hoy) × lo que paga el seguro por día.
+    const insurer = findInsurer(profile, a.insurance);
+    const billDays = Math.max(1, ddi(a.date, a.discharge?.date || todayStr()) ?? 1);
     const card = 'bg-white border border-slate-200 rounded-xl p-4 space-y-2';
     const btn = 'text-xs font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5';
     return (
@@ -335,6 +339,11 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
                 {a.sanatorium || 'Sin sanatorio'}{a.room ? ` · Hab. ${a.room}` : ''}{a.insurance ? ` · ${a.insurance}` : ''}{a.registry ? ` · Reg. ${a.registry}` : ''} · Ingreso: {a.date} {a.time}{todayDay !== null ? ` · Hoy es el día ${todayDay}` : ''}
               </div>
               <div className="text-xs text-slate-700 mt-1"><b>Diagnósticos:</b> {a.diagnoses.join('; ') || '—'}</div>
+              {insurer?.inpatientDay ? (
+                <div className="text-xs text-teal-800 bg-teal-50 rounded-lg px-2 py-1 mt-1 inline-block">
+                  <b>Honorarios {insurer.name}:</b> {billDays} {billDays === 1 ? 'día' : 'días'} × {formatGs(insurer.inpatientDay)} = <b>{formatGs(billDays * insurer.inpatientDay)}</b>{active ? ' (hasta hoy)' : ''}
+                </div>
+              ) : null}
               {p.allergies ? <div className="text-xs text-red-700 font-bold mt-1">Alergias: {p.allergies}</div> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">

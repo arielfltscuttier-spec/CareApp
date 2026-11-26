@@ -1140,7 +1140,7 @@ const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfil
                 {ps.coverages.map(c => <option key={c.id} value={c.id}>{c.name || 'Sin nombre'}{c.paysLater ? ' (paga después)' : ''}</option>)}
               </select>
             ) : (
-              <p className="text-xs text-slate-500 pt-2">Sin precios cargados para este lugar (se configuran en el lugar de trabajo).</p>
+              <p className="text-xs text-slate-500 pt-2">Sin precios cargados. Los seguros se agregan en Configuración → "Seguros médicos y lo que pagan".</p>
             )}
           </div>
         )}

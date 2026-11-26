@@ -245,7 +245,7 @@ export const PlaceEditor: React.FC<{
 }> = ({ profile, placeId, initialTab = 'membrete', onSave, onClose, notify }) => {
   const [form, setForm] = useState<DoctorProfile>(profile);
   const [tab, setTab] = useState<'membrete' | 'atencion'>(initialTab);
-  const practice = placeSettings(form, placeId);
+  const practice = placeSettings(form, placeId, false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isPersonal = placeId === PERSONAL_ID;
   const lh = form.letterheads.find(l => l.id === placeId);
