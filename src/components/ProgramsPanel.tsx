@@ -41,7 +41,7 @@ const show = (f: FieldDef, raw: unknown): string => {
   if (Array.isArray(raw)) return raw.map(x => x.split(' (')[0]).join(', ');
   if (f.type === 'date') return shortDate(String(raw));
   if (f.type === 'choice') return String(raw).split(' ·')[0];
-  return String(raw) + (f.type === 'number' && f.unit ? ` ${f.unit}` : '');
+  return String(raw) + (f.type === 'number' && f.unit && !/[–,]/.test(f.unit) ? ` ${f.unit}` : '');
 };
 
 interface Props {
@@ -108,7 +108,7 @@ export const ProgramsPanel: React.FC<Props> = ({ patient, onSave, onSavePrograms
 };
 
 const ProgramCard: React.FC<{ def: ProgramDef; byDx: boolean; patient: Patient; onNew: () => void; onEdit: (f: FollowUp) => void; onHide: () => void }> = ({ def, byDx, patient, onNew, onEdit, onHide }) => {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [hist, setHist] = useState(false);
   const fus = followupsOf(patient, def.key);
   const last = fus.at(-1);
@@ -136,6 +136,12 @@ const ProgramCard: React.FC<{ def: ProgramDef; byDx: boolean; patient: Patient; 
           <button type="button" onClick={onHide} className="p-1.5 text-slate-400 hover:text-slate-700" title="Quitar este seguimiento" aria-label={`Quitar ${def.title}`}><X size={15} /></button>
         </div>
       </div>
+      {!open && comp.length > 0 && (
+        <button type="button" onClick={() => setOpen(true)} className="flex flex-wrap gap-1.5 text-left" aria-label={`Ver ${def.title}`}>
+          {comp.map(c => <span key={c.key} className={`text-[11px] rounded-md border px-2 py-0.5 ${CHIP[c.level || 'none']}`}>{c.label}: <b>{c.value}</b></span>)}
+          {tips.length > 0 && <span className="text-[11px] rounded-md border px-2 py-0.5 bg-amber-50 border-amber-200 text-amber-900"><Lightbulb size={11} className="inline -mt-0.5" /> {tips.length} sugerencia{tips.length > 1 ? 's' : ''}</span>}
+        </button>
+      )}
       {open && (
         <>
           {(comp.length > 0 || summary.length > 0) && (

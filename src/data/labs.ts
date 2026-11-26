@@ -48,11 +48,18 @@ export const LAB_DEFS: LabDef[] = [
   { key: 'wbc', label: 'Glóbulos blancos', unit: '/mm³', group: 'Sangre', low: 4000, high: 11000 },
   { key: 'plt', label: 'Plaquetas', unit: '/mm³', group: 'Sangre', low: 150000, high: 450000 },
   { key: 'pcr', label: 'PCR', unit: 'mg/L', group: 'Sangre', high: 5, ref: '< 5' },
+  { key: 'vsg', label: 'VSG (eritrosedimentación)', unit: 'mm/h', group: 'Sangre', high: 20, highF: 30, ref: 'H < 20 · M < 30' },
+  { key: 'inr', label: 'INR', unit: '', group: 'Sangre', ref: '2–3 si toma warfarina o acenocumarol', decimals: 1 },
+  { key: 'eos', label: 'Eosinófilos', unit: '/µL', group: 'Sangre', high: 500 },
+  // Corazón
+  { key: 'ntprobnp', label: 'NT-proBNP', unit: 'pg/mL', group: 'Corazón', high: 125, ref: '< 125 (descarta IC crónica)' },
   // Hígado y otros
   { key: 'got', label: 'TGO (AST)', unit: 'U/L', group: 'Hígado y otros', high: 40 },
   { key: 'gpt', label: 'TGP (ALT)', unit: 'U/L', group: 'Hígado y otros', high: 41 },
   { key: 'alb', label: 'Albúmina', unit: 'g/dL', group: 'Hígado y otros', low: 3.5, high: 5, decimals: 1 },
   { key: 'tsh', label: 'TSH', unit: 'µUI/mL', group: 'Hígado y otros', low: 0.4, high: 4.5, decimals: 2 },
+  { key: 't4l', label: 'T4 libre', unit: 'ng/dL', group: 'Hígado y otros', low: 0.8, high: 1.8, decimals: 2 },
+  { key: 'atpo', label: 'Anti-TPO', unit: 'UI/mL', group: 'Hígado y otros', high: 35, ref: '< 35' },
   { key: 'b12', label: 'Vitamina B12', unit: 'pg/mL', group: 'Hígado y otros', low: 200, high: 900 },
   { key: 'vitd', label: 'Vitamina D', unit: 'ng/mL', group: 'Hígado y otros', low: 30, ref: '≥ 30' },
   { key: 'pth', label: 'PTH', unit: 'pg/mL', group: 'Hígado y otros', low: 15, high: 65 },
