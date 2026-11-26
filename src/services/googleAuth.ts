@@ -35,6 +35,82 @@ interface Token {
 let token: Token | null = readStoredToken();
 let scriptPromise: Promise<void> | null = null;
 
+// ---------------------------------------------------------------------------
+// iPhone / iPad y app instalada en la pantalla de inicio: la ventanita de Google
+// no puede devolver el permiso a la app (se pierde y parece que "se desconecta").
+// Ahí se usa el ingreso por redirección: se va a Google en la misma pestaña y se vuelve.
+// ---------------------------------------------------------------------------
+const LS_STATE = 'careapp_oauth_state';
+const SS_RETURNED = 'careapp_oauth_returned';
+
+export function usesRedirectLogin(): boolean {
+  try {
+    const ua = navigator.userAgent || '';
+    const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && (navigator as any).maxTouchPoints > 1);
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || Boolean((navigator as any).standalone);
+    return ios || standalone;
+  } catch {
+    return false;
+  }
+}
+
+function startRedirectLogin(): void {
+  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try { localStorage.setItem(LS_STATE, state); } catch { /* ignorar */ }
+  const params = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: window.location.origin + '/',
+    response_type: 'token',
+    scope: SCOPES,
+    include_granted_scopes: 'true',
+    state,
+    prompt: savedEmail() ? 'select_account' : 'consent',
+  });
+  if (savedEmail()) params.set('login_hint', savedEmail());
+  window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+}
+
+/** Al volver de Google (redirección) guarda el permiso que viene en la dirección y la limpia. */
+function consumeRedirect(): void {
+  try {
+    const hash = window.location.hash || '';
+    if (!/access_token=|error=/.test(hash)) return;
+    const q = new URLSearchParams(hash.slice(1));
+    const expected = localStorage.getItem(LS_STATE);
+    localStorage.removeItem(LS_STATE);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (!expected || q.get('state') !== expected) return;
+    const at = q.get('access_token');
+    if (at) {
+      const t = { access_token: at, expires_at: Date.now() + Number(q.get('expires_in') || 3600) * 1000 };
+      token = t;
+      sessionStorage.setItem(SS_TOKEN, JSON.stringify(t));
+      sessionStorage.setItem(SS_RETURNED, '1');
+    } else if (q.get('error')) {
+      sessionStorage.setItem(SS_RETURNED, 'error:' + q.get('error'));
+    }
+  } catch {
+    /* ignorar */
+  }
+}
+consumeRedirect();
+
+/** ¿Se acaba de volver de Google? (una sola vez). Devuelve '' si no, '1' si trajo permiso, 'error:…' si falló. */
+export function takeRedirectResult(): string {
+  try {
+    const v = sessionStorage.getItem(SS_RETURNED) || '';
+    sessionStorage.removeItem(SS_RETURNED);
+    return v;
+  } catch {
+    return '';
+  }
+}
+
+/** Carga por adelantado el script de Google, así la ventanita se abre en el mismo toque. */
+export function preloadGoogle(): void {
+  if (!usesRedirectLogin() && GOOGLE_CLIENT_ID) loadScript().catch(() => undefined);
+}
+
 function readStoredToken(): Token | null {
   try {
     const raw = sessionStorage.getItem(SS_TOKEN);
@@ -118,6 +194,10 @@ export async function getAccessToken(interactive: boolean): Promise<string> {
   if (hasValidToken()) return token!.access_token;
   if (!interactive) throw new NeedsLoginError();
   if (!GOOGLE_CLIENT_ID) throw new Error('Falta configurar VITE_GOOGLE_CLIENT_ID (ver LEEME).');
+  if (usesRedirectLogin()) {
+    startRedirectLogin();
+    return new Promise<string>(() => undefined); // la página se va a Google y vuelve
+  }
   await loadScript();
   const google = (window as any).google;
   return new Promise<string>((resolve, reject) => {

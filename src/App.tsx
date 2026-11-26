@@ -31,7 +31,7 @@ import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
 import { DriveSync, RemoteChanges, SyncStatus } from './services/driveSync';
-import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut } from './services/googleAuth';
+import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
 import { backfillPatient } from './utils/episodes';
@@ -552,7 +552,7 @@ function DoctorApp() {
               /* ignorar */
             }
             // Renovar el permiso de Google aprovechando el toque (si venció).
-            if (googleConfigured() && savedEmail() && !hasValidToken() && navigator.onLine) {
+            if (googleConfigured() && savedEmail() && !hasValidToken() && navigator.onLine && !usesRedirectLogin()) {
               getAccessToken(true).catch(() => undefined);
             }
             setWorkplace(id);

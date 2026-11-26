@@ -3,7 +3,7 @@ import { LogoMark } from './Logo';
 import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, LogOut, Loader2, ShieldCheck } from 'lucide-react';
 import type { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
-import { fetchEmail, getAccessToken, savedEmail } from '../services/googleAuth';
+import { fetchEmail, getAccessToken, hasValidToken, preloadGoogle, savedEmail, takeRedirectResult } from '../services/googleAuth';
 import { PracticeEditor } from './PracticeEditor';
 import { placeSettings } from '../config/practice';
 import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBiometrics } from '../services/appLock';
@@ -53,6 +53,15 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [error, setError] = useState('');
   const [step, setStep] = useState<'login' | 'bio'>('login');
   const [email, setEmail] = useState('');
+
+  useEffect(() => {
+    preloadGoogle();
+    // Volvió de Google por redirección (iPhone, app instalada): seguir solo.
+    const back = takeRedirectResult();
+    if (back === '1' && hasValidToken()) void login();
+    else if (back.startsWith('error:')) setError(back.includes('access_denied') ? 'No se dio permiso en Google. Vuelva a intentarlo y acepte los permisos.' : `Google respondió: ${back.slice(6)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const login = async () => {
     setBusy(true);
