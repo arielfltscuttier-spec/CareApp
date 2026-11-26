@@ -24,6 +24,8 @@ import { AttachmentsPanel } from './AttachmentsPanel';
 import { AestheticPanel } from './AestheticPanel';
 import type { AestheticRecord } from '../types/aesthetic';
 import type { LabResult, PatientTargets } from '../data/labs';
+import type { FollowUp } from '../data/programs';
+import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel } from './LabEvolutionPanel';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
@@ -658,6 +660,14 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, labResults: list, updatedAt: new Date().toISOString() } : p)));
   };
+  const saveFollowups = (list: FollowUp[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, followups: list, updatedAt: new Date().toISOString() } : p)));
+  };
+  const savePrograms = (v: { on?: string[]; off?: string[] }) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, programs: v, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveTargets = (t: PatientTargets) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, targets: t, updatedAt: new Date().toISOString() } : p)));
@@ -860,6 +870,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
 
         <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />
+
+        <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />
 
         <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
 
