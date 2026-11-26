@@ -33,7 +33,7 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
-import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
+import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText, isChronicCode, isStandingAntecedent } from '../utils/episodes';
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
@@ -557,8 +557,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       const t = medsFor(dxKey({ code: a.code, name: a.name }));
       return t ? { ...a, treatment: true, medication: t } : a;
     });
+    // Solo las enfermedades crónicas pasan a antecedentes; lo agudo queda en la consulta (consultas anteriores).
     draft.diagnoses.forEach(dx => {
-      if (!ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
+      if (isChronicCode(dx.code) && !ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
         const t = medsFor(dxKey(dx));
         ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!t, medication: t, dxDate: rec.date }];
       }
@@ -731,7 +732,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const dxOptions = (() => {
     const seen = new Set<string>();
     const out: { key: string; label: string }[] = [];
-    for (const d of draft ? [...draft.diagnoses, ...draft.activeAntecedents.filter(a => a.name.trim())] : []) {
+    for (const d of draft ? [...draft.diagnoses, ...draft.activeAntecedents.filter(a => a.name.trim() && isStandingAntecedent(a))] : []) {
       const key = dxKey({ code: d.code, name: d.name });
       if (seen.has(key)) continue;
       seen.add(key);
@@ -869,11 +870,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           {(patient.antecedents || patient.structuredAntecedents.length > 0) && (
             <div className="mt-3 text-sm text-slate-700">
               <b>Antecedentes:</b> {patient.antecedents}
-              {patient.structuredAntecedents.length > 0 && (
+              {patient.structuredAntecedents.length > 0 && (<>
                 <ul className="list-disc ml-5 mt-1">
-                  {patient.structuredAntecedents.map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
+                  {patient.structuredAntecedents.filter(isStandingAntecedent).map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
                 </ul>
-              )}
+                  {patient.structuredAntecedents.some(a => !isStandingAntecedent(a)) && <p className="text-xs text-slate-500 mt-1">Además, {patient.structuredAntecedents.filter(a => !isStandingAntecedent(a)).length} episodio(s) agudo(s) anterior(es): están en las consultas anteriores.</p>}
+              </>)}
             </div>
           )}
           {patient.history.some(h => (h.studyResults || []).some(x => x.content)) && (
@@ -972,11 +974,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
       )}
 
-      {(patient.structuredAntecedents || []).some(a => a.treatment && a.medication) && (
+      {(patient.structuredAntecedents || []).some(a => a.treatment && a.medication && isStandingAntecedent(a)) && (
         <div className="bg-teal-50 border border-teal-200 text-teal-950 rounded-lg px-3 py-2 text-xs" data-testid="tratamientos-actuales">
           <b>Tratamientos que recibe:</b>
           <ul className="mt-0.5 space-y-0.5">
-            {(patient.structuredAntecedents || []).filter(a => a.treatment && a.medication).map((a, i) => <li key={i}>• <b>{a.name}</b> en tratamiento con {a.medication}{adherenceText(a.adherence)}</li>)}
+            {(patient.structuredAntecedents || []).filter(a => a.treatment && a.medication && isStandingAntecedent(a)).map((a, i) => <li key={i}>• <b>{a.name}</b> en tratamiento con {a.medication}{adherenceText(a.adherence)}</li>)}
           </ul>
         </div>
       )}
@@ -1018,7 +1020,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm">Antecedentes activos</h3>
-        <p className="text-[11px] text-slate-500">Los diagnósticos que usted guarda en cada consulta pasan solos a esta lista (con la fecha y el tratamiento). Agregue o elimine los que el paciente no le haya referido o haya consultado en otro lugar.</p>
+        <p className="text-[11px] text-slate-500">Las enfermedades crónicas que usted diagnostica pasan solas a esta lista, con su tratamiento. Lo agudo (resfrío, diarrea, vértigo…) queda solo en las consultas anteriores. Si algo debe quedar siempre a la vista, márquelo «Crónico / fijo».</p>
         <AntecedentsEditor value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} learned={learned} onLearn={learn} />
       </section>
 
@@ -1027,7 +1029,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
-        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar pasan a «Antecedentes activos» con la fecha de hoy y los medicamentos que usted marque para cada uno en la receta.</p>
+        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar, las enfermedades crónicas (HTA, diabetes, EPOC, asma…) pasan a «Antecedentes activos» con los medicamentos que usted marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
         <div className="flex flex-wrap gap-2">
           {draft.diagnoses.map((d, i) => (

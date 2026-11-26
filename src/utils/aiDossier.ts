@@ -2,7 +2,7 @@ import type { Patient, ConsultationRecord, VitalSigns, StructuredAntecedent, Cli
 import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import type { Admission, DayOrders, EvolutionSystems } from '../types/hospital';
 import { ddi } from './format';
-import { dxKey, recurrences, treatmentDays } from './episodes';
+import { dxKey, isStandingAntecedent, recurrences, treatmentDays } from './episodes';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, shortDate } from '../data/labs';
 import { activePrograms, contextFor, followupsOf } from '../data/programs';
 
@@ -11,13 +11,15 @@ import { activePrograms, contextFor, followupsOf } from '../data/programs';
 const line = (label: string, v?: string | number | null) => (v !== undefined && v !== null && String(v).trim() ? `${label}: ${String(v).trim()}\n` : '');
 
 export function antecedentsText(ants: StructuredAntecedent[], free?: string): string {
-  const list = (ants || []).filter(a => a.name);
+  const all = (ants || []).filter(a => a.name);
+  const list = all.filter(isStandingAntecedent);
+  const past = all.filter(a => !isStandingAntecedent(a));
   const out = list.map(a => {
     const bits = [a.code ? `CIE-10 ${a.code}` : '', a.time ? `evolución ${a.time}` : '', a.dxDate ? `diagnosticado ${a.dxDate}` : '',
       a.treatment ? `en tratamiento${a.medication ? ': ' + a.medication : ''}${a.adherence ? ` (cumplimiento ${a.adherence.toLowerCase()})` : ''}` : ''].filter(Boolean);
     return `- ${a.name}${bits.length ? ' (' + bits.join('; ') + ')' : ''}`;
-  }).join('\n');
-  return (out || '- Sin antecedentes estructurados') + (free && free.trim() ? `\nOtros antecedentes (texto libre): ${free.trim()}` : '');
+  }).join('\n') + (past.length ? `\nEpisodios agudos anteriores (ya resueltos): ${past.map(a => `${a.name}${a.dxDate ? ` (${a.dxDate})` : ''}`).join('; ')}` : '');
+  return (out.trim() || '- Sin antecedentes estructurados') + (free && free.trim() ? `\nOtros antecedentes (texto libre): ${free.trim()}` : '');
 }
 
 function vitalsText(v: Partial<VitalSigns> | undefined): string {

@@ -161,3 +161,30 @@ export function backfillPatient(p: Patient): Patient {
   });
   return { ...p, structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], Array.from(map.values())), antecedentsBackfilled: true };
 }
+
+// ---------------------------------------------------------------
+// Enfermedades crónicas: quedan fijas en "Antecedentes activos".
+// Lo agudo (gripe, vértigo, diarrea…) queda solo en las consultas anteriores.
+// ---------------------------------------------------------------
+const CHRONIC_PREFIXES = [
+  'B18', 'B20', 'B21', 'B22', 'B23', 'B24', 'B57', 'C', 'D56', 'D57', 'D61', 'D66', 'D67', 'D68',
+  'E0', 'E10', 'E11', 'E12', 'E13', 'E14', 'E2', 'E3', 'E66', 'E78', 'E79', 'E84',
+  'F00', 'F01', 'F02', 'F03', 'F2', 'F31', 'F32', 'F33', 'F41', 'F7', 'F84', 'F90',
+  'G20', 'G21', 'G30', 'G31', 'G35', 'G40', 'G43', 'G47.3', 'G6', 'G70', 'G80',
+  'H35.3', 'H40', 'H90', 'H91',
+  'I05', 'I06', 'I07', 'I08', 'I09', 'I10', 'I11', 'I12', 'I13', 'I15', 'I20', 'I25', 'I27', 'I34', 'I35', 'I36', 'I37', 'I42', 'I48', 'I50', 'I69', 'I70', 'I73', 'I83',
+  'J30', 'J41', 'J42', 'J43', 'J44', 'J45', 'J47', 'J84', 'J96.1',
+  'K21', 'K50', 'K51', 'K58', 'K70', 'K73', 'K74', 'K75', 'K76', 'K86',
+  'L20', 'L40', 'M05', 'M06', 'M08', 'M10', 'M15', 'M16', 'M17', 'M18', 'M19', 'M32', 'M33', 'M34', 'M35', 'M45', 'M79.7', 'M80', 'M81',
+  'N18', 'N40', 'Q2', 'Z21', 'Z94', 'Z95', 'Z99.2',
+];
+export function isChronicCode(code?: string): boolean {
+  const c = (code || '').trim().toUpperCase();
+  return !!c && CHRONIC_PREFIXES.some(p => c.startsWith(p));
+}
+/** Se muestra fijo: crónico (marcado o por código) o cargado a mano como antecedente (sin fecha de diagnóstico de una consulta). */
+export function isStandingAntecedent(a: StructuredAntecedent): boolean {
+  if (a.chronic !== undefined) return a.chronic;
+  if (isChronicCode(a.code)) return true;
+  return !a.dxDate; // agregado a mano (cirugías, alergias, otros): queda
+}

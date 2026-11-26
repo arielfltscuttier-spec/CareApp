@@ -23,6 +23,7 @@ export interface StructuredAntecedent {
   medication?: string;
   dxDate?: string; // dd/mm/aaaa: fecha en que se hizo el diagnóstico (se completa solo al guardar la consulta)
   adherence?: '' | 'Regular' | 'Irregular'; // ¿cumple regularmente el tratamiento?
+  chronic?: boolean; // el médico lo marcó como crónico (true) o agudo (false); sin marcar = según el código CIE-10
 }
 
 export interface Medication {
