@@ -115,6 +115,7 @@ export interface Patient {
   baseline?: Baseline; // ficha basal para estadística (compartida entre consulta, internación y prequirúrgico)
   attachments?: Attachment[]; // fotos y estudios adjuntos (solo los datos; el archivo va aparte)
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
+  labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;

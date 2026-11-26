@@ -196,6 +196,7 @@ export interface EncounterData {
   glasgow?: string;      // 3–15
   height?: string;       // cm (en internación; en consulta va en signos vitales)
   labs?: Partial<Record<LabKey, string>>;
+  labDate?: string;      // aaaa-mm-dd: fecha de toma de esos valores (vacío = fecha de la consulta o del ingreso)
 }
 
 export const num = (s: unknown): number | null => {

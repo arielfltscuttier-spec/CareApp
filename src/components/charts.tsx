@@ -83,3 +83,61 @@ function short(n: number) {
   if (n >= 1e3) return `${(n / 1e3).toLocaleString('es-PY', { maximumFractionDigits: 0 })} mil`;
   return String(Math.round(n));
 }
+
+/**
+ * Línea en el tiempo para un análisis (una toma por punto) con la franja de la meta o rango normal.
+ * Los puntos van separados según la fecha real, no a distancias iguales.
+ */
+export const TrendLine: React.FC<{
+  points: Array<{ date: string; label: string; value: number; color?: string }>;
+  low?: number; high?: number; unit?: string; format?: (n: number) => string; height?: number; ariaLabel: string;
+}> = ({ points, low, high, unit = '', format = n => String(n), height = 190, ariaLabel }) => {
+  const [hover, setHover] = useState<number | null>(null);
+  if (!points.length) return <p className="text-xs text-slate-500">Sin valores para graficar.</p>;
+  const W = 640, H = height, L = 44, R = 14, T = 12, B = 26;
+  const vals = points.map(p => p.value);
+  let lo = Math.min(...vals, low ?? Infinity), hi = Math.max(...vals, high ?? -Infinity);
+  if (!Number.isFinite(lo)) lo = Math.min(...vals);
+  if (!Number.isFinite(hi)) hi = Math.max(...vals);
+  const pad = (hi - lo || Math.abs(hi) || 1) * 0.12;
+  lo = Math.max(0, lo - pad); hi = hi + pad;
+  const t = (d: string) => Date.parse(d + 'T12:00:00Z');
+  const t0 = t(points[0].date), t1 = t(points[points.length - 1].date);
+  const x = (i: number) => points.length === 1 ? (L + W - R) / 2 : L + ((t(points[i].date) - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
+  const ticks = [lo, (lo + hi) / 2, hi];
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
+  const bandTop = high !== undefined ? y(Math.min(high, hi)) : T;
+  const bandBot = low !== undefined ? y(Math.max(low, lo)) : H - B;
+  const labelStep = Math.ceil(points.length / 7);
+  return (
+    <div className="relative" role="img" aria-label={ariaLabel}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
+        {(low !== undefined || high !== undefined) && <rect x={L} width={W - L - R} y={bandTop} height={Math.max(0, bandBot - bandTop)} fill="#00b894" opacity={0.1} />}
+        {ticks.map((v, i) => (
+          <g key={i}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e2e8f0" />
+            <text x={L - 6} y={y(v) + 3} textAnchor="end" fontSize="10" fill="#94a3b8">{format(Math.round(v * 10) / 10)}</text>
+          </g>
+        ))}
+        {high !== undefined && <line x1={L} x2={W - R} y1={y(high)} y2={y(high)} stroke="#00b894" strokeDasharray="4 3" />}
+        {low !== undefined && <line x1={L} x2={W - R} y1={y(low)} y2={y(low)} stroke="#00b894" strokeDasharray="4 3" />}
+        <path d={path} fill="none" stroke={SERIES[0]} strokeWidth={2} />
+        {points.map((p, i) => (
+          <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)} style={{ cursor: 'pointer' }}>
+            <circle cx={x(i)} cy={y(p.value)} r={10} fill="transparent" />
+            <circle cx={x(i)} cy={y(p.value)} r={hover === i ? 5 : 3.5} fill={p.color || SERIES[0]} stroke="#fff" strokeWidth={1.5} />
+            {i % labelStep === 0 || i === points.length - 1 ? <text x={x(i)} y={H - 8} textAnchor={points.length > 1 && i === 0 ? 'start' : points.length > 1 && i === points.length - 1 ? 'end' : 'middle'} fontSize="10" fill="#64748b">{p.label}</text> : null}
+          </g>
+        ))}
+      </svg>
+      {hover !== null && (
+        <div className="absolute top-0 bg-white border border-slate-200 shadow-lg rounded-lg px-3 py-1.5 text-xs pointer-events-none whitespace-nowrap"
+          style={{ left: `${(x(hover) / W) * 100}%`, transform: `translate(${x(hover) > W / 2 ? '-105%' : '5%'}, 0)` }}>
+          <div className="text-slate-500">{points[hover].label}</div>
+          <b className="tabular-nums text-slate-900">{format(points[hover].value)} {unit}</b>
+        </div>
+      )}
+    </div>
+  );
+};
