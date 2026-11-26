@@ -1020,8 +1020,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm">Antecedentes activos</h3>
-        <p className="text-[11px] text-slate-500">Las enfermedades crónicas que usted diagnostica pasan solas a esta lista, con su tratamiento. Lo agudo (resfrío, diarrea, vértigo…) queda solo en las consultas anteriores. Si algo debe quedar siempre a la vista, márquelo «Crónico / fijo».</p>
-        <AntecedentsEditor value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} learned={learned} onLearn={learn} />
+        <p className="text-[11px] text-slate-500">Las enfermedades crónicas que usted diagnostica pasan solas a esta lista. Lo agudo queda en las consultas anteriores. El punto verde indica que está en tratamiento; el detalle (tiempo, medicación, cumplimiento) está debajo de la receta.</p>
+        <AntecedentsEditor view="chips" value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} learned={learned} onLearn={learn} />
       </section>
 
       <BaselineEditor value={draft.baseline ?? patient.baseline} antecedents={draft.activeAntecedents} age={patientAgeYears(patient)} origin={patient.origin}
@@ -1054,6 +1054,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           </div>
         ))}
       </section>
+
+      <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify} externalCase={externalCase}
+        onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -1096,6 +1099,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           </div>
         ))}
         {draft.medications.some(m => m.drug.trim()) && dxOptions.length > 1 && <p className="text-[11px] text-slate-500">Marque a qué diagnóstico corresponde cada medicamento: así queda en sus antecedentes ("vértigo en tratamiento con betahistina") y lo ve la IA. No sale en la receta impresa.</p>}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" data-testid="antecedentes-detalle">
+        <h3 className="font-bold text-slate-900 text-sm">Antecedentes: tiempo y tratamiento</h3>
+        <p className="text-[11px] text-slate-500">Para cada antecedente: tiempo de evolución, qué toma y si cumple. Lo que marque en la receta «¿Para qué es?» se carga solo al guardar. Desmarque «Crónico / fijo» si fue algo pasajero.</p>
+        <AntecedentsEditor view="details" value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} />
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -1141,9 +1150,6 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       </section>
 
       <BillingSection draft={draft} profile={profile} onPatch={patchDraft} />
-
-      <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify} externalCase={externalCase}
-        onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
 
       <div className="flex justify-end gap-2 pb-8">
         <button onClick={() => saveConsult()} className="px-4 py-2.5 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={16} /> Guardar</button>
