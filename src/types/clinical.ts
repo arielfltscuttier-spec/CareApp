@@ -23,6 +23,7 @@ export interface StructuredAntecedent {
   medication?: string;
   dxDate?: string; // dd/mm/aaaa: fecha en que se hizo el diagnóstico (se completa solo al guardar la consulta)
   adherence?: '' | 'Regular' | 'Irregular'; // ¿cumple regularmente el tratamiento?
+  chronic?: boolean; // el médico lo marcó como crónico (true) o agudo (false); sin marcar = según el código CIE-10
 }
 
 export interface Medication {
@@ -33,6 +34,7 @@ export interface Medication {
   dose: string;
   freq: string;
   duration: string;
+  forDx?: string[]; // diagnósticos que trata (clave dxKey); no sale en la receta impresa
 }
 
 export interface StudyRequest {
@@ -49,6 +51,7 @@ export interface ProcedureCost {
 export interface ClinicalDiagnosis {
   code: string;
   name: string;
+  chronic?: boolean; // crónico o antecedente importante (queda fijo); sin marcar = según el código
 }
 
 export interface ConsultationRecord {
@@ -116,6 +119,9 @@ export interface Patient {
   attachments?: Attachment[]; // fotos y estudios adjuntos (solo los datos; el archivo va aparte)
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
   labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
+  targets?: import('../data/labs').PatientTargets; // metas propias del paciente (PA, HbA1c, LDL...)
+  followups?: import('../data/programs').FollowUp[]; // controles por enfermedad (diabetes, EPOC, ICC...)
+  programs?: { on?: string[]; off?: string[] }; // seguimientos agregados o quitados a mano
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;

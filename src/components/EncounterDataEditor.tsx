@@ -1,5 +1,6 @@
-import React from 'react';
-import { BarChart3 } from 'lucide-react';
+import React, { useState } from 'react';
+import { BarChart3, ChevronDown, ChevronRight } from 'lucide-react';
+import { useDoctor } from '../config/doctor';
 import { LAB_FIELDS, bmi, qsofa } from '../data/baseline';
 import type { EncounterData } from '../data/baseline';
 
@@ -20,7 +21,12 @@ interface Props {
 
 /** Datos de esta consulta o ingreso que sirven para estadística (todos opcionales). */
 export const EncounterDataEditor: React.FC<Props> = ({ value, onChange, weight, height, respRate, systolic, askHeight }) => {
+  const profile = useDoctor();
   const v = value || {};
+  const filled = Object.entries(v).filter(([k, x]) => k !== 'labs' && x !== '' && x !== undefined).length + Object.values(v.labs || {}).filter(x => x !== '').length;
+  const [open, setOpen] = useState(filled > 0);
+  // Solo para el médico que hace estudios científicos (se activa al empezar o en Configuración).
+  if (!profile.researchMode) return null;
   const set = (p: Partial<EncounterData>) => onChange({ ...v, ...p });
   const setLab = (k: string, val: string) => onChange({ ...v, labs: { ...(v.labs || {}), [k]: val } });
   const imc = bmi(weight, askHeight ? v.height : height);
@@ -28,7 +34,12 @@ export const EncounterDataEditor: React.FC<Props> = ({ value, onChange, weight, 
   const chip = 'rounded-lg px-2.5 py-1.5 text-xs border';
   return (
     <section className="bg-white rounded-xl border border-teal-200 p-4 space-y-3" data-testid="datos-estadistica">
-      <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5"><BarChart3 size={15} className="text-teal-700" /> Datos para estadística <span className="font-normal text-[11px] text-slate-500">(opcionales; números exactos)</span></h3>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full text-left font-bold text-slate-900 text-sm flex flex-wrap items-center gap-1.5">
+        {open ? <ChevronDown size={16} className="text-teal-700" /> : <ChevronRight size={16} className="text-teal-700" />}
+        <BarChart3 size={15} className="text-teal-700" /> Datos para el estudio científico <span className="font-normal text-[11px] text-slate-500">(opcionales; números exactos)</span>
+        {!open && filled > 0 && <span className="ml-auto text-[11px] font-bold rounded px-1.5 py-0.5 bg-teal-700 text-white">{filled} cargados</span>}
+      </button>
+      {open && <>
       <div className="flex flex-wrap items-end gap-3">
         <label className="block w-32"><span className={lbl}>Días de evolución</span><input inputMode="decimal" className={inputCls} value={v.symptomDays || ''} onChange={e => set({ symptomDays: e.target.value })} placeholder="ej.: 3" /></label>
         <label className="block w-24"><span className={lbl}>Glasgow</span><input inputMode="numeric" className={inputCls} value={v.glasgow || ''} onChange={e => set({ glasgow: e.target.value })} placeholder="3–15" /></label>
@@ -61,6 +72,7 @@ export const EncounterDataEditor: React.FC<Props> = ({ value, onChange, weight, 
           ))}
         </div>
       </div>
+      </>}
     </section>
   );
 };

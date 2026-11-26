@@ -183,8 +183,8 @@ REGLAS
    Cada medicamento con dosis CONCRETA ajustada a edad, peso si consta, función renal/hepática, embarazo y comorbilidades: "dose" (ej. "1 comp"), "freq" (ej. "cada 12 horas"), "duration" (ej. "7 días"; en internación puede ser "hasta nueva evaluación"), "qty" (unidades a dispensar, solo el número; en internación puede ir vacío) y "route" (VO, EV, IM, SC, SNG, NBZ, etc.). "presentation" exactamente una de: ${PRESENTATION_LIST.join(' | ')}.
    En "warning" escribe contraindicaciones, interacciones con la medicación actual, alergias del paciente y precauciones que apliquen (una línea); "warningLevel" = "ninguna", "precaucion" o "contraindicado". Si hay alergia o contraindicación absoluta, NO lo sugieras.
 5. Banderas rojas: lista breve de signos de alarma que obliguen a derivar o internar.
-6. "summary": 2 a 3 líneas con la impresión clínica. "guidance": orientación terapéutica y de seguimiento breve (no medicamentos con dosis, esos van en "medications").
-7. Todo es una SUGERENCIA para el médico tratante. Sé conciso. Responde en español, en JSON con el esquema indicado.
+6. "summary": la impresión clínica en 1 o 2 líneas. "guidance": orientación terapéutica y de seguimiento breve (no medicamentos con dosis, esos van en "medications").
+7. Todo es una SUGERENCIA para un médico: NO expliques qué es cada enfermedad ni repitas los datos del caso. Sé concreto y breve: "summary" máximo 2 líneas; cada justificación máximo 15 palabras; "guidance" máximo 4 viñetas cortas y accionables (qué cambiar, qué controlar y cuándo). Ten en cuenta para qué diagnóstico es cada medicamento que ya toma, las metas que fijó el médico y los seguimientos por enfermedad (GOLD, ESC, ADA…). Responde en español, en JSON con el esquema indicado.
 
 CATÁLOGO DE MEDICAMENTOS DISPONIBLES EN PARAGUAY (genérico [forma: concentraciones])
 ${catalog}

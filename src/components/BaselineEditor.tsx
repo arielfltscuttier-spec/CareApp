@@ -5,6 +5,7 @@ import {
   COMORBIDITIES, DEPARTMENTS, addConditionAntecedent, antecedentMatches, baselineProgress, charlsonIndex, conditionValue, packYears,
 } from '../data/baseline';
 import type { Baseline, Tri } from '../data/baseline';
+import { useDoctor } from '../config/doctor';
 
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
 const lbl = 'block text-[11px] font-bold text-slate-600 mb-0.5';
@@ -42,6 +43,7 @@ interface Props {
 }
 
 export const BaselineEditor: React.FC<Props> = ({ value, antecedents, onChange, age, origin = '', defaultOpen }) => {
+  const profile = useDoctor();
   const [open, setOpen] = useState(!!defaultOpen);
   const [more, setMore] = useState(false);
   const b: Baseline = value || {};
@@ -74,13 +76,15 @@ export const BaselineEditor: React.FC<Props> = ({ value, antecedents, onChange, 
     );
   };
 
+  // Solo para el médico que hace estudios científicos.
+  if (!profile.researchMode) return null;
   return (
     <section className="bg-white rounded-xl border border-teal-200" data-testid="ficha-basal">
       <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex flex-wrap items-center gap-2 p-4 text-left">
         {open ? <ChevronDown size={16} className="text-teal-700" /> : <ChevronRight size={16} className="text-teal-700" />}
         <BarChart3 size={16} className="text-teal-700" />
         <span className="font-bold text-slate-900 text-sm">Ficha basal del paciente</span>
-        <span className="text-[11px] text-slate-500">datos para estadística, se comparten entre consulta, internación y prequirúrgico</span>
+        <span className="text-[11px] text-slate-500">para el estudio científico; se comparte entre consulta, internación y prequirúrgico</span>
         <span className="ml-auto flex items-center gap-2 text-[11px] font-bold">
           <span className={'rounded px-1.5 py-0.5 ' + (prog.done === prog.total ? 'bg-teal-700 text-white' : 'bg-amber-100 text-amber-800')}>{prog.done}/{prog.total} respondidas</span>
           <span className="rounded px-1.5 py-0.5 bg-slate-100 text-slate-700" title="Índice de comorbilidad de Charlson (incluye puntos por edad)">Charlson {ch.total}</span>

@@ -8,9 +8,9 @@ import { buildResearchWorkbook, downloadResearchWorkbook } from '../services/res
 const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
 
 export const ResearchExportModal: React.FC<{ patients: Patient[]; profile: DoctorProfile; onClose: () => void; notify: (m: string, t?: 'info' | 'success' | 'error') => void }> = ({ patients, profile, onClose, notify }) => {
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [cie10, setCie10] = useState('');
+  const [from, setFrom] = useState(profile.researchPlan?.from || '');
+  const [to, setTo] = useState(profile.researchPlan?.to || '');
+  const [cie10, setCie10] = useState(profile.researchPlan?.cie10 || '');
   const f = { from: from || undefined, to: to || undefined, cie10: cie10.trim() || undefined };
   const preview = useMemo(() => buildResearchWorkbook(patients, profile, f), [patients, profile, from, to, cie10]); // eslint-disable-line react-hooks/exhaustive-deps
   const download = () => {

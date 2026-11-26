@@ -26,7 +26,7 @@ import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { logAccess } from '../services/accessLog';
 import { baselineFromPreop } from '../data/baseline';
-import { buildAdmissionDossier } from '../utils/aiDossier';
+import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
 import { ConstanciaDocument, EntryDocument, EpicrisisDocument, EvolutionDocument, OrdersDocument, PreopDocument } from './documents/HospitalDocuments';
@@ -711,8 +711,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
               externalCase={() => {
                 const age = patientAgeLabel(ap);
                 const head = `Paciente ${genderLabel(ap.gender).toLowerCase()}${age ? `, ${age} años` : ''}, internado (Paraguay).\n`;
-                const ask = '\nPregunta: ¿Cómo evoluciona, qué diagnósticos considerar, qué estudios faltan y qué conviene indicar hoy según la evidencia?';
-                return (head + buildAdmissionDossier(ap, aa)).slice(0, 6000) + ask;
+                return (head + buildAdmissionDossier(ap, aa)).slice(0, 9000) + EXTERNAL_ASK.replace('1) Impresión: 1 línea.', '1) Evolución (mejora, igual o empeora) e impresión: 1 línea.');
               }} runLabel="Volver a analizar" notify={notify}
               addMedLabel="+ Indicaciones" addStudyLabel="+ Plan"
               onAddDx={(c, n) => aiAddDx(ap.id, aa.id, aiAdm.dayKey, c, n)}
