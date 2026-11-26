@@ -39,8 +39,10 @@ export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, notify }) 
 
   const rows = LAB_DEFS.filter(d => showAll || cols.some(c => c.values[d.key] !== undefined));
   const last = (k: string) => { for (let i = cols.length - 1; i >= 0; i--) if (cols[i].values[k] !== undefined) return { v: cols[i].values[k], date: cols[i].date }; return null; };
-  const lastEgfr = last('egfr'), lastAcr = last('acr');
-  const stage = [gStage(lastEgfr?.v ?? null), aStage(lastAcr?.v ?? null)].filter(Boolean).join(' ');
+  const lastEgfr = last('egfr');
+  // Estadio A con la medición de orina más reciente que haya (albúmina o proteína)
+  const urine = (['acr', 'alb24', 'upcr', 'prot24'] as const).map(k => ({ k, l: last(k) })).filter(x => x.l).sort((a, b) => (b.l!.date.localeCompare(a.l!.date)))[0];
+  const stage = [gStage(lastEgfr?.v ?? null), urine ? aStage({ [urine.k]: urine.l!.v }) : ''].filter(Boolean).join(' ');
 
   const list = patient.labResults || [];
   const startNew = () => setEdit({ id: uid(), date: isoToday(), values: {}, createdAt: new Date().toISOString(), editedAt: new Date().toISOString() });

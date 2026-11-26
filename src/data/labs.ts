@@ -25,6 +25,9 @@ export const LAB_DEFS: LabDef[] = [
   { key: 'egfr', label: 'Filtración (CKD-EPI 2021)', unit: 'ml/min/1,73 m²', group: 'Riñón', low: 60, ref: '≥ 60', auto: true, decimals: 0 },
   { key: 'urea', label: 'Urea', unit: 'mg/dL', group: 'Riñón', low: 15, high: 45 },
   { key: 'acr', label: 'Albúmina/creatinina orina', unit: 'mg/g', group: 'Riñón', high: 30, ref: '< 30' },
+  { key: 'upcr', label: 'Proteína/creatinina orina', unit: 'mg/g', group: 'Riñón', high: 150, ref: '< 150' },
+  { key: 'prot24', label: 'Proteinuria de 24 horas', unit: 'mg/24 h', group: 'Riñón', high: 150, ref: '< 150' },
+  { key: 'alb24', label: 'Albuminuria de 24 horas', unit: 'mg/24 h', group: 'Riñón', high: 30, ref: '< 30' },
   { key: 'uric', label: 'Ácido úrico', unit: 'mg/dL', group: 'Riñón', low: 3.4, high: 7, lowF: 2.4, highF: 6, decimals: 1 },
   // Electrolitos
   { key: 'na', label: 'Sodio', unit: 'mEq/L', group: 'Electrolitos', low: 135, high: 145 },
@@ -114,9 +117,19 @@ export function gStage(egfr: number | null): string {
   if (egfr === null) return '';
   return egfr >= 90 ? 'G1' : egfr >= 60 ? 'G2' : egfr >= 45 ? 'G3a' : egfr >= 30 ? 'G3b' : egfr >= 15 ? 'G4' : 'G5';
 }
-export function aStage(acr: number | null): string {
-  if (acr === null) return '';
-  return acr < 30 ? 'A1' : acr <= 300 ? 'A2' : 'A3';
+/**
+ * Estadio A de KDIGO. Usa la albúmina/creatinina; si no hay, la albuminuria de 24 h,
+ * la proteína/creatinina o la proteinuria de 24 h (equivalencias de KDIGO).
+ */
+export function aStage(v: { acr?: number; alb24?: number; upcr?: number; prot24?: number } | number | null): string {
+  if (v === null || v === undefined) return '';
+  const o = typeof v === 'number' ? { acr: v } : v;
+  const cut = (x: number, a: number, b: number) => (x < a ? 'A1' : x <= b ? 'A2' : 'A3');
+  if (o.acr !== undefined) return cut(o.acr, 30, 300);
+  if (o.alb24 !== undefined) return cut(o.alb24, 30, 300);
+  if (o.upcr !== undefined) return cut(o.upcr, 150, 500);
+  if (o.prot24 !== undefined) return cut(o.prot24, 150, 500);
+  return '';
 }
 
 // ---------------------------------------------------------------
