@@ -1,8 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Brain, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert,
-} from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -32,7 +31,7 @@ import { ConsultDictation } from './ConsultDictation';
 import type { DictationResult } from './ConsultDictation';
 import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
-import { buildConsultDossier } from '../utils/aiDossier';
+import { buildConsultDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
 import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText } from '../utils/episodes';
 import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
@@ -549,11 +548,19 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       ? patient.history.map(h => (h.id === draft.id ? rec : h))
       : [rec, ...patient.history];
     // Los diagnósticos nuevos pasan solos a antecedentes activos, con la fecha del diagnóstico y el tratamiento de la receta.
-    const medsText = medicationSummary(rec.medications);
-    let ants = draft.activeAntecedents.filter(a => a.name.trim());
+    // Cada medicamento va al diagnóstico que el médico marcó. Si no marcó ninguno y hay un solo diagnóstico nuevo, va a ese.
+    const meds = rec.medications.filter(m => m.drug.trim());
+    const anyLinked = meds.some(m => (m.forDx || []).length);
+    const onlyNew = draft.diagnoses.length === 1 ? dxKey(draft.diagnoses[0]) : null;
+    const medsFor = (key: string) => medicationSummary(meds.filter(m => (m.forDx || []).includes(key) || (!anyLinked && onlyNew === key)));
+    let ants = draft.activeAntecedents.filter(a => a.name.trim()).map(a => {
+      const t = medsFor(dxKey({ code: a.code, name: a.name }));
+      return t ? { ...a, treatment: true, medication: t } : a;
+    });
     draft.diagnoses.forEach(dx => {
       if (!ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
-        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!medsText, medication: medsText, dxDate: rec.date }];
+        const t = medsFor(dxKey(dx));
+        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!t, medication: t, dxDate: rec.date }];
       }
     });
     let updated: Patient = {
@@ -647,9 +654,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     }
     const age = patientAgeLabel(patient);
     const head = `Paciente ${genderLabel(patient.gender).toLowerCase()}${age ? `, ${age} años` : ''}. Consulta médica (Paraguay).\n`;
-    const ask = '\nPregunta: ¿Cuáles son los diagnósticos más probables y diferenciales, qué estudios pedir y cuál es la conducta inicial recomendada según la evidencia?';
     const body = buildConsultDossier(patient, draft);
-    return (head + body).slice(0, 6000) + ask;
+    return (head + body).slice(0, 9000) + EXTERNAL_ASK;
   };
   /** Los adjuntos se guardan enseguida en la ficha (no esperan a "Guardar" la consulta). */
   const saveAttachments = (list: Attachment[]) => {
@@ -722,6 +728,17 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   };
 
   const alerts = useMemo(() => (draft ? vitalAlerts(draft.vitals) : []), [draft?.vitals]);
+  const dxOptions = (() => {
+    const seen = new Set<string>();
+    const out: { key: string; label: string }[] = [];
+    for (const d of draft ? [...draft.diagnoses, ...draft.activeAntecedents.filter(a => a.name.trim())] : []) {
+      const key = dxKey({ code: d.code, name: d.name });
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, label: d.name.length > 38 ? d.name.slice(0, 36) + '…' : d.name });
+    }
+    return out;
+  })();
   const conflicts = useMemo(() => (draft && patient ? allergyConflicts(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
   const bmi = useMemo(() => {
     if (!draft) return '';
@@ -854,7 +871,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <b>Antecedentes:</b> {patient.antecedents}
               {patient.structuredAntecedents.length > 0 && (
                 <ul className="list-disc ml-5 mt-1">
-                  {patient.structuredAntecedents.map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? ` — ${a.medication}` : ''}{adherenceText(a.adherence)}</li>)}
+                  {patient.structuredAntecedents.map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
                 </ul>
               )}
             </div>
@@ -955,6 +972,15 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
       )}
 
+      {(patient.structuredAntecedents || []).some(a => a.treatment && a.medication) && (
+        <div className="bg-teal-50 border border-teal-200 text-teal-950 rounded-lg px-3 py-2 text-xs" data-testid="tratamientos-actuales">
+          <b>Tratamientos que recibe:</b>
+          <ul className="mt-0.5 space-y-0.5">
+            {(patient.structuredAntecedents || []).filter(a => a.treatment && a.medication).map((a, i) => <li key={i}>• <b>{a.name}</b> en tratamiento con {a.medication}{adherenceText(a.adherence)}</li>)}
+          </ul>
+        </div>
+      )}
+
       <ConsultDictation patient={patient} onApply={applyDictation} notify={notify} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -1001,7 +1027,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
-        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar pasan a «Antecedentes activos» con la fecha de hoy y el tratamiento de la receta.</p>
+        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Al guardar pasan a «Antecedentes activos» con la fecha de hoy y los medicamentos que usted marque para cada uno en la receta.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
         <div className="flex flex-wrap gap-2">
           {draft.diagnoses.map((d, i) => (
@@ -1044,8 +1070,23 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <div className="sm:col-span-3"><label className={labelCls}>Duración</label><input className={inputCls} placeholder="7 días" value={m.duration} onChange={e => updateMed(i, { duration: e.target.value })} /></div>
               <div className="flex items-end justify-end"><button type="button" onClick={() => patchDraft({ medications: draft.medications.filter((_, idx) => idx !== i) })} className="text-red-500 hover:text-red-700 p-2"><Trash2 size={18} /></button></div>
             </div>
+            {dxOptions.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={`Para qué diagnóstico es ${m.drug || 'este medicamento'}`}>
+                <span className="text-[11px] font-bold text-slate-500">¿Para qué es?</span>
+                {dxOptions.map(o => {
+                  const on = (m.forDx || []).includes(o.key);
+                  return (
+                    <button key={o.key} type="button" aria-pressed={on} onClick={() => updateMed(i, { forDx: on ? (m.forDx || []).filter(k => k !== o.key) : [...(m.forDx || []), o.key] })}
+                      className={'px-2 py-0.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 ' + (on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}>
+                      {on ? <Check size={11} /> : <Plus size={11} />} {o.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ))}
+        {draft.medications.some(m => m.drug.trim()) && dxOptions.length > 1 && <p className="text-[11px] text-slate-500">Marque a qué diagnóstico corresponde cada medicamento: así queda en sus antecedentes ("vértigo en tratamiento con betahistina") y lo ve la IA. No sale en la receta impresa.</p>}
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">

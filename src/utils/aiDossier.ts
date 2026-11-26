@@ -2,7 +2,9 @@ import type { Patient, ConsultationRecord, VitalSigns, StructuredAntecedent, Cli
 import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import type { Admission, DayOrders, EvolutionSystems } from '../types/hospital';
 import { ddi } from './format';
-import { recurrences, treatmentDays } from './episodes';
+import { dxKey, recurrences, treatmentDays } from './episodes';
+import { ALL_DEFS, collectLabColumns, collectVitalColumns, shortDate } from '../data/labs';
+import { activePrograms, contextFor, followupsOf } from '../data/programs';
 
 // Los textos que se arman acá se envían a la IA. NUNCA incluyen nombre, cédula ni teléfono del paciente.
 
@@ -44,12 +46,14 @@ export function buildConsultDossier(patient: Patient, d: DraftLike): string {
   t += line('Signos vitales', vitalsText(d.vitals));
   t += line('Examen físico', d.physicalExam);
   t += line('Diagnósticos ya cargados hoy', dxText(d.diagnoses));
-  t += line('Medicación ya recetada hoy', medsText(d.medications));
+  const dxName = new Map([...d.diagnoses, ...d.activeAntecedents].map(x => [dxKey({ code: x.code, name: x.name }), x.name]));
+  t += line('Medicación ya recetada hoy', d.medications.filter(x => x.drug.trim()).map(x => medsText([x]) + ((x.forDx || []).length ? ` [para: ${(x.forDx || []).map(k => dxName.get(k) || k).join(', ')}]` : '')).join('; '));
   t += line('Estudios ya solicitados hoy', studiesText(d.studyRequests));
   t += line('Resultados de estudios cargados', studiesText(d.studyResults));
   t += line('Indicaciones ya escritas', d.goals);
   t += `\n== ALERGIAS ==\n${patient.allergies?.trim() || 'No refiere / no registradas'}\n`;
   t += `\n== ANTECEDENTES ACTIVOS ==\n${antecedentsText(d.activeAntecedents, patient.antecedents)}\n`;
+  t += evolutionText(patient);
   const recs = recurrences(patient.history || [], d.diagnoses, d.date, d.id);
   if (recs.length) {
     t += '\n== RECURRENCIAS (mismo diagnóstico en los últimos 12 meses) ==\n';
@@ -92,6 +96,7 @@ export function buildAdmissionDossier(patient: Patient, a: Admission): string {
   t += `\n== ALERGIAS ==\n${patient.allergies?.trim() || 'No refiere / no registradas'}\n`;
   const en = a.entry;
   t += `\n== ANTECEDENTES ==\n${antecedentsText(patient.structuredAntecedents || [], en?.pathOther || patient.antecedents)}\n`;
+  t += evolutionText(patient);
   if (en) {
     t += '\n== HISTORIA CLÍNICA DE INGRESO (día 0) ==\n';
     t += line('Estado al ingreso', en.state);
@@ -129,3 +134,47 @@ export function buildAdmissionDossier(patient: Patient, a: Admission): string {
   });
   return t;
 }
+
+/** Laboratorio y signos con fecha, metas propias y seguimientos por enfermedad (lo que ve el médico en la ficha). */
+export function evolutionText(p: Patient): string {
+  let t = '';
+  const fmtCols = (cols: ReturnType<typeof collectLabColumns>, title: string) => {
+    if (!cols.length) return;
+    const last = cols.slice(-4);
+    const keys = [...new Set(last.flatMap(c => Object.keys(c.values)))].filter(k => ALL_DEFS[k]);
+    if (!keys.length) return;
+    t += `\n== ${title} (últimas ${last.length} fechas) ==\n`;
+    for (const k of keys) {
+      const vals = last.filter(c => c.values[k] !== undefined).map(c => `${shortDate(c.date)}: ${c.values[k]}`);
+      if (vals.length) t += `- ${ALL_DEFS[k].label}${ALL_DEFS[k].unit ? ` (${ALL_DEFS[k].unit})` : ''}: ${vals.join(' · ')}\n`;
+    }
+  };
+  fmtCols(collectVitalColumns(p), 'SIGNOS VITALES Y MEDIDAS POR FECHA');
+  fmtCols(collectLabColumns(p), 'LABORATORIO POR FECHA DE TOMA');
+  const tg = p.targets?.values || {};
+  const goals = Object.entries(tg).filter(([k, v]) => ALL_DEFS[k] && (v.low !== undefined || v.high !== undefined)).map(([k, v]) => `${ALL_DEFS[k].label} ${v.label || [v.low !== undefined ? `≥ ${v.low}` : '', v.high !== undefined ? `≤ ${v.high}` : ''].filter(Boolean).join(' y ')}`);
+  if (goals.length) t += `\n== METAS QUE FIJÓ EL MÉDICO ==\n${goals.join('; ')}\n`;
+  const progs = activePrograms(p);
+  for (const { def } of progs) {
+    const last = followupsOf(p, def.key).at(-1);
+    if (!last) continue;
+    const comp = def.compute ? def.compute(last.values, contextFor(p, last.date)) : [];
+    const vals = def.fields.map(f => { const v = last.values[f.key]; const s = Array.isArray(v) ? v.join(', ') : v; return s ? `${f.label}: ${s}` : ''; }).filter(Boolean);
+    t += `\n== SEGUIMIENTO ${def.title.toUpperCase()} (último control ${shortDate(last.date)}) ==\n`;
+    if (comp.length) t += comp.map(c => `${c.label}: ${c.value}${c.note ? ` (${c.note})` : ''}`).join('; ') + '\n';
+    if (vals.length) t += vals.join('; ') + '\n';
+  }
+  return t;
+}
+
+/** Instrucciones para pegar el caso en otra IA (Gemini, ChatGPT…): respuesta corta y concreta, no un libro. */
+export const EXTERNAL_ASK = `
+
+INSTRUCCIONES PARA LA RESPUESTA (soy médico; no me expliques las enfermedades):
+- Máximo 200 palabras, en viñetas, sin introducción ni conclusión.
+- 1) Impresión: 1 línea.
+- 2) Diagnósticos: el más probable y hasta 3 diferenciales, con CIE-10 y una razón de no más de 10 palabras cada uno.
+- 3) Estudios que cambian la conducta (solo esos).
+- 4) Conducta: medicamentos genéricos disponibles en Paraguay con dosis, frecuencia y duración; ajustes por edad, función renal e interacciones con lo que ya toma.
+- 5) Banderas rojas para derivar o internar.
+- Si falta un dato clave para decidir, dime cuál en una línea.`;

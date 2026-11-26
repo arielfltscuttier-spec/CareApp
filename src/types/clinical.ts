@@ -33,6 +33,7 @@ export interface Medication {
   dose: string;
   freq: string;
   duration: string;
+  forDx?: string[]; // diagnósticos que trata (clave dxKey); no sale en la receta impresa
 }
 
 export interface StudyRequest {
