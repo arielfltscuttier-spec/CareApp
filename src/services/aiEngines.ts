@@ -10,7 +10,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 export type EngineId =
-  | 'gemini' | 'claude' | 'chatgpt' | 'servidor'
+  | 'gemini' | 'claude' | 'chatgpt' | 'servidor' | 'omniroute'
   | 'openevidence' | 'glass' | 'arkangel' | 'consensus';
 
 export interface EngineInfo {
@@ -24,6 +24,9 @@ export interface EngineInfo {
   keyUrl?: string;
   keyNote?: string;
   note: string;
+  /** Solo existe en la PC del médico (programa propio instalado ahí). No se ofrece en internet ni en celulares. */
+  local?: boolean;
+  defaultUrl?: string;
 }
 
 export const ENGINES: EngineInfo[] = [
@@ -38,6 +41,9 @@ export const ENGINES: EngineInfo[] = [
     note: 'De OpenAI. Con clave responde dentro de la ficha; sin clave abre su página.' },
   { id: 'servidor', name: 'IA del programa', api: true,
     note: 'Usa la clave configurada en el programa de la PC (archivo .env.local). Solo funciona en la versión de PC.' },
+  { id: 'omniroute', name: 'OmniRoute (local)', api: true, local: true, defaultModel: 'Programar', defaultUrl: 'http://localhost:20128/v1',
+    keyUrl: 'http://localhost:20128', keyNote: 'La clave se crea en el "Gestor de API" de OmniRoute, en esta PC.',
+    note: 'Solo en esta PC / uso personal. Usa el programa OmniRoute instalado en esta computadora (prueba varios modelos en orden). En otra PC, celular o la versión de internet no aparece.' },
   { id: 'openevidence', name: 'OpenEvidence', api: false, web: 'https://www.openevidence.com/', note: 'Respuestas con bibliografía. Gratis con registro médico.' },
   { id: 'glass', name: 'Glass Health', api: false, web: 'https://glass.health/', note: 'Diagnósticos diferenciales y planes. Versión gratuita.' },
   { id: 'arkangel', name: 'Arkangel', api: false, web: 'https://arkangel.ai/', note: 'Asistente clínico en español. Versión gratuita.' },
@@ -50,7 +56,17 @@ export interface AiPrefs {
   selected: EngineId[];
   keys: Partial<Record<EngineId, string>>;
   models: Partial<Record<EngineId, string>>;
+  /** Dirección propia de un motor (solo OmniRoute). */
+  urls?: Partial<Record<EngineId, string>>;
 }
+
+/** ¿La app está abierta en esta misma PC (programa local o npm run dev)? */
+export const isThisPc = () => {
+  try { return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname); } catch { return false; }
+};
+
+/** ¿Se ofrece este motor aquí? Los motores "local" solo en la PC del médico. */
+export const engineAvailableHere = (id: EngineId) => !engineInfo(id)?.local || isThisPc();
 
 const LS_AI = 'careapp_ai_v1';
 export const DEFAULT_AI_PREFS: AiPrefs = { selected: ['servidor', 'openevidence', 'glass', 'arkangel', 'consensus'], keys: {}, models: {} };
@@ -59,10 +75,10 @@ export function loadAiPrefs(): AiPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_AI) || 'null');
     if (raw && Array.isArray(raw.selected)) {
-      return { selected: raw.selected.filter((x: string) => engineInfo(x)), keys: raw.keys || {}, models: raw.models || {} };
+      return { selected: raw.selected.filter((x: string) => engineInfo(x)), keys: raw.keys || {}, models: raw.models || {}, urls: raw.urls || {} };
     }
   } catch { /* sin datos guardados */ }
-  return { ...DEFAULT_AI_PREFS, keys: {}, models: {} };
+  return { ...DEFAULT_AI_PREFS, keys: {}, models: {}, urls: {} };
 }
 
 export function saveAiPrefs(p: AiPrefs) {
@@ -73,6 +89,7 @@ export function saveAiPrefs(p: AiPrefs) {
 /** ¿Este motor responde dentro de la ficha con lo configurado? */
 export function runsInApp(id: EngineId, prefs: AiPrefs): boolean {
   if (id === 'servidor') return true;
+  if (!engineAvailableHere(id)) return false;
   const e = engineInfo(id);
   return !!e?.api && !!prefs.keys[id]?.trim();
 }
@@ -265,6 +282,77 @@ async function callChatGpt(key: string, model: string, prompt: string, schema: a
   return JSON.parse(text);
 }
 
+// ---------------------------------------------------------------
+// OmniRoute (local): programa del médico en esta PC, formato OpenAI.
+// Primero se llama directo; si el navegador lo bloquea (CORS), se pasa por el
+// servidor local de CareApp (/api/omniroute), que solo reenvía a esta misma PC.
+// ---------------------------------------------------------------
+const OMNI_DOWN = 'OmniRoute no está abierto en esta PC. Ábralo (debe verse en http://localhost:20128) y pruebe de nuevo.';
+let omniViaProxy = false;
+
+const omniBase = (url?: string) => (url?.trim() || engineInfo('omniroute')?.defaultUrl || '').replace(/\/+$/, '');
+
+async function omniFetch(base: string, path: string, key: string, body: unknown): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+  const init = { method: 'POST', headers, body: JSON.stringify(body) };
+  if (!omniViaProxy) {
+    try { return await fetch(base + path, init); }
+    catch { /* cerrado, o bloqueado por CORS: se intenta por el servidor local */ }
+  }
+  let res: Response;
+  try {
+    res = await fetch('/api/omniroute' + path, { ...init, headers: { ...headers, 'X-OmniRoute-Base': base } });
+  } catch {
+    throw new Error(OMNI_DOWN);
+  }
+  if (res.status === 404 && !res.headers.get('x-omniroute-proxy')) {
+    throw new Error('No se pudo llegar a OmniRoute. Abra CareApp con INICIAR-CareApp.bat (o active CORS en OmniRoute) y pruebe de nuevo.');
+  }
+  if (res.status === 502 && res.headers.get('x-omniroute-proxy') === 'down') throw new Error(OMNI_DOWN);
+  omniViaProxy = true;
+  return res;
+}
+
+/** Saca el JSON aunque el modelo lo envuelva en ```json … ``` o agregue texto. */
+function parseLooseJson(text: string) {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(t); } catch { /* sigue */ }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  return JSON.parse(t);
+}
+
+function omniError(status: number, data: any): Error {
+  const msg = String(data?.error?.message || data?.error || data?.message || '').slice(0, 200);
+  if (status === 401 || status === 403) return new Error('OmniRoute: clave incorrecta. Revise la clave (Gestor de API de OmniRoute) en Configuración > Motor de IA.');
+  if (status === 404 || /model.*not found|unknown model|no such model|combo.*not found/i.test(msg)) return new Error(`OmniRoute no tiene el modelo o combo indicado. Revise el nombre en Configuración > Motor de IA.${msg ? ` (${msg})` : ''}`);
+  if (status === 429 || status >= 500 || /all .*(models|providers|accounts).*fail|exhaust|no (eligible|available)/i.test(msg)) {
+    return new Error(`OmniRoute: todos los modelos fallaron o están sin cupo por ahora. Pruebe en un rato o use otra IA.${msg ? ` (${msg})` : ''}`);
+  }
+  return new Error(`OmniRoute respondió: ${msg || `error ${status}`}`);
+}
+
+async function callOmniRoute(base: string, key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, name = 'analisis_clinico') {
+  const messages = [{ role: 'user', content: prompt }];
+  let res = await omniFetch(base, '/chat/completions', key, {
+    model, messages, temperature: 0.2,
+    response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
+  });
+  let data: any = await res.json().catch(() => ({}));
+  // Algunos modelos del combo no aceptan el esquema estricto: se pide JSON simple con el esquema en el texto.
+  if (res.status === 400 && /response_format|json_schema|schema/i.test(JSON.stringify(data))) {
+    res = await omniFetch(base, '/chat/completions', key, {
+      model, temperature: 0.2, response_format: { type: 'json_object' },
+      messages: [{ role: 'user', content: `${prompt}\n\nResponde SOLO con un objeto JSON que cumpla este esquema:\n${JSON.stringify(schema)}` }],
+    });
+    data = await res.json().catch(() => ({}));
+  }
+  if (!res.ok) throw omniError(res.status, data);
+  const text = data?.choices?.[0]?.message?.content || '';
+  if (!text) throw new Error('OmniRoute no devolvió contenido. Pruebe de nuevo.');
+  return parseLooseJson(text);
+}
+
 /** Encabezados para la "IA del programa". En la versión de internet se manda el pase de Google del médico para comprobar quién es. */
 async function serverHeaders(): Promise<Record<string, string>> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -298,6 +386,7 @@ export interface EngineResult { analysis: any; source: string }
 export async function askEngine(id: EngineId, mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, prefs = loadAiPrefs()): Promise<EngineResult> {
   const info = engineInfo(id);
   if (!info) throw new Error('Motor de IA desconocido.');
+  if (!engineAvailableHere(id)) throw new Error(`${info.name} solo funciona en la PC donde está instalado. Elija otra IA.`);
   if (id === 'servidor') {
     const r = await callServer(mode, patient, dossier);
     return { analysis: r.analysis, source: r.source ? `IA del programa (${r.source})` : 'IA del programa' };
@@ -308,7 +397,10 @@ export async function askEngine(id: EngineId, mode: 'consult' | 'admission', pat
   const prompt = await buildPrompt(mode, patient, dossier);
   let raw: any;
   try {
-    raw = id === 'gemini' ? await callGemini(key, model, prompt) : id === 'claude' ? await callClaude(key, model, prompt) : await callChatGpt(key, model, prompt);
+    raw = id === 'gemini' ? await callGemini(key, model, prompt)
+      : id === 'claude' ? await callClaude(key, model, prompt)
+      : id === 'omniroute' ? await callOmniRoute(omniBase(prefs.urls?.omniroute), key, model, prompt)
+      : await callChatGpt(key, model, prompt);
   } catch (e: any) {
     if (e instanceof SyntaxError) throw new Error(`${info.name} devolvió una respuesta incompleta. Pruebe de nuevo.`);
     if (e instanceof TypeError) throw new Error(`No se pudo conectar con ${info.name} (revise su conexión a internet).`);
@@ -324,6 +416,7 @@ export async function askEngine(id: EngineId, mode: 'consult' | 'admission', pat
 export async function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs()): Promise<{ data: any; source: string }> {
   const info = engineInfo(id);
   if (!info) throw new Error('Motor de IA desconocido.');
+  if (!engineAvailableHere(id)) throw new Error(`${info.name} solo funciona en la PC donde está instalado. Elija otra IA.`);
   if (id === 'servidor') {
     let res: Response;
     try {
@@ -340,7 +433,10 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
   if (!key) throw new Error(`Falta la clave de ${info.name}. Cárguela en Configuración > Motor de IA.`);
   const model = prefs.models[id]?.trim() || info.defaultModel || '';
   try {
-    const data = id === 'gemini' ? await callGemini(key, model, prompt, schema) : id === 'claude' ? await callClaude(key, model, prompt, schema) : await callChatGpt(key, model, prompt, schema, name);
+    const data = id === 'gemini' ? await callGemini(key, model, prompt, schema)
+      : id === 'claude' ? await callClaude(key, model, prompt, schema)
+      : id === 'omniroute' ? await callOmniRoute(omniBase(prefs.urls?.omniroute), key, model, prompt, schema, name)
+      : await callChatGpt(key, model, prompt, schema, name);
     return { data, source: `${info.name} · ${model}` };
   } catch (e: any) {
     if (e instanceof SyntaxError) throw new Error(`${info.name} devolvió una respuesta incompleta. Pruebe de nuevo.`);
@@ -350,7 +446,7 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
 }
 
 /** Prueba corta de la clave, sin enviar datos de pacientes. */
-export async function testEngine(id: EngineId, key: string, model?: string): Promise<string> {
+export async function testEngine(id: EngineId, key: string, model?: string, baseUrl?: string): Promise<string> {
   const info = engineInfo(id);
   const m = model?.trim() || info?.defaultModel || '';
   const k = key.trim();
@@ -366,6 +462,13 @@ export async function testEngine(id: EngineId, key: string, model?: string): Pro
     } else if (id === 'chatgpt') {
       const res = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(m)}`, { headers: { Authorization: `Bearer ${k}` } });
       if (!res.ok) throw new Error(res.status === 404 ? `El modelo "${m}" no existe en su cuenta.` : 'OpenAI no aceptó la clave.');
+    } else if (id === 'omniroute') {
+      // Pregunta mínima (sin datos de pacientes) para comprobar clave, combo y que algún modelo responda.
+      const res = await omniFetch(omniBase(baseUrl), '/chat/completions', k, { model: m, max_tokens: 5, messages: [{ role: 'user', content: 'Responda solo: OK' }] });
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok) throw omniError(res.status, data);
+      const used = data?.model && data.model !== m ? `, respondió ${data.model}` : '';
+      return `OmniRoute conectado (${m}${used}).`;
     }
   } catch (e: any) {
     if (e instanceof TypeError) throw new Error('No se pudo conectar (revise su conexión a internet).');

@@ -273,7 +273,41 @@ function hostAllowed(req) {
   return LOOPBACK_HOSTS.has(name.toLowerCase());
 }
 
+// OmniRoute (local): reenvía los pedidos de la app al programa OmniRoute de ESTA PC,
+// para que el navegador no los bloquee por CORS. Solo acepta destinos en esta misma computadora.
+async function proxyOmniRoute(req, res, pathname) {
+  const tag = { 'X-OmniRoute-Proxy': '1' };
+  let base;
+  try {
+    base = new URL(String(req.headers['x-omniroute-base'] || 'http://localhost:20128/v1'));
+  } catch {
+    return sendJson(res, 400, { error: 'Dirección de OmniRoute inválida.' }, tag);
+  }
+  if (!['http:', 'https:'].includes(base.protocol) || !LOOPBACK_HOSTS.has(base.hostname.toLowerCase())) {
+    return sendJson(res, 400, { error: 'OmniRoute solo se usa en esta PC (dirección localhost).' }, tag);
+  }
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Método no permitido.' }, tag);
+  const body = await readBody(req);
+  const target = base.href.replace(/\/+$/, '') + pathname.slice('/api/omniroute'.length);
+  let up;
+  try {
+    up = await fetch(target, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: String(req.headers.authorization || '') },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5 * 60 * 1000),
+    });
+  } catch (e) {
+    return sendJson(res, 502, { error: 'OmniRoute no está abierto en esta PC.' }, { 'X-OmniRoute-Proxy': 'down' });
+  }
+  const text = await up.text();
+  res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...tag });
+  res.end(text);
+}
+
 async function handleApi(req, res, pathname) {
+  if (pathname.startsWith('/api/omniroute/')) return proxyOmniRoute(req, res, pathname);
+
   if (dbError && pathname !== '/api/health') {
     return sendJson(res, 500, { error: dbError });
   }
