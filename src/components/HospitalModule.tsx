@@ -30,6 +30,7 @@ import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
 import { PrintMenuModal } from './PrintMenuModal';
+import { licenseGate } from '../services/license';
 
 /** Consentimiento de cirugía que conviene abrir según la especialidad del médico. */
 const SURGERY_CONSENT: Record<string, string> = { cirugia: 'consentimiento-cirugia-general', plastica: 'consentimiento-cirugia-plastica', obstetricia: 'consentimiento-gineco', gastro: 'consentimiento-endoscopia' };
@@ -133,7 +134,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const match = (p: Patient) => !s || p.id.toLowerCase().includes(s) || norm(p.fullName).includes(s);
 
   // ---------------- acciones ----------------
-  const startPick = (t: Tab) => setPicking(t);
+  const startPick = (t: Tab) => { const why = licenseGate(patients.length); if (why) { notify(why, 'error'); return; } setPicking(t); };
 
   const onPicked = (t: Tab, p: Patient, isCreate: boolean) => {
     if (isCreate) onSavePatients(addPatientIfNew(p));

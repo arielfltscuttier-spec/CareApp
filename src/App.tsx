@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogoMark } from './components/Logo';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
@@ -13,6 +13,9 @@ import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
+import { LicenseBanner } from './components/LicenseBanner';
+import { blockReason, cachedLicense, countPatients, fetchLicense, setCurrentLicense } from './services/license';
+import type { LicenseStatus } from './services/license';
 import { applySpecialties, guessSpecialties } from './config/specialties';
 import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
@@ -220,7 +223,9 @@ function DoctorApp() {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const blockedAt = useRef(0); // si la licencia frenó un guardado, no mostrar "guardado" justo después
   const notify = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
+    if (type === 'success' && Date.now() - blockedAt.current < 2000) return;
     const id = Date.now() + Math.random();
     setToasts(prev => [...prev, { id, message, type }]);
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), type === 'error' ? 7000 : 3500);
@@ -443,7 +448,26 @@ function DoctorApp() {
     return () => window.removeEventListener('beforeunload', handler);
   }, []);
 
-  const handleSavePatients = useCallback((list: Patient[]) => persist({ patients: list }), [persist]);
+  // Licencia: prueba gratis (7 días o 35 pacientes), pago o de por vida. Al vencer, solo lectura.
+  const [license, setLicense] = useState<LicenseStatus | null>(() => cachedLicense(savedEmail()));
+  const licenseRef = useRef(license);
+  licenseRef.current = license;
+  setCurrentLicense(license);
+  const patientCount = useMemo(() => countPatients(patients), [patients]);
+  const checkLicense = useCallback(async () => {
+    if (!hasValidToken()) return;
+    const s = await fetchLicense(countPatients(latest.current.patients));
+    if (s) setLicense(s);
+  }, []);
+  useEffect(() => { if (loadState === 'ready') void checkLicense(); }, [loadState, patientCount, checkLicense]);
+  useEffect(() => onToken(() => void checkLicense()), [checkLicense]);
+  useEffect(() => { const t = setInterval(() => void checkLicense(), 30 * 60000); return () => clearInterval(t); }, [checkLicense]);
+
+  const handleSavePatients = useCallback((list: Patient[]) => {
+    const why = blockReason(licenseRef.current, countPatients(latest.current.patients), countPatients(list));
+    if (why) { blockedAt.current = Date.now(); notify(why, 'error'); setPatients([...latest.current.patients]); return; }
+    persist({ patients: list });
+  }, [persist, notify]);
   const handleSaveCompanies = useCallback((list: CompanyPreset[]) => persist({ companies: list }), [persist]);
 
   const handleDownloadBackup = () => {
@@ -636,6 +660,7 @@ function DoctorApp() {
             </button>
           </div>
         </header>
+        <LicenseBanner status={license} patients={patientCount} />
 
         {saveState.state === 'error' && (
           <div className="bg-red-600 text-white text-xs font-bold px-4 py-2 flex items-center gap-2">
