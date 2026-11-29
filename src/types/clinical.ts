@@ -120,6 +120,7 @@ export interface Patient {
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
   labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
   targets?: import('../data/labs').PatientTargets; // metas propias del paciente (PA, HbA1c, LDL...)
+  specForms?: import('../data/specialtyForms').SpecRecord[]; // fichas por especialidad (pediatría, gineco, cirugía, gastro)
   followups?: import('../data/programs').FollowUp[]; // controles por enfermedad (diabetes, EPOC, ICC...)
   programs?: { on?: string[]; off?: string[] }; // seguimientos agregados o quitados a mano
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes

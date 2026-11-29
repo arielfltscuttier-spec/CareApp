@@ -5,10 +5,10 @@ import type { DocSpecialty } from '../data/docTemplates';
 /** Especialidades que el médico elige al empezar. Cada una decide qué fichas ve en el paciente. */
 export type SpecialtyId =
   | 'clinica' | 'general' | 'cardio' | 'estetica' | 'plastica'
-  | 'pediatria' | 'gineco' | 'cirugia' | 'otra';
+  | 'pediatria' | 'gineco' | 'cirugia' | 'gastro' | 'otra';
 
 /** Paneles de la ficha del paciente que dependen de la especialidad. */
-export type FichaPanel = 'labs' | 'programs' | 'aesthetic';
+export type FichaPanel = 'labs' | 'programs' | 'aesthetic' | 'spec';
 
 export interface SpecialtyInfo {
   id: SpecialtyId;
@@ -26,10 +26,11 @@ export const SPECIALTY_LIST: SpecialtyInfo[] = [
   { id: 'general', label: 'Medicina general / familiar', emoji: '👨‍⚕️', desc: 'Lo mismo que clínica: laboratorio, metas y seguimiento de crónicos.', panels: ['labs', 'programs'], calc: ['general', 'clinica'], doc: 'clinica' },
   { id: 'cardio', label: 'Cardiología', emoji: '❤️', desc: 'Laboratorio, metas y seguimiento de insuficiencia cardíaca, fibrilación auricular y presión.', panels: ['labs', 'programs'], calc: ['cardio', 'clinica'], doc: 'cardio' },
   { id: 'estetica', label: 'Medicina estética', emoji: '✨', desc: 'Ficha estética: rellenos, toxina, presupuesto, consentimiento y la cara para marcar a mano.', panels: ['aesthetic'], soon: 'Otros procedimientos estéticos', calc: ['general'], doc: 'todas' },
-  { id: 'plastica', label: 'Cirugía plástica', emoji: '💉', desc: 'Ficha estética y laboratorio. Las fichas quirúrgicas (consentimientos, protocolos y cuidados) se están programando.', panels: ['aesthetic', 'labs'], soon: 'Fichas y consentimientos quirúrgicos', calc: ['general'], doc: 'cirugia' },
-  { id: 'pediatria', label: 'Pediatría', emoji: '🧸', desc: 'Laboratorio por fecha. Vacunas (PY y BR) y curvas de crecimiento se están programando.', panels: ['labs'], soon: 'Vacunas y curvas de crecimiento', calc: ['general'], doc: 'pediatria' },
-  { id: 'gineco', label: 'Ginecología y obstetricia', emoji: '🤰', desc: 'Laboratorio por fecha. El control prenatal se está programando.', panels: ['labs'], soon: 'Control prenatal', calc: ['obstetricia'], doc: 'obstetricia' },
-  { id: 'cirugia', label: 'Cirugía / traumatología', emoji: '🦴', desc: 'Laboratorio por fecha y pre-quirúrgico en Internación. La ficha quirúrgica se está programando.', panels: ['labs'], soon: 'Ficha quirúrgica', calc: ['general', 'uti'], doc: 'cirugia' },
+  { id: 'plastica', label: 'Cirugía plástica', emoji: '💉', desc: 'Ficha estética, laboratorio y riesgo antes del procedimiento (ASA, Caprini, remedios a suspender).', panels: ['aesthetic', 'labs', 'spec'], soon: 'Fichas y consentimientos quirúrgicos de cirugía plástica', calc: ['general'], doc: 'cirugia' },
+  { id: 'pediatria', label: 'Pediatría', emoji: '🧸', desc: 'Vacunas PY o BR con atrasos, hitos del desarrollo, datos del nacimiento y tamizajes, laboratorio.', panels: ['labs', 'spec'], soon: 'Curvas de crecimiento OMS', calc: ['general'], doc: 'pediatria' },
+  { id: 'gineco', label: 'Ginecología y obstetricia', emoji: '🤰', desc: 'Ficha ginecológica con tamizaje, embarazo con semanas y fecha de parto, controles prenatales y serologías.', panels: ['labs', 'spec'], calc: ['obstetricia'], doc: 'obstetricia' },
+  { id: 'cirugia', label: 'Cirugía general / traumatología', emoji: '🦴', desc: 'Historia quirúrgica, riesgo antes de operar (ASA, Lee, Caprini, remedios a suspender) y consentimiento de cirugía general.', panels: ['labs', 'spec'], calc: ['general', 'uti'], doc: 'cirugia' },
+  { id: 'gastro', label: 'Gastroenterología / endoscopía', emoji: '🔬', desc: 'Historia digestiva con señales de alarma, informe endoscópico, biopsias con aviso si falta el resultado, y consentimiento.', panels: ['labs', 'programs', 'spec'], calc: ['gastro', 'clinica'], doc: 'gastro' },
   { id: 'otra', label: 'Otra especialidad', emoji: '📋', desc: 'Ficha completa de clínica (laboratorio, metas y seguimiento) mientras preparamos la suya.', panels: ['labs', 'programs'], calc: ['general'], doc: 'todas' },
 ];
 
@@ -56,6 +57,7 @@ export function guessSpecialties(p: DoctorProfile): SpecialtyId[] {
   if (/cardio/.test(t)) out.push('cardio');
   if (/pediatr/.test(t)) out.push('pediatria');
   if (/gine|obst/.test(t)) out.push('gineco');
+  if (/gastro|endosc/.test(t)) out.push('gastro');
   if (/pl[aá]stic/.test(t)) out.push('plastica');
   else if (/cirug|trauma/.test(t)) out.push('cirugia');
   if ((p.aesthetic || /est[eé]tic/.test(t)) && !out.includes('plastica')) out.push('estetica');
