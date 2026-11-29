@@ -14,7 +14,7 @@ import { patientAgeLabel } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
 import { genderLabel, isoToDisplay, todayStr } from '../utils/format';
 
-export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'obstetricia' | 'pediatria' | 'cardio';
+export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'obstetricia' | 'pediatria' | 'cardio' | 'gastro';
 
 export const DOC_SPECIALTIES: Array<[DocSpecialty, string]> = [
   ['todas', 'Para todos'],
@@ -23,6 +23,7 @@ export const DOC_SPECIALTIES: Array<[DocSpecialty, string]> = [
   ['obstetricia', 'Ginecología y obstetricia'],
   ['pediatria', 'Pediatría'],
   ['cardio', 'Cardiología'],
+  ['gastro', 'Gastroenterología'],
 ];
 
 export interface DocField {
@@ -253,6 +254,133 @@ Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{med
 {{alternativas}}
 
 Me comprometo a cumplir las indicaciones y los controles, y a consultar ante cualquier efecto no deseado.
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-endoscopia', title: 'Consentimiento informado: endoscopía digestiva', tag: 'Consentimiento informado', specialty: 'gastro', patientBox: true,
+    description: 'VEDA, colonoscopia, polipectomía, hemostasia o ligadura de várices y CPRE, con sus riesgos propios.',
+    fields: [
+      { id: 'estudio', label: 'Estudio', kind: 'select', options: ['videoendoscopía digestiva alta (VEDA)', 'videocolonoscopia', 'rectosigmoidoscopia', 'polipectomía / mucosectomía endoscópica', 'hemostasia o ligadura de várices', 'colangiopancreatografía retrógrada endoscópica (CPRE)'] },
+      { id: 'diagnostico', label: 'Motivo', kind: 'text', initial: c => c.diagnostico },
+      { id: 'sedacion', label: 'Sedación', kind: 'select', options: ['sedación consciente', 'sedación profunda con anestesiólogo', 'sin sedación (anestesia local en la garganta)'] },
+      { id: 'riesgos_personales', label: 'Riesgos propios del paciente (opcional)', kind: 'textarea', optional: true, initial: c => c.antecedentes.startsWith('Sin antecedentes') ? '' : `Por sus antecedentes (${c.antecedentes}) el riesgo puede ser mayor.` },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => {
+      const s = v.estudio || '';
+      const especifico = /CPRE/.test(s)
+        ? 'Pancreatitis aguda (la complicación más frecuente de la CPRE), colangitis o infección de la vía biliar, sangrado o perforación por la esfinterotomía, y exposición a rayos X.'
+        : /colono|recto|polipect/.test(s)
+          ? 'Sangrado (sobre todo tras extirpar pólipos, que puede aparecer hasta 2 semanas después), perforación del colon, dolor e hinchazón por el aire. **Ninguna colonoscopia ve el 100 % del colon:** algunas lesiones pequeñas o planas pueden no verse, más aún si la limpieza no fue buena; en ese caso puede ser necesario repetir el estudio.'
+          : /várices|hemostasia/.test(s)
+            ? 'Úlceras por las bandas con dolor al tragar, nuevo sangrado, estrechez del esófago y perforación.'
+            : 'Dolor de garganta, sangrado tras las biopsias, perforación del esófago, estómago o duodeno (poco frecuente) y aspiración de contenido al pulmón.';
+      return { ...signer(v, c), especifico };
+    },
+    body: `# CONSENTIMIENTO INFORMADO PARA ENDOSCOPÍA DIGESTIVA
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara que, por **{{diagnostico}}**, se me propone realizar: **{{estudio}}**, con {{sedacion}}.
+
+## En qué consiste
+Se introduce un tubo flexible con una cámara por la boca o por el ano para ver el interior del tubo digestivo. Durante el estudio se pueden tomar biopsias, extirpar pólipos o detener un sangrado.
+
+## Riesgos generales
+Reacciones a la sedación (baja de la presión o de la respiración, aspiración al pulmón), reacciones alérgicas y falla técnica que obligue a repetir el estudio.
+
+## Riesgos propios de este estudio
+{{especifico}}
+
+## Riesgos propios del paciente
+{{riesgos_personales}}
+
+Estas complicaciones son poco frecuentes, pero pueden requerir internación, transfusión, otra endoscopía o una cirugía de urgencia.
+
+## Alternativas
+Estudios radiológicos con contraste, colonografía por tomografía o cápsula endoscópica, según el caso. Ninguna de ellas permite tomar biopsias ni extirpar pólipos en el mismo acto.
+
+Declaro haber informado mis alergias, enfermedades y **los remedios que tomo, en especial anticoagulantes, antiagregantes, semaglutida u otros análogos de GLP-1**, y haber cumplido el ayuno y la preparación indicados. Autorizo la toma de biopsias o la extirpación de pólipos si se encuentran lesiones durante el estudio, y su envío a anatomía patológica.
+
+No debo manejar ni firmar documentos importantes hasta el día siguiente si recibí sedación, y debo volver acompañado/a.
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-cirugia-general', title: 'Consentimiento informado: cirugía general', tag: 'Consentimiento informado', specialty: 'cirugia', patientBox: true,
+    description: 'Colecistectomía, hernias y eventraciones, apendicectomía, proctología, colon y partes blandas, con conversión a cirugía abierta.',
+    fields: [
+      { id: 'cirugia', label: 'Cirugía', kind: 'select', options: ['colecistectomía laparoscópica', 'hernioplastia / eventroplastia', 'apendicectomía', 'cirugía proctológica (hemorroides, fístula, fisura)', 'cirugía de colon o intestino delgado', 'resección de tumor o quiste de partes blandas', 'otra'] },
+      { id: 'otra', label: 'Si es otra, cuál', kind: 'text', optional: true },
+      { id: 'abordaje', label: 'Abordaje', kind: 'select', options: ['laparoscópico', 'abierto (convencional)', 'no corresponde'] },
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'lado', label: 'Lado', kind: 'select', options: ['no corresponde', 'derecho', 'izquierdo', 'bilateral'] },
+      { id: 'riesgos_personales', label: 'Riesgos propios del paciente (opcional)', kind: 'textarea', optional: true, initial: c => c.antecedentes.startsWith('Sin antecedentes') ? '' : `Por sus antecedentes (${c.antecedentes}) el riesgo puede ser mayor.` },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => {
+      const s = v.cirugia || '';
+      const especifico = /colecist/.test(s) ? 'Lesión de la vía biliar principal (poco frecuente pero grave, puede requerir otra cirugía), fuga de bilis, sangrado del lecho del hígado, cálculos que quedan en el colédoco y lesión de otros órganos.'
+        : /hernio/.test(s) ? 'Seroma o hematoma, infección de la herida o de la malla (que a veces obliga a retirarla), dolor crónico en la ingle, lesión del cordón espermático o del testículo en hernias inguinales, y que la hernia vuelva a salir.'
+        : /apendic/.test(s) ? 'Infección de la herida, absceso dentro del abdomen, falla del cierre del muñón apendicular, íleo (el intestino tarda en moverse) y fístula.'
+        : /procto/.test(s) ? 'Dolor posoperatorio, sangrado, retención de orina, infección, estrechez del ano y alteración transitoria o, rara vez, permanente de la continencia (control de gases o materia fecal). Las fístulas pueden volver a aparecer.'
+        : /colon/.test(s) ? 'Falla de la unión del intestino (fuga) con peritonitis, necesidad de una ostomía (bolsa) temporal o definitiva, íleo, infección y hernia en la herida.'
+        : /partes blandas/.test(s) ? 'Infección, hematoma, cicatriz visible o queloide, que el tumor vuelva a aparecer y que el resultado de la biopsia cambie el tratamiento.'
+        : 'Los que se detallan a continuación.';
+      return { ...signer(v, c), especifico, cirugia_texto: s === 'otra' ? (v.otra || '________') : s, lado_texto: v.lado && v.lado !== 'no corresponde' ? `, del lado **${v.lado.toUpperCase()}** (marcado en la piel antes de la cirugía, conmigo despierto/a)` : '' };
+    },
+    body: `# CONSENTIMIENTO INFORMADO PARA CIRUGÍA GENERAL
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara que, por **{{diagnostico}}**, se me propone realizar: **{{cirugia_texto}}**, por vía {{abordaje}}{{lado_texto}}.
+
+## Riesgos generales de toda cirugía
+Sangrado que puede requerir transfusión, infección de la herida, trombosis venosa o embolia pulmonar, neumonía, reacciones alérgicas a medicamentos, hernia en la cicatriz y los riesgos de la anestesia (que se explican en un consentimiento aparte). Excepcionalmente, la muerte.
+
+## Riesgos propios de esta cirugía
+{{especifico}}
+
+## Riesgos propios del paciente
+{{riesgos_personales}}
+
+## Alternativas
+Se me explicaron las alternativas, incluido el tratamiento sin cirugía o la vigilancia cuando corresponde, y lo que puede pasar si no me opero.
+
+## Conversión a cirugía abierta
+Si la cirugía empieza por laparoscopía, autorizo que se pase a cirugía abierta si aparecen dificultades, adherencias, sangrado o hallazgos imprevistos. Esto no es una complicación sino una decisión para mi seguridad.
+
+Autorizo el envío de los tejidos extraídos a anatomía patológica y que, si surge una situación imprevista durante la operación, se haga lo necesario para resolverla.
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-gineco', title: 'Consentimiento informado: procedimiento ginecológico', tag: 'Consentimiento informado', specialty: 'obstetricia', patientBox: true,
+    description: 'DIU, implante, colposcopia con biopsia, biopsia de endometrio, cono LEEP, biopsia de vulva o pólipo.',
+    fields: [
+      { id: 'proc', label: 'Procedimiento', kind: 'select', options: ['inserción de DIU de cobre', 'inserción de DIU hormonal', 'extracción de DIU', 'inserción de implante subdérmico', 'extracción de implante subdérmico', 'colposcopia con biopsia de cuello', 'biopsia de endometrio por aspiración', 'escisión con asa (cono LEEP)', 'biopsia de vulva o vagina / polipectomía cervical'] },
+      { id: 'diagnostico', label: 'Indicación', kind: 'text', initial: c => c.diagnostico },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => {
+      const s = v.proc || '';
+      const especifico = /inserción de DIU/.test(s) ? 'Dolor tipo cólico, desmayo durante la colocación, expulsión del DIU (sobre todo en los primeros meses), perforación del útero (alrededor de 1 en 1.000), infección pélvica en las primeras semanas y, si ocurre un embarazo con el DIU, mayor riesgo de embarazo ectópico. ' + (/cobre/.test(s) ? 'El DIU de cobre puede aumentar el sangrado y los cólicos menstruales.' : 'El DIU hormonal suele cambiar el sangrado (manchados irregulares al principio, luego menos sangrado o ausencia de menstruación).')
+        : /extracción de DIU/.test(s) ? 'Dolor, sangrado leve y, rara vez, dificultad para retirarlo que requiera otro procedimiento.'
+        : /implante/.test(s) ? 'Dolor, hematoma, infección en el brazo, cambios en el patrón de sangrado (irregular, más o menos frecuente) y, rara vez, dificultad para retirarlo por estar profundo, que puede requerir ecografía o cirugía menor.'
+        : /colposcopia/.test(s) ? 'Sangrado leve y flujo por unos días, infección y necesidad de repetir la toma si la muestra no alcanza.'
+        : /endometrio/.test(s) ? 'Cólicos, sangrado, desmayo, infección y, rara vez, perforación del útero. Puede ser necesario repetirla si la muestra no alcanza.'
+        : /LEEP/.test(s) ? 'Sangrado (a veces hasta 2 semanas después), infección, estrechez del cuello del útero y, en embarazos futuros, mayor riesgo de parto prematuro. Puede quedar enfermedad en los bordes y requerir controles o un nuevo tratamiento.'
+        : 'Sangrado leve, dolor, infección y necesidad de repetir la toma si la muestra no alcanza.';
+      return { ...signer(v, c), especifico };
+    },
+    body: `# CONSENTIMIENTO INFORMADO PARA PROCEDIMIENTO GINECOLÓGICO
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara que, por **{{diagnostico}}**, se me propone: **{{proc}}**.
+
+## Riesgos que me fueron explicados
+Dolor pélvico o cólicos transitorios, sangrado leve a moderado y reacción vagal (mareo, sudoración, desmayo). Además, en este procedimiento: {{especifico}}
+
+## Alternativas
+Se me explicaron las alternativas (vigilancia, otros métodos anticonceptivos o tratamientos con medicamentos) y lo que puede pasar si no lo realizo.
+
+Declaro que, a mi saber, no estoy embarazada (o que se descartó con una prueba), y que informé mis alergias, incluida la alergia al látex, y los remedios que tomo. Autorizo el envío de las muestras a anatomía patológica.
 
 ` + CONSENT_COMMON,
   },

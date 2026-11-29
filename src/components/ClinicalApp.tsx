@@ -38,6 +38,9 @@ import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/cata
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
+import { showsPanel } from '../config/specialties';
+import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
+import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
 import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
 import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
@@ -667,6 +670,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, labResults: list, updatedAt: new Date().toISOString() } : p)));
   };
+  const saveSpecForms = (list: SpecRecord[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, specForms: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveFollowups = (list: FollowUp[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, followups: list, updatedAt: new Date().toISOString() } : p)));
@@ -888,13 +895,20 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           )}
         </div>
 
-        <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />
+        {(showsPanel(profile, 'labs') || (patient.labResults || []).length > 0) && (
+          <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />
+        )}
 
-        <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />
+        {(showsPanel(profile, 'programs') || (patient.followups || []).length > 0) && (
+          <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />
+        )}
+
+        {showsPanel(profile, 'spec') && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
+        {!showsPanel(profile, 'spec') && (patient.specForms || []).some(r => !r.deleted) && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
 
         <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
 
-        {(profile.aesthetic || (patient.aesthetic || []).some(r => !r.deleted)) && (
+        {(showsPanel(profile, 'aesthetic') || (patient.aesthetic || []).some(r => !r.deleted)) && (
           <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />
         )}
 

@@ -48,6 +48,7 @@ export interface DoctorProfile {
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
   country?: CountryCode;      // país donde atiende (textos legales sugeridos)
   aesthetic?: boolean;        // usa fichas de estética (rellenos, toxina botulínica…)
+  specialties?: import('./specialties').SpecialtyId[]; // especialidades elegidas al empezar (sin definir = todavía no eligió)
   researchMode?: boolean;     // hace estudios científicos (sin definir = todavía no se le preguntó)
   researchPlan?: ResearchPlan; // lo básico de su estudio
 }
