@@ -94,7 +94,7 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
           <div key={v} className={data.asa === v ? 'sel' : ''}>ASA {v}</div>
         ))}
       </div>
-      <div className="fm-head">Índice del riesgo cardíaco revisado (Goldman revisado)</div>
+      <div className="fm-head">Índice de riesgo cardíaco revisado (Lee / RCRI)</div>
       <div className="fm-asa">
         {(['I', 'II', 'III', 'IV'] as const).map(v => (
           <div key={v} className={data.rcri === v ? 'sel' : ''}>CLASE {v}</div>
@@ -107,6 +107,13 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
         ))}
       </div>
 
+      {(data.mets || data.stopBang || data.caprini) ? (
+        <p style={{ fontSize: '9pt', margin: '6px 0 0' }}>
+          {data.mets ? <><b>Capacidad funcional:</b> {data.mets} &nbsp; </> : null}
+          {data.stopBang ? <><b>STOP-Bang:</b> {data.stopBang} &nbsp; </> : null}
+          {data.caprini ? <><b>Caprini:</b> {data.caprini} puntos</> : null}
+        </p>
+      ) : null}
       <div className="fm-box" style={{ marginTop: 8, minHeight: 60 }}>
         <b>Recomendaciones:</b>
         <div className="fm-pre">{data.recommendations}</div>

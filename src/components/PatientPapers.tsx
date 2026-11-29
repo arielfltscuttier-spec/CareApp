@@ -11,12 +11,15 @@ import type { LabColumn } from '../data/labs';
 import { activePrograms, checkStatuses, contextFor, followupsOf } from '../data/programs';
 import { latestPregnancy, gestationalDays } from '../data/specialtyForms';
 import { dxKey } from '../utils/episodes';
+import { REFERRAL_TARGETS, referralTargetsFor } from '../data/referrals';
+import type { ReferralTarget } from '../data/referrals';
+import { doctorSpecialties } from '../config/specialties';
 
 /**
  * Papeles para el paciente, armados con sus datos:
  *  - Mi plan de salud (metas, remedios, próximos controles, qué ayuda y cuándo consultar, tomas en casa)
  *  - Evolución de laboratorio y signos (tabla por fecha de toma)
- *  - Derivación a nefrología con contrarreferencia
+ *  - Derivación / interconsulta a cualquier otra especialidad, con contrarreferencia
  *  - Signos de alarma del embarazo (si tiene un embarazo cargado)
  */
 
@@ -169,36 +172,102 @@ export const EvolutionTableDocument: React.FC<{ patient: Patient; profile: Docto
   );
 };
 
-export const NephroReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfile }> = ({ patient: p, profile }) => {
+export interface ReferralChoice { target: string; otherName: string; reasons: string[]; otherReason: string; question: string; urgent: boolean; }
+
+const diagnosesOf = (p: Patient) => Array.from(dxNames(p).values()).filter(Boolean);
+
+export const ReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfile; choice: ReferralChoice }> = ({ patient: p, profile, choice }) => {
+  const t = REFERRAL_TARGETS.find(x => x.id === choice.target) || REFERRAL_TARGETS[0];
+  const name = t.id === 'otra' ? (choice.otherName.trim() || '________________') : t.label;
   const labs = collectLabColumns(p), vit = collectVitalColumns(p);
   const lv = (k: string) => lastValue(labs, k);
-  const egfr = lv('egfr');
-  const urine = { acr: lv('acr')?.v, alb24: lv('alb24')?.v, upcr: lv('upcr')?.v, prot24: lv('prot24')?.v };
-  const g = egfr ? gStage(egfr.v) : '';
-  const a = aStage(urine);
-  const pas = lastValue(vit, 'pas'), pad = lastValue(vit, 'pad'), wt = lastValue(vit, 'weight');
+  const pas = lastValue(vit, 'pas'), pad = lastValue(vit, 'pad'), wt = lastValue(vit, 'weight'), pulse = lastValue(vit, 'pulse'), sat = lastValue(vit, 'sat');
   const meds = currentMeds(p);
   const ant = (p.structuredAntecedents || []).map(x => x.name).join(', ') || p.antecedents || '';
+  const dx = diagnosesOf(p);
+  const adm = (p.admissions || []).filter(x => x.status === 'active').at(-1);
+  const admTxt = adm ? `Internado/a desde el ${adm.date}${adm.sanatorium ? ` en ${adm.sanatorium}` : ''}${adm.room ? ` (${adm.room})` : ''}${adm.reason ? ` por ${adm.reason}` : ''}${adm.diagnoses?.length ? `. Diagnósticos de ingreso: ${adm.diagnoses.join('; ')}` : ''}.` : '';
   const box = (h: number) => <div style={{ border: '1px solid #cdd5dc', minHeight: h, padding: 4, fontSize: '9pt' }} />;
-  const rows: [string, string][] = [['creat', 'Creatinina'], ['egfr', 'Filtración (CKD-EPI 2021)'], ['acr', 'Albúmina/creatinina'], ['upcr', 'Proteína/creatinina'], ['prot24', 'Proteinuria 24 h'], ['k', 'Potasio'], ['hb', 'Hemoglobina'], ['hba1c', 'HbA1c']];
+  const reasons = [...choice.reasons, ...(choice.otherReason.trim() ? [choice.otherReason.trim()] : [])];
+  const labKeys = t.labs.filter(k => ALL_DEFS[k] && !(k in { pas: 1, pad: 1, pulse: 1, weight: 1, sat: 1 }));
+  const rows = labKeys.map(k => ({ k, d: ALL_DEFS[k], x: lv(k) })).filter(r => r.x);
+  // Nefrología: estadio KDIGO
+  let stage = '';
+  if (t.id === 'nefro') {
+    const egfr = lv('egfr');
+    const a = aStage({ acr: lv('acr')?.v, alb24: lv('alb24')?.v, upcr: lv('upcr')?.v, prot24: lv('prot24')?.v });
+    stage = egfr ? `${gStage(egfr.v)} ${a}` : '';
+  }
+  const vitalsTxt = [
+    pas && pad ? `PA ${fmt(pas.v, 0)}/${fmt(pad.v, 0)}` : '',
+    pulse ? `FC ${fmt(pulse.v, 0)}` : '',
+    sat && t.labs.includes('sat') ? `Sat ${fmt(sat.v, 0)} %` : '',
+    wt ? `Peso ${fmt(wt.v, 1)} kg` : '',
+  ].filter(Boolean).join(' · ');
   return (
     <div className="doc-sheet doc-flow">
-      <DocHeader profile={profile} tag="Derivación a nefrología" date={todayStr()} />
+      <DocHeader profile={profile} tag={`Derivación a ${name}`} date={todayStr()} />
       <PatientBox patient={p} />
+      <p className="doc-text"><b>Para:</b> Servicio de {name}{choice.urgent ? <b style={{ color: '#b91c1c' }}> · PREFERENTE / URGENTE</b> : ''}</p>
       <div className="doc-h">Motivo de la derivación</div>
-      <p className="doc-text">☐ Filtración &lt; 30 · ☐ Albuminuria ≥ 300 mg/g o proteinuria ≥ 500 · ☐ Caída rápida de la filtración · ☐ KFRE 5 años ≥ 3–5 %{'\n'}☐ Hematuria glomerular · ☐ HTA resistente · ☐ Potasio alterado · ☐ Litiasis a repetición · ☐ Falla renal aguda · ☐ Otro: ________</p>
-      <p className="doc-text"><b>Lo que necesito saber del nefrólogo:</b></p>{box(34)}
+      {reasons.length
+        ? <ul style={{ listStyle: 'disc', margin: '2px 0 6px 18px', padding: 0, fontSize: '9.5pt' }}>{reasons.map(r => <li key={r}>{r}</li>)}</ul>
+        : <p className="doc-text">{t.reasons.map(r => `☐ ${r}`).join(' · ')}{t.reasons.length ? ' · ' : ''}☐ Otro: ________</p>}
+      <p className="doc-text"><b>Lo que necesito saber:</b> {choice.question}</p>{!choice.question.trim() && box(34)}
       <div className="doc-h">Resumen clínico</div>
-      <p className="doc-text"><b>Antecedentes:</b> {ant}{'\n'}<b>Estadio actual:</b> {g ? `${g} ${a}` : 'G__ A__'} · <b>Peso:</b> {wt ? `${fmt(wt.v, 1)} kg` : '____ kg'} · <b>PA:</b> {pas && pad ? `${fmt(pas.v, 0)}/${fmt(pad.v, 0)}` : '____/____'}</p>
-      <table style={table}><thead><tr><th style={th}>Laboratorio</th><th style={th}>Último valor</th><th style={th}>Fecha</th></tr></thead>
-        <tbody>{rows.map(([k, l]) => { const x = lv(k); const d = ALL_DEFS[k]; return <tr key={k}><td style={td}>{l}</td><td style={td}>{x ? `${fmt(x.v, d?.decimals)} ${d?.unit || ''}` : ''}</td><td style={td}>{x ? shortDate(x.date) : ''}</td></tr>; })}</tbody></table>
-      <p className="doc-text"><b>Remedios actuales:</b> {meds.length ? meds.map(m => `${m.drug} ${m.conc}`.trim() + (posology(m) ? ` (${posology(m)})` : '')).join('; ') : ''}</p>
+      <p className="doc-text">
+        {admTxt && <><b>Internación:</b> {admTxt}{'\n'}</>}
+        {dx.length > 0 && <><b>Diagnósticos:</b> {dx.join('; ')}{'\n'}</>}
+        <b>Antecedentes:</b> {ant || '—'}{p.allergies ? <>{'\n'}<b>Alergias:</b> {p.allergies}</> : null}
+        {stage && <>{'\n'}<b>Estadio renal:</b> {stage}</>}
+        {'\n'}<b>Últimos signos:</b> {vitalsTxt || '____'}
+      </p>
+      {rows.length > 0 && (
+        <table style={table}><thead><tr><th style={th}>Laboratorio</th><th style={th}>Último valor</th><th style={th}>Fecha</th></tr></thead>
+          <tbody>{rows.map(({ k, d, x }) => <tr key={k}><td style={td}>{d.label}</td><td style={td}>{`${fmt(x!.v, d.decimals)} ${d.unit || ''}`}</td><td style={td}>{shortDate(x!.date)}</td></tr>)}</tbody></table>
+      )}
+      <p className="doc-text"><b>Remedios actuales:</b> {meds.length ? meds.map(m => `${m.drug} ${m.conc}`.trim() + (posology(m) ? ` (${posology(m)})` : '')).join('; ') : '—'}</p>
       <DocFooter profile={profile} />
-      <div className="doc-h" style={{ marginTop: 14 }}>Contrarreferencia (la completa el nefrólogo)</div>
+      <div className="doc-h" style={{ marginTop: 14 }}>Contrarreferencia (la completa {t.id === 'otra' ? 'el especialista' : `el servicio de ${name}`})</div>
       <table style={table}><tbody>
-        {['Diagnóstico', 'Estudios pedidos', 'Cambios de remedios', 'Metas (PA, potasio, otras)', 'Seguimiento: ☐ sigue con el clínico ☐ control compartido ☐ sigue en nefrología · Próximo control __/__/__', 'Volver a derivar si'].map(l => <tr key={l}><td style={{ ...td, width: '34%', fontWeight: 700 }}>{l}</td><td style={{ ...td, height: 26 }} /></tr>)}
+        {['Diagnóstico', ...t.answer, 'Estudios pedidos', 'Cambios de remedios', 'Seguimiento: ☐ vuelve conmigo ☐ control compartido ☐ sigue con usted · Próximo control __/__/__', 'Volver a derivar si'].map(l => <tr key={l}><td style={{ ...td, width: '34%', fontWeight: 700 }}>{l}</td><td style={{ ...td, height: 26 }} /></tr>)}
       </tbody></table>
-      <p className="doc-text" style={{ marginTop: 18 }}>Firma y sello del nefrólogo/a: ______________________ Fecha __/__/____</p>
+      <p className="doc-text" style={{ marginTop: 18 }}>Firma y sello del especialista: ______________________ Fecha __/__/____</p>
+    </div>
+  );
+};
+
+const ReferralPanel: React.FC<{ choice: ReferralChoice; setChoice: (c: ReferralChoice) => void; targets: ReferralTarget[] }> = ({ choice, setChoice, targets }) => {
+  const t = targets.find(x => x.id === choice.target) || targets[0];
+  const toggle = (r: string) => setChoice({ ...choice, reasons: choice.reasons.includes(r) ? choice.reasons.filter(x => x !== r) : [...choice.reasons, r] });
+  return (
+    <div className="space-y-3 text-sm">
+      <label className="block">
+        <span className="font-semibold text-slate-700">¿A qué especialidad?</span>
+        <select className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5" value={choice.target}
+          onChange={e => setChoice({ ...choice, target: e.target.value, reasons: [] })}>
+          {targets.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </label>
+      {t.id === 'otra' && <input className="w-full border border-slate-300 rounded-lg px-2 py-1.5" placeholder="Nombre de la especialidad" value={choice.otherName} onChange={e => setChoice({ ...choice, otherName: e.target.value })} />}
+      {t.reasons.length > 0 && (
+        <div>
+          <div className="font-semibold text-slate-700 mb-1">Motivo (marcá uno o más)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {t.reasons.map(r => (
+              <button key={r} type="button" onClick={() => toggle(r)}
+                className={'px-2 py-1 rounded-full border text-xs ' + (choice.reasons.includes(r) ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-700 border-slate-300 hover:border-teal-400')}>{r}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <input className="w-full border border-slate-300 rounded-lg px-2 py-1.5" placeholder="Otro motivo" value={choice.otherReason} onChange={e => setChoice({ ...choice, otherReason: e.target.value })} />
+      <label className="block">
+        <span className="font-semibold text-slate-700">Lo que necesito saber</span>
+        <textarea rows={3} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5" placeholder="Ej.: ¿ajusto la dosis? ¿puede operarse?" value={choice.question} onChange={e => setChoice({ ...choice, question: e.target.value })} />
+      </label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={choice.urgent} onChange={e => setChoice({ ...choice, urgent: e.target.checked })} /> Preferente / urgente</label>
+      <p className="text-xs text-slate-500">Diagnósticos, antecedentes, últimos signos, análisis útiles para esa especialidad y remedios se completan solos con la ficha. Si dejás el motivo vacío, sale con casillas para marcar a mano.</p>
     </div>
   );
 };
@@ -240,23 +309,26 @@ export const PregnancyAlarmDocument: React.FC<{ patient: Patient; profile: Docto
   );
 };
 
-type PaperId = 'plan' | 'evolucion' | 'nefro' | 'embarazo';
+export type PaperId = 'plan' | 'evolucion' | 'derivacion' | 'embarazo';
 
-export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => void }> = ({ patient, onClose }) => {
+export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => void; initialTab?: PaperId }> = ({ patient, onClose, initialTab = 'plan' }) => {
   const profile = useDoctor();
   const hasPreg = !!latestPregnancy((patient.specForms || []).filter(r => !r.deleted));
+  const targets = referralTargetsFor(doctorSpecialties(profile));
+  const [choice, setChoice] = useState<ReferralChoice>({ target: targets[0]?.id || 'otra', otherName: '', reasons: [], otherReason: '', question: '', urgent: false });
   const tabs = [
     { id: 'plan', label: 'Mi plan de salud' },
     { id: 'evolucion', label: 'Evolución (laboratorio y signos)' },
-    { id: 'nefro', label: 'Derivación a nefrología' },
+    { id: 'derivacion', label: 'Derivación a otra especialidad' },
     ...(hasPreg ? [{ id: 'embarazo', label: 'Mi embarazo: signos de alarma' }] : []),
   ];
-  const [tab, setTab] = useState<PaperId>('plan');
+  const [tab, setTab] = useState<PaperId>(initialTab);
   const doc = tab === 'plan' ? <HealthPlanDocument patient={patient} profile={profile} />
     : tab === 'evolucion' ? <EvolutionTableDocument patient={patient} profile={profile} />
-    : tab === 'nefro' ? <NephroReferralDocument patient={patient} profile={profile} />
+    : tab === 'derivacion' ? <ReferralDocument patient={patient} profile={profile} choice={choice} />
     : <PregnancyAlarmDocument patient={patient} profile={profile} />;
-  const label = tabs.find(t => t.id === tab)?.label || '';
+  const tgt = REFERRAL_TARGETS.find(x => x.id === choice.target);
+  const label = tab === 'derivacion' ? `Derivación a ${tgt?.id === 'otra' ? (choice.otherName || 'especialista') : tgt?.label || ''}` : tabs.find(t => t.id === tab)?.label || '';
   return (
     <DocumentModal
       title="Papeles para el paciente"
@@ -266,6 +338,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
       activeTab={tab}
       onTab={id => setTab(id as PaperId)}
       document={doc}
+      sidePanel={tab === 'derivacion' ? <ReferralPanel choice={choice} setChoice={setChoice} targets={targets} /> : undefined}
       fileTitle={`${label} - ${patient.fullName}`}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: label }}
     />

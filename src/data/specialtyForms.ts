@@ -324,6 +324,27 @@ export function latestPregnancy(all: SpecRecord[]): SpecRecord | undefined {
   return all.filter(r => r.formId === 'obs-embarazo' && !r.deleted).sort((a, b) => b.date.localeCompare(a.date))[0];
 }
 
+
+/** Remedios a revisar antes de un procedimiento (ESGE/BSG 2021, ACC/AHA 2024, guía multisocietaria GLP-1 2024). */
+export const PREOP_MEDS = ['Aspirina', 'Clopidogrel / prasugrel / ticagrelor', 'Warfarina / acenocumarol', 'Rivaroxabán / apixabán / edoxabán', 'Dabigatrán', 'Heparina de bajo peso', 'Semaglutida / liraglutida / tirzepatida (GLP-1)', 'Dapagliflozina / empagliflozina (SGLT2)', 'Insulina', 'Corticoides crónicos', 'AINEs'];
+export function medAdvice(o: { meds: string[]; high: boolean; stent?: boolean; valvula?: boolean; clcr?: number | null; surgery?: boolean }): FComputed[] {
+  const out: FComputed[] = [];
+  const { meds, high } = o;
+  const clcr = o.clcr ?? null;
+  if (meds.includes('Clopidogrel / prasugrel / ticagrelor')) out.push({ label: 'P2Y12', value: high ? (o.stent ? 'Stent < 12 meses: NO suspender sin el cardiólogo; diferir si se puede' : 'Suspender 5 días antes (prasugrel 7); seguir con aspirina si la toma') : 'Procedimiento de bajo riesgo: continuar', tone: high ? 'bad' : 'ok' });
+  if (meds.includes('Aspirina')) out.push({ label: 'Aspirina', value: high && o.surgery && !o.stent ? 'En prevención primaria se puede suspender 7 días; en secundaria, continuar' : 'Continuar en general', tone: 'info' });
+  if (meds.includes('Warfarina / acenocumarol')) out.push({ label: 'Warfarina', value: high ? `Suspender 5 días antes y controlar RIN (< 1,5)${o.valvula ? '; riesgo trombótico alto: puente con heparina' : ''}` : 'Bajo riesgo: continuar con RIN en rango terapéutico', tone: high ? 'bad' : 'ok' });
+  if (meds.includes('Rivaroxabán / apixabán / edoxabán')) out.push({ label: 'Anticoagulante directo', value: high ? `Última dosis 48 h antes${clcr !== null && clcr < 30 ? ' (ClCr < 30: 72 h)' : ''}` : 'Bajo riesgo: omitir solo la dosis de la mañana', tone: high ? 'bad' : 'ok' });
+  if (meds.includes('Dabigatrán')) out.push({ label: 'Dabigatrán', value: high ? (clcr === null ? 'Suspender 48–96 h según función renal: cargue el ClCr' : clcr >= 50 ? 'Última dosis 48 h antes' : clcr >= 30 ? 'Última dosis 72 h antes' : 'ClCr < 30: 96 h, consultar') : 'Bajo riesgo: omitir la dosis de la mañana', tone: high ? 'bad' : 'ok' });
+  if (meds.includes('Heparina de bajo peso')) out.push({ label: 'Heparina', value: 'Dosis profiláctica: última 12 h antes; dosis terapéutica: 24 h antes', tone: 'info' });
+  if (meds.includes('Semaglutida / liraglutida / tirzepatida (GLP-1)')) out.push({ label: 'GLP-1', value: 'Puede quedar alimento en el estómago: dieta líquida 24 h antes (guía multisocietaria 2024). Si ese día tiene náuseas, vómitos o distensión, postergar. En alto riesgo, saltear la dosis semanal previa', tone: 'warn' });
+  if (meds.includes('Dapagliflozina / empagliflozina (SGLT2)')) out.push({ label: 'SGLT2', value: 'Suspender 3 días antes (ertugliflozina 4): cetoacidosis euglucémica', tone: 'warn' });
+  if (meds.includes('Insulina')) out.push({ label: 'Insulina', value: 'La noche anterior, 75–80 % de la basal; el día del procedimiento, sin rápida en ayunas y control de glucemia', tone: 'info' });
+  if (meds.includes('Corticoides crónicos')) out.push({ label: 'Corticoides', value: 'Evaluar dosis de estrés', tone: 'info' });
+  if (meds.includes('AINEs')) out.push({ label: 'AINEs', value: 'Suspender 3–7 días antes en cirugía con riesgo de sangrado', tone: 'info' });
+  return out;
+}
+
 // ---------- CIRUGÍA Y GASTROENTEROLOGÍA ----------
 const CIR_HISTORIA: SpecForm = {
   id: 'cir-historia', specialties: ['cirugia', 'gastro'], emoji: '🩻',
@@ -387,7 +408,7 @@ const CIR_PREOP: SpecForm = {
       { id: 'estudios', label: 'Estudios', kind: 'multi', options: ['Laboratorio', 'Coagulograma', 'ECG', 'Rx tórax', 'Ecografía', 'TAC', 'Riesgo cardiológico'] },
     ] },
     { title: 'Remedios', note: 'Guías ESGE/BSG 2021 y ACC/AHA 2024. La decisión final de suspender un antiagregante en un paciente con stent la toma con el cardiólogo.', fields: [
-      { id: 'meds', label: 'Toma', kind: 'multi', wide: true, options: ['Aspirina', 'Clopidogrel / prasugrel / ticagrelor', 'Warfarina / acenocumarol', 'Rivaroxabán / apixabán / edoxabán', 'Dabigatrán', 'Heparina de bajo peso', 'Semaglutida / liraglutida / tirzepatida (GLP-1)', 'Dapagliflozina / empagliflozina (SGLT2)', 'Insulina', 'Corticoides crónicos', 'AINEs'] },
+      { id: 'meds', label: 'Toma', kind: 'multi', wide: true, options: PREOP_MEDS },
       { id: 'stent', label: 'Stent coronario en los últimos 12 meses', kind: 'yesno' },
       { id: 'valvula', label: 'Válvula mecánica o TVP/TEP en los últimos 3 meses', kind: 'yesno' },
       { id: 'clcr', label: 'Clearance de creatinina', kind: 'number', unit: 'mL/min' },
@@ -407,17 +428,7 @@ const CIR_PREOP: SpecForm = {
     if (v.lee !== undefined) out.push({ label: 'Lee (RCRI)', value: `${lee} punto${lee === 1 ? '' : 's'}: riesgo cardíaco ${['3,9 %', '6 %', '10,1 %', '15 % o más'][Math.min(lee, 3)]}`, tone: lee >= 2 ? 'bad' : lee === 1 ? 'warn' : 'ok' });
     const cap = n(v.caprini);
     if (cap !== null) out.push({ label: 'Caprini', value: cap < 1 ? 'Muy bajo: deambulación precoz' : cap <= 2 ? 'Bajo: profilaxis mecánica' : cap <= 4 ? 'Moderado: heparina o mecánica' : 'Alto: heparina + mecánica', tone: cap >= 5 ? 'bad' : cap >= 3 ? 'warn' : 'ok' });
-    const meds = Array.isArray(v.meds) ? v.meds : [];
-    const high = String(v.riesgo_sangrado || '').startsWith('Alto');
-    const clcr = n(v.clcr);
-    if (meds.includes('Clopidogrel / prasugrel / ticagrelor')) out.push({ label: 'P2Y12', value: high ? (v.stent === 'si' ? 'Stent < 12 meses: NO suspender sin el cardiólogo; diferir si se puede' : 'Suspender 5 días antes (prasugrel 7); seguir con aspirina si la toma') : 'Procedimiento de bajo riesgo: continuar', tone: high ? 'bad' : 'ok' });
-    if (meds.includes('Aspirina')) out.push({ label: 'Aspirina', value: high && /cirug/i.test(String(v.procedimiento || '')) && v.stent !== 'si' ? 'En prevención primaria se puede suspender 7 días; en secundaria, continuar' : 'Continuar en general', tone: 'info' });
-    if (meds.includes('Warfarina / acenocumarol')) out.push({ label: 'Warfarina', value: high ? `Suspender 5 días antes y controlar RIN (< 1,5)${v.valvula === 'si' ? '; riesgo trombótico alto: puente con heparina' : ''}` : 'Bajo riesgo: continuar con RIN en rango terapéutico', tone: high ? 'bad' : 'ok' });
-    if (meds.includes('Rivaroxabán / apixabán / edoxabán')) out.push({ label: 'Anticoagulante directo', value: high ? `Última dosis 48 h antes${clcr !== null && clcr < 30 ? ' (ClCr < 30: 72 h)' : ''}` : 'Bajo riesgo: omitir solo la dosis de la mañana', tone: high ? 'bad' : 'ok' });
-    if (meds.includes('Dabigatrán')) out.push({ label: 'Dabigatrán', value: high ? (clcr === null ? 'Suspender 48–96 h según función renal: cargue el ClCr' : clcr >= 50 ? 'Última dosis 48 h antes' : clcr >= 30 ? 'Última dosis 72 h antes' : 'ClCr < 30: 96 h, consultar') : 'Bajo riesgo: omitir la dosis de la mañana', tone: high ? 'bad' : 'ok' });
-    if (meds.includes('Semaglutida / liraglutida / tirzepatida (GLP-1)')) out.push({ label: 'GLP-1', value: 'Puede quedar alimento en el estómago: dieta líquida 24 h antes (guía multisocietaria 2024). Si ese día tiene náuseas, vómitos o distensión, postergar. En alto riesgo, saltear la dosis semanal previa', tone: 'warn' });
-    if (meds.includes('Dapagliflozina / empagliflozina (SGLT2)')) out.push({ label: 'SGLT2', value: 'Suspender 3 días antes (ertugliflozina 4): cetoacidosis euglucémica', tone: 'warn' });
-    if (meds.includes('Corticoides crónicos')) out.push({ label: 'Corticoides', value: 'Evaluar dosis de estrés', tone: 'info' });
+    out.push(...medAdvice({ meds: Array.isArray(v.meds) ? v.meds : [], high: String(v.riesgo_sangrado || '').startsWith('Alto'), stent: v.stent === 'si', valvula: v.valvula === 'si', clcr: n(v.clcr), surgery: /cirug/i.test(String(v.procedimiento || '')) }));
     if (v.lado && v.lado !== 'No corresponde' && v.marcado !== 'si') out.push({ label: 'Lateralidad', value: 'Falta marcar el sitio', tone: 'bad' });
     if (v.consent === 'no') out.push({ label: 'Consentimiento', value: 'Falta el consentimiento específico', tone: 'bad' });
     return out;

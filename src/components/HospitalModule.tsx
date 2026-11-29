@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets,
+  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send,
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
 import type { Patient, StructuredAntecedent } from '../types/clinical';
@@ -29,6 +29,11 @@ import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
+import { PrintMenuModal } from './PrintMenuModal';
+
+/** Consentimiento de cirugía que conviene abrir según la especialidad del médico. */
+const SURGERY_CONSENT: Record<string, string> = { cirugia: 'consentimiento-cirugia-general', plastica: 'consentimiento-cirugia-plastica', obstetricia: 'consentimiento-gineco', gastro: 'consentimiento-endoscopia' };
+import { PatientPapersModal } from './PatientPapers';
 import { ConstanciaDocument, EntryDocument, EpicrisisDocument, EvolutionDocument, OrdersDocument, PreopDocument } from './documents/HospitalDocuments';
 
 export interface HospitalFocus {
@@ -88,6 +93,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const [printReq, setPrintReq] = useState<PrintReq | null>(null);
   const [aiAdm, setAiAdm] = useState<{ patientId: string; admissionId: number | string; dayKey: string; state: AiState } | null>(null);
   const [confirmDel, setConfirmDel] = useState<null | { label: string; run: () => void }>(null);
+  // Consentimientos / documentos y derivaciones desde internación o pre-quirúrgico
+  const [docsFor, setDocsFor] = useState<{ patientId: string; dx: string[]; tpl: string; motive?: string; place?: string } | null>(null);
+  const [referFor, setReferFor] = useState<string | null>(null);
 
   const byId = (id: string) => patients.find(p => p.id === id);
 
@@ -365,6 +373,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             )}
             <button onClick={() => runAdmissionAi(p, a, sel.key)} className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Analiza toda la internación: ingreso, evoluciones, laboratorios, signos vitales, indicaciones y antecedentes"><Brain size={14} /> IA: evaluar la internación</button>
             <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'constancia' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><FileText size={14} /> Constancia de internación</button>
+            <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, place: a.sanatorium })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
+            <button onClick={() => setReferFor(p.id)} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Pedido de interconsulta o derivación a otra especialidad"><Send size={14} /> Interconsulta</button>
             {a.discharge ? <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'epicrisis' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><Printer size={14} /> Epicrisis / órdenes de alta</button> : null}
             <button
               onClick={() => askDelete(`la internación de ${p.fullName} del ${a.date} (con todos sus días)`, () => {
@@ -506,6 +516,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             </div>
             <div className="flex items-center gap-3">
               <button onClick={() => setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' })} className="text-xs font-bold text-slate-700 flex items-center gap-1"><Printer size={13} /> Imprimir</button>
+              <button onClick={() => setDocsFor({ patientId: p.id, dx: e.diagnosis ? [e.diagnosis] : [], tpl: SURGERY_CONSENT[profile.docSpecialty || ''] || 'consentimiento-procedimiento' })} className="text-xs font-bold text-slate-700 flex items-center gap-1" title="Consentimiento de la cirugía, protocolo quirúrgico y otros documentos"><FileText size={13} /> Consentimiento</button>
               <button onClick={() => setEditing({ kind: 'preop', patientId: p.id, value: e, isNew: false })} className="text-xs font-bold text-indigo-700 flex items-center gap-1"><Pencil size={13} /> Editar</button>
               <button onClick={() => askDelete(`la evaluación pre-quirúrgica de ${p.fullName} (${e.date})`, () => update(p.id, x => ({ ...x, preopEvaluations: (x.preopEvaluations || []).filter(y => y.id !== e.id) })))} className="text-xs font-bold text-red-600"><Trash2 size={13} /></button>
             </div>
@@ -724,6 +735,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       {renderEditor()}
       {renderPrint()}
 
+      {docsFor && (() => { const p = patients.find(x => x.id === docsFor.patientId); return p ? <PrintMenuModal isOpen onClose={() => setDocsFor(null)} patient={p} consultation={docsFor.dx.length || docsFor.motive ? { diagnoses: docsFor.dx.map(name => ({ code: '', name })), motive: docsFor.motive || '' } : null} initialTab="otros" initialTemplate={docsFor.tpl} placeOverride={docsFor.place || undefined} /> : null; })()}
+      {referFor && (() => { const p = patients.find(x => x.id === referFor); return p ? <PatientPapersModal patient={p} initialTab="derivacion" onClose={() => setReferFor(null)} /> : null; })()}
       {confirmDel && (
         <ModalShell
           title="Confirmar eliminación" onClose={() => setConfirmDel(null)}
