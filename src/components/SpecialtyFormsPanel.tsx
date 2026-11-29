@@ -7,6 +7,7 @@ import { SPEC_FORMS, SPEC_FORM_BY_ID, patientAlerts } from '../data/specialtyFor
 import type { FComputed, FField, FValues, SpecForm, SpecRecord, Tone } from '../data/specialtyForms';
 import { MILESTONES, VACCINES_BR, VACCINES_PY, ageMonths } from '../data/vaccines';
 import { ModalShell } from './HospitalShared';
+import { isPt } from '../i18n';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
@@ -204,7 +205,7 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
   const saveSingle = (formId: string, values: FValues) => put({ ...(single(formId) || newRec(formId)), values, editedAt: new Date().toISOString() });
   const alerts = patientAlerts(all);
   const toggle = (k: string) => setOpen(o => ({ ...o, [k]: !o[k] }));
-  const country = profile.country === 'BR' ? 'BR' : 'PY';
+  const country = profile.country === 'BR' || (!profile.country && isPt()) ? 'BR' : 'PY';
 
   const Section = ({ k, title, right, children, badge }: { k: string; title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; badge?: string }) => (
     <div key={k} className="border border-slate-200 rounded-xl bg-slate-50/50">

@@ -8,6 +8,7 @@
  * Las claves se guardan solo en este equipo (no se sincronizan ni van en respaldos).
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { aiLocaleNote, appLocale } from '../i18n';
 
 export type EngineId =
   | 'gemini' | 'claude' | 'chatgpt' | 'servidor'
@@ -164,7 +165,7 @@ async function normalizeAnalysis(a: any) {
 async function buildPrompt(mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string) {
   const list = await loadFormulary();
   const catalog = list.map(e => `${e.g} [${e.forms.map(f => `${f.f}: ${f.c.join(', ')}`).join(' | ')}]`).join('\n');
-  const today = new Date().toLocaleDateString('es-PY', { day: '2-digit', month: 'long', year: 'numeric' });
+  const today = new Date().toLocaleDateString(appLocale(), { day: '2-digit', month: 'long', year: 'numeric' });
   const g = strip(patient.gender);
   const sex = g.startsWith('m') ? 'masculino' : g.startsWith('f') ? 'femenino' : 'no especificado';
   const header = `Paciente: sexo ${sex}, edad ${patient.age || 'no especificada'} años. Fecha de hoy: ${today} (Paraguay).`;
@@ -190,7 +191,7 @@ CATÁLOGO DE MEDICAMENTOS DISPONIBLES EN PARAGUAY (genérico [forma: concentraci
 ${catalog}
 
 DATOS CLÍNICOS
-${String(dossier || '').slice(0, 60000)}`;
+${String(dossier || '').slice(0, 60000)}${aiLocaleNote()}`;
 }
 
 // ---------------------------------------------------------------
@@ -281,7 +282,7 @@ async function callServer(mode: string, patient: { gender: string; age: string }
   try {
     res = await fetch('/api/ai/clinical-analysis', {
       method: 'POST', headers: await serverHeaders(),
-      body: JSON.stringify({ mode, patient: { gender: patient.gender, age: patient.age }, dossier }),
+      body: JSON.stringify({ mode, patient: { gender: patient.gender, age: patient.age }, dossier: dossier + aiLocaleNote() }),
     });
   } catch {
     throw new Error('No se pudo conectar con la IA del programa (revise su conexión a internet).');
@@ -327,7 +328,7 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
   if (id === 'servidor') {
     let res: Response;
     try {
-      res = await fetch('/api/ai/structured', { method: 'POST', headers: await serverHeaders(), body: JSON.stringify({ prompt, schema: toGoogle(schema) }) });
+      res = await fetch('/api/ai/structured', { method: 'POST', headers: await serverHeaders(), body: JSON.stringify({ prompt: prompt + aiLocaleNote(), schema: toGoogle(schema) }) });
     } catch {
       throw new Error('No se pudo conectar con la IA del programa (revise su conexión a internet).');
     }
@@ -340,6 +341,7 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
   if (!key) throw new Error(`Falta la clave de ${info.name}. Cárguela en Configuración > Motor de IA.`);
   const model = prefs.models[id]?.trim() || info.defaultModel || '';
   try {
+    prompt += aiLocaleNote();
     const data = id === 'gemini' ? await callGemini(key, model, prompt, schema) : id === 'claude' ? await callClaude(key, model, prompt, schema) : await callChatGpt(key, model, prompt, schema, name);
     return { data, source: `${info.name} · ${model}` };
   } catch (e: any) {

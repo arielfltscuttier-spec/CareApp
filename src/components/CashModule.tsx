@@ -7,11 +7,11 @@ import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, newId, parseGs
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, Expense, deleteExpense, listExpenses, saveExpense } from '../services/expenses';
 import { GroupedBars, RankBars, SERIES } from './charts';
 import { logAccess } from '../services/accessLog';
+import { monthsShort } from '../i18n';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const ddmm = (iso: string) => (iso ? iso.split('-').reverse().join('/') : '');
-const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
+const monthLabel = (ym: string) => `${monthsShort()[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
 function prevMonths(ym: string, n: number): string[] {
   const [y, m] = ym.split('-').map(Number);
   return Array.from({ length: n }, (_, i) => {

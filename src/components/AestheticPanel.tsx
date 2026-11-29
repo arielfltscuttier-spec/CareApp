@@ -11,6 +11,7 @@ import { AttachmentsPanel } from './AttachmentsPanel';
 import { ModalShell } from './HospitalShared';
 import { isoToDisplay, safeFileName } from '../utils/format';
 import { logAccess } from '../services/accessLog';
+import { isPt } from '../i18n';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
@@ -59,7 +60,7 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
   const list = (patient.aesthetic || []).filter(r => !r.deleted).sort((a, b) => b.date.localeCompare(a.date));
   const [edit, setEdit] = useState<AestheticRecord | null>(null);
   const [print, setPrint] = useState<AestheticRecord | null>(null);
-  const defLang: AestheticLang = profile.country === 'BR' ? 'pt' : 'es';
+  const defLang: AestheticLang = (isPt() || profile.country === 'BR') ? 'pt' : 'es';
 
   const save = (r: AestheticRecord, andPrint = false) => {
     const rec = { ...r, plan: r.plan.map(s => s.trim()).filter(Boolean), editedAt: new Date().toISOString() };

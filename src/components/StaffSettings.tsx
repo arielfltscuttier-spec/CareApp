@@ -8,6 +8,7 @@ import { buildShared, createSharedFile, shareWith, unshare } from '../services/s
 import { shareStatus } from '../services/doctorShare';
 import type { ShareStatus } from '../services/doctorShare';
 import type { LogEntry } from '../services/accessLog';
+import { appLocale } from '../i18n';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm';
@@ -98,7 +99,7 @@ export const StaffSettings: React.FC<{ profile: DoctorProfile; onSave: (p: Docto
       ) : null}
       {staff.some(m => m.active) ? (
         <p className="text-[11px] text-slate-500">
-          {st.state === 'ok' ? `Archivo del consultorio al día (${new Date(st.at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false })}).` : st.state === 'error' ? `Problema con el archivo del consultorio: ${st.message}` : 'El archivo del consultorio se actualiza solo cada minuto.'}
+          {st.state === 'ok' ? `Archivo del consultorio al día (${new Date(st.at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })}).` : st.state === 'error' ? `Problema con el archivo del consultorio: ${st.message}` : 'El archivo del consultorio se actualiza solo cada minuto.'}
         </p>
       ) : null}
 

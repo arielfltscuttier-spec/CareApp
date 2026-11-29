@@ -29,6 +29,7 @@ import { isoDay } from './config/practice';
 import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
 import type { Appointment } from './types/agenda';
+import { appLocale, setLocale } from './i18n';
 import { DoctorContext, DoctorProfile, mergeDoctor, profileIncomplete } from './config/doctor';
 import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
@@ -108,7 +109,7 @@ function greeting(d = new Date()): string {
 }
 
 function todayLong(d = new Date()): string {
-  return d.toLocaleDateString('es-PY', { weekday: 'long', day: 'numeric', month: 'long' });
+  return d.toLocaleDateString(appLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 /** "Dra. Ana María Souza Lima" -> "Dra. Souza" (apellido paterno aproximado). */
@@ -173,6 +174,15 @@ function DoctorApp() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useEffect(() => { startAttachmentUploader(); }, []);
+  // Idioma y moneda: lo elegido en Configuración; si nunca eligió, Brasil = portugués y reales.
+  useEffect(() => {
+    const br = settings.country === 'BR';
+    void setLocale({
+      lang: settings.language || (br ? 'pt' : undefined),
+      currency: settings.currency || (br ? 'BRL' : settings.country ? 'PYG' : undefined),
+      country: settings.country || '',
+    });
+  }, [settings.language, settings.currency, settings.country]);
   // En el registro de accesos, el médico figura con su nombre.
   useEffect(() => { setActor({ id: 'medico', name: settings.name || 'Médico', role: 'medico' }); }, [settings.name]);
   // Consultorio compartido con la secretaria: cada minuto, al pedirlo y unos segundos después de cada cambio.

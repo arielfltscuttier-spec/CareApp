@@ -47,6 +47,8 @@ export interface DoctorProfile {
   sharedFileId?: string;  // archivo del consultorio en el Drive del médico (agenda, datos básicos y cobros)
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
   country?: CountryCode;      // país donde atiende (textos legales sugeridos)
+  language?: 'es' | 'pt';     // idioma de la pantalla (sin definir = el del equipo)
+  currency?: 'PYG' | 'BRL';   // moneda de precios y caja (sin definir = según el país)
   aesthetic?: boolean;        // usa fichas de estética (rellenos, toxina botulínica…)
   specialties?: import('./specialties').SpecialtyId[]; // especialidades elegidas al empezar (sin definir = todavía no eligió)
   researchMode?: boolean;     // hace estudios científicos (sin definir = todavía no se le preguntó)

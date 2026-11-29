@@ -20,6 +20,7 @@ import { CompanyPresetModal } from './CompanyPresetModal';
 import { CompanyReportModal } from './CompanyReportModal';
 import { findCie, mergeAntecedents } from '../utils/episodes';
 import { WorkerClinicalHistoryDrawer } from './WorkerClinicalHistoryDrawer';
+import { appLocale } from '../i18n';
 
 interface OccupationalModuleProps {
   patients: Patient[];
@@ -584,7 +585,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     const savedForm = { ...formData, antecedents: evalRecord.antecedents, status: evalRecord.status as 'draft' | 'completed' };
     setFormData(savedForm);
     markClean(savedForm);
-    const stamp = new Date().toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const stamp = new Date().toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
     setLastSavedTimestamp(stamp);
     setPrintEvaluation(evalRecord);
 
