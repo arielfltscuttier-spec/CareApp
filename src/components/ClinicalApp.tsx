@@ -40,6 +40,7 @@ import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
 import { showsPanel } from '../config/specialties';
 import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
+import { PatientPapersModal } from './PatientPapers';
 import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
 import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
@@ -352,6 +353,7 @@ const PatientFormModal: React.FC<{
 
 export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId }) => {
   const profile = useDoctor();
+  const [showPapers, setShowPapers] = useState(false);
   const [view, setView] = useState<'home' | 'patient' | 'consult'>(initialPatientId ? 'patient' : 'home');
   const [selectedId, setSelectedId] = useState<string | null>(initialPatientId || null);
   const [search, setSearch] = useState('');
@@ -845,6 +847,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             <div className="flex flex-wrap gap-2">
               <button onClick={() => setFormModal({ open: true, patient })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
               <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Imprimir historia clínica</button>
+              <button onClick={() => setShowPapers(true)} className="px-3 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1" title="Mi plan de salud, metas y remedios, evolución, derivación a nefrología"><Printer size={14} /> Papeles para el paciente</button>
               <button onClick={() => deletePatient(patient)} className="px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-bold flex items-center gap-1 hover:bg-red-50"><Trash2 size={14} /> Eliminar</button>
             </div>
           </div>
@@ -940,6 +943,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         )}
         {patientForm}
         {printModal}
+        {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
       </div>
     );
   }
