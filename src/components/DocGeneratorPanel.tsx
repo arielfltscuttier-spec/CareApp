@@ -6,8 +6,10 @@ import type { CustomDocTemplate, DocContext, DocSpecialty, DocTemplate } from '.
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
 
 interface Props {
-  specialty: DocSpecialty | 'all';
-  onSpecialty: (s: DocSpecialty | 'all') => void;
+  specialty: DocSpecialty | 'all' | 'mine';
+  onSpecialty: (s: DocSpecialty | 'all' | 'mine') => void;
+  /** Grupos de documentos de las especialidades del médico (para "Mis especialidades"). */
+  mine?: DocSpecialty[];
   custom: CustomDocTemplate[];
   selectedId: string;
   onSelect: (id: string) => void;
@@ -25,12 +27,14 @@ interface Props {
 
 /** Panel izquierdo de "Otros documentos": elegir plantilla y completar sus datos (no se imprime). */
 export const DocGeneratorPanel: React.FC<Props> = p => {
-  const list = BUILTIN_TEMPLATES.filter(t => p.specialty === 'all' || t.specialty === 'todas' || t.specialty === p.specialty || !!t.alsoFor?.includes(p.specialty));
+  const groups: string[] = p.specialty === 'mine' ? (p.mine || []) : [p.specialty];
+  const list = BUILTIN_TEMPLATES.filter(t => p.specialty === 'all' || t.specialty === 'todas' || groups.includes(t.specialty) || !!t.alsoFor?.some(a => groups.includes(a)));
   const isCustom = p.custom.some(c => c.id === p.selectedId);
   return (
     <div className="space-y-3 text-xs" data-testid="doc-panel">
       <label className="block"><span className="font-bold text-slate-700 block mb-1">Especialidad</span>
-        <select className={inputCls} value={p.specialty} onChange={e => p.onSpecialty(e.target.value as DocSpecialty | 'all')}>
+        <select className={inputCls} value={p.specialty} onChange={e => p.onSpecialty(e.target.value as DocSpecialty | 'all' | 'mine')}>
+          {(p.mine?.length || 0) > 1 && <option value="mine">Mis especialidades</option>}
           <option value="all">Todas</option>
           {DOC_SPECIALTIES.filter(([id]) => id !== 'todas').map(([id, l]) => <option key={id} value={id}>{l}</option>)}
         </select>

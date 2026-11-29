@@ -12,6 +12,7 @@ import { DocGeneratorPanel } from './DocGeneratorPanel';
 import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolveTemplate } from '../data/docTemplates';
 import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
 import { placeName, todayWorkplace } from '../config/practice';
+import { doctorSpecialties, specialtyInfo } from '../config/specialties';
 
 export type PrintTab = ClinicalDocMode | 'history' | 'otros';
 
@@ -36,7 +37,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const [tplId, setTplId] = useState(initialTemplate || 'reposo');
   const [tplVals, setTplVals] = useState<Record<string, Record<string, string>>>({});
   const [editBody, setEditBody] = useState<string | null>(null);
-  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all'>(() => (profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
+  const mineDocs = Array.from(new Set(doctorSpecialties(profile).map(id => specialtyInfo(id)?.doc).filter((d): d is DocSpecialty => !!d && d !== 'todas')));
+  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all' | 'mine'>(() => (mineDocs.length > 1 ? 'mine' : profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
@@ -130,7 +132,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       sidePanel={activeTab === 'otros' ? (
         <DocGeneratorPanel
           specialty={docSpec}
-          onSpecialty={sp => { setDocSpec(sp); window.dispatchEvent(new CustomEvent('careapp:doc-specialty', { detail: sp })); }}
+          mine={mineDocs}
+          onSpecialty={sp => { setDocSpec(sp); if (sp !== 'mine') window.dispatchEvent(new CustomEvent('careapp:doc-specialty', { detail: sp })); }}
           custom={custom}
           selectedId={tpl.id}
           onSelect={id => { setTplId(id); setEditBody(null); }}

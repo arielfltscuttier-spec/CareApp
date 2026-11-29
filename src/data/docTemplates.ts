@@ -680,6 +680,134 @@ Agradezco su evaluación y contrarreferencia. Saludos cordiales.`,
 **Próximo control:** {{proximo_control}}`,
   },
   {
+    id: 'preparacion-endoscopia', title: 'Preparación para endoscopía o colonoscopía', tag: 'Indicaciones', specialty: 'gastro', alsoFor: ['cirugia'], patientBox: true,
+    description: 'Ayuno, dieta, preparación del colon en dosis dividida, remedios a suspender, sedación y acompañante.',
+    fields: [
+      { id: 'estudio', label: 'Estudio', kind: 'select', options: ['colonoscopía', 'endoscopía alta', 'endoscopía alta y colonoscopía'] },
+      { id: 'fecha_estudio', label: 'Fecha del estudio', kind: 'date', optional: true },
+      { id: 'hora', label: 'Hora', kind: 'time', optional: true },
+      { id: 'lugar_estudio', label: 'Lugar', kind: 'text', initial: c => c.lugar, optional: true },
+      { id: 'preparado', label: 'Preparación del colon', kind: 'select', options: ['polietilenglicol 4 litros', 'polietilenglicol 2 litros con ascorbato', 'picosulfato de sodio con citrato de magnesio', 'la que le indique su médico'] },
+      { id: 'remedios', label: 'Remedios: qué suspender y cuándo (opcional)', kind: 'textarea', optional: true, placeholder: 'ej.: clopidogrel suspender 5 días antes; metformina no tomar el día del estudio' },
+    ],
+    derive: v => {
+      const colon = /colon/.test(v.estudio || '');
+      const fecha = v.fecha_estudio ? v.fecha_estudio.split('-').reverse().join('/') : '';
+      return {
+        estudio_titulo: (v.estudio || 'colonoscopía').toUpperCase(),
+        cuando: [fecha && `**Día:** ${fecha}`, v.hora && `**Hora:** ${v.hora}`, v.lugar_estudio && `**Lugar:** ${v.lugar_estudio}`].filter(Boolean).join(' · '),
+        dieta: colon ? [
+          '• **3 días antes:** no comer semillas, granos, choclo, porotos, frutas con cáscara ni verduras crudas. Puede comer arroz, fideos, papa sin cáscara, pollo, pescado, huevo, pan blanco.',
+          '• **El día anterior:** solo líquidos claros todo el día: agua, caldo colado, té, jugos colados sin pulpa, gelatina (no roja ni violeta), bebidas deportivas. Nada de leche.',
+        ].join('\n') : '',
+        prep: colon ? [
+          `• Preparación: **${v.preparado || 'la que le indique su médico'}**, en dos partes:`,
+          '• **1ª mitad:** la tarde anterior (alrededor de las 19 h), tomando un vaso cada 10 a 15 minutos.',
+          '• **2ª mitad:** el mismo día del estudio, empezando 5 a 6 horas antes y terminando **por lo menos 2 horas antes**.',
+          '• Está bien preparado cuando lo que sale es líquido claro, amarillento, sin restos. Si no es así, avise antes del estudio.',
+          '• Tomar además abundante agua o líquidos claros. Si tiene náuseas, haga una pausa de 30 minutos y siga más despacio.',
+        ].join('\n') : '',
+        ayuno: colon ? 'No comer nada sólido desde el día anterior. Líquidos claros permitidos hasta 2 horas antes del estudio; después, nada.' : 'No comer nada desde 8 horas antes del estudio. Agua sola hasta 2 horas antes; después, nada.',
+      };
+    },
+    body: `# PREPARACIÓN PARA {{estudio_titulo}}
+
+{{cuando}}
+
+## Dieta
+{{dieta}}
+
+## Preparación del colon
+{{prep}}
+
+## Ayuno
+{{ayuno}}
+
+## Remedios
+• Los remedios de la presión, el corazón o la tiroides se toman igual, con un sorbo de agua.
+• **Hierro:** suspender 5 a 7 días antes.
+• **Anticoagulantes o antiagregantes** (warfarina, rivaroxabán, apixabán, dabigatrán, clopidogrel, prasugrel, ticagrelor): **no los suspenda por su cuenta**; avise y siga lo que le indique su médico.
+• **Diabetes:** el día de líquidos y el del estudio puede bajar el azúcar; no tome las pastillas para la diabetes la mañana del estudio y consulte la dosis de insulina. Mida el azúcar más seguido.
+• **Inyecciones semanales para la diabetes o para bajar de peso** (semaglutida, liraglutida, tirzepatida): avise, porque pueden dejar comida en el estómago.
+{{remedios}}
+
+## El día del estudio
+• Venir **acompañado por un adulto**: por la sedación no puede manejar ni volver solo, ni trabajar o firmar papeles importantes ese día.
+• Traer estudios anteriores, la lista de remedios y el documento.
+• Sin esmalte de uñas ni joyas. Avise si es alérgico a algún medicamento o al látex, o si puede estar embarazada.`,
+  },
+  {
+    id: 'indicaciones-cirugia', title: 'Indicaciones antes y después de la cirugía', tag: 'Indicaciones', specialty: 'cirugia', alsoFor: ['plastica', 'obstetricia', 'gastro'], patientBox: true,
+    description: 'Ayuno, baño, remedios, qué llevar; y después: herida, dolor, actividad, signos de alarma y control.',
+    fields: [
+      { id: 'momento', label: 'Hoja para', kind: 'select', options: ['antes y después', 'antes de la cirugía', 'después de la cirugía'] },
+      { id: 'cirugia', label: 'Cirugía', kind: 'text', placeholder: 'ej.: colecistectomía laparoscópica' },
+      { id: 'fecha_cx', label: 'Fecha de la cirugía', kind: 'date', optional: true },
+      { id: 'hora_ingreso', label: 'Hora de ingreso', kind: 'time', optional: true },
+      { id: 'lugar_cx', label: 'Lugar', kind: 'text', initial: c => c.lugar, optional: true },
+      { id: 'remedios', label: 'Remedios: qué suspender y cuándo', kind: 'textarea', optional: true, placeholder: 'Puede copiarlo de la evaluación prequirúrgica ("Agregar a las recomendaciones")' },
+      { id: 'dolor', label: 'Para el dolor', kind: 'textarea', optional: true, initial: () => 'Paracetamol 1 g cada 8 horas. Si no alcanza, ________ cada ____ horas.' },
+      { id: 'herida', label: 'Cuidados de la herida', kind: 'textarea', initial: () => 'Mantener limpia y seca. Ducharse a partir de las 48 horas, sin frotar, y secar con toques. No bañarse en pileta ni bañera hasta que se lo indiquen. Curación o retiro de puntos: el día del control.' },
+      { id: 'actividad', label: 'Actividad', kind: 'textarea', initial: () => 'Caminar desde el primer día, varias veces por día. No levantar peso (más de 5 kg) ni hacer fuerza por 4 semanas. No manejar mientras tome calmantes fuertes.' },
+      { id: 'control', label: 'Control', kind: 'text', optional: true, placeholder: 'ej.: martes 10/12 a las 9 h' },
+    ],
+    derive: v => {
+      const m = v.momento || 'antes y después';
+      const antes = /antes/.test(m), despues = /despu/.test(m);
+      const fecha = v.fecha_cx ? v.fecha_cx.split('-').reverse().join('/') : '';
+      return {
+        titulo: antes && despues ? 'ANTES Y DESPUÉS DE LA CIRUGÍA' : antes ? 'ANTES DE LA CIRUGÍA' : 'DESPUÉS DE LA CIRUGÍA',
+        cuando: antes ? [fecha && `**Día:** ${fecha}`, v.hora_ingreso && `**Hora de ingreso:** ${v.hora_ingreso}`, v.lugar_cx && `**Lugar:** ${v.lugar_cx}`].filter(Boolean).join(' · ') : '',
+        antes_txt: antes ? [
+          '• **Ayuno:** comida sólida, leche o mate con leche: nada desde 8 horas antes. Agua, té o jugo colado sin pulpa: hasta 2 horas antes. Después, nada.',
+          '• **La noche anterior o esa mañana:** bañarse con jabón (o con clorhexidina si se lo indicaron), lavarse bien el pelo y las uñas. No afeitar la zona: si hace falta, se hace en el sanatorio.',
+          '• No fumar desde lo antes posible: mejora la cicatrización y los pulmones.',
+          '• Sacarse anillos, aros, piercings, esmalte y maquillaje. Dejar las cosas de valor en casa.',
+          '• **Traer:** documento, estudios y evaluación prequirúrgica, la lista de remedios (con las cajas), ropa cómoda y, si usa, lentes, audífonos o prótesis dental (con su estuche).',
+          '• Venir acompañado por un adulto que pueda quedarse o llevarlo a casa.',
+          '• Avisar si tiene fiebre, tos, una infección o si puede estar embarazada antes de la cirugía.',
+        ].join('\n') : '',
+        remedios_txt: antes ? (v.remedios?.trim() || 'Siga tomando sus remedios habituales, con un sorbo de agua, salvo los que su médico le indique suspender.') : '',
+        dolor_txt: despues ? (v.dolor || '').trim() : '',
+        herida_txt: despues ? (v.herida || '').trim() : '',
+        actividad_txt: despues ? (v.actividad || '').trim() : '',
+        control_txt: despues && v.control?.trim() ? `**Control:** ${v.control.trim()}` : '',
+        alarma: despues ? [
+          '• Fiebre de 38 °C o más, o escalofríos.',
+          '• La herida está roja, caliente, muy dolorida, se abre o sale pus o sangre en cantidad.',
+          '• Dolor que no calma con los remedios, o la panza se hincha y se pone dura.',
+          '• Vómitos que no paran, no puede tomar líquidos u orinar.',
+          '• Falta de aire, dolor de pecho, o una pierna hinchada y dolorosa.',
+          '• Piel u ojos amarillos.',
+        ].join('\n') : '',
+      };
+    },
+    body: `# INDICACIONES {{titulo}}
+
+**Cirugía:** {{cirugia}}
+{{cuando}}
+
+## Antes de la cirugía
+{{antes_txt}}
+
+## Remedios antes de la cirugía
+{{remedios_txt}}
+
+## Después de la cirugía: dolor
+{{dolor_txt}}
+
+## Cuidados de la herida
+{{herida_txt}}
+
+## Actividad
+{{actividad_txt}}
+
+## Ir a la guardia o llamar si tiene
+{{alarma}}
+
+{{control_txt}}`,
+  },
+  {
     id: 'buena-salud', title: 'Certificado de buena salud', tag: 'Certificado médico', specialty: 'todas',
     description: 'Apto para actividad física, escuela, trabajo o carnet.',
     fields: [
@@ -697,7 +825,7 @@ Se expide el presente a solicitud del interesado.
 {{ciudad}}, {{fecha_larga}}.`,
   },
   {
-    id: 'informe', title: 'Informe médico', tag: 'Informe médico', specialty: 'clinica', patientBox: true,
+    id: 'informe', title: 'Informe médico', tag: 'Informe médico', specialty: 'todas', patientBox: true,
     description: 'Para seguros, juzgado o trabajo, con antecedentes, evolución y pronóstico.',
     fields: [
       { id: 'destino', label: 'Dirigido a', kind: 'text', initial: () => 'quien corresponda' },
@@ -818,7 +946,7 @@ Se expide a solicitud de la interesada para ser presentado ante {{destino}}.
 {{ciudad}}, {{fecha_larga}}.`,
   },
   {
-    id: 'salud-escolar', title: 'Certificado de salud escolar', tag: 'Certificado médico', specialty: 'pediatria',
+    id: 'salud-escolar', title: 'Certificado de salud escolar', tag: 'Certificado médico', specialty: 'pediatria', alsoFor: ['clinica'],
     description: 'Apto escolar y deportivo, con peso, talla y vacunas.',
     fields: [
       { id: 'peso', label: 'Peso (kg)', kind: 'number' },
@@ -840,7 +968,7 @@ Al examen clínico no presenta patología que contraindique la realización de a
 {{ciudad}}, {{fecha_larga}}.`,
   },
   {
-    id: 'apto-cardio', title: 'Evaluación cardiológica (apto)', tag: 'Informe cardiológico', specialty: 'cardio', patientBox: true,
+    id: 'apto-cardio', title: 'Evaluación cardiológica (apto)', tag: 'Informe cardiológico', specialty: 'cardio', alsoFor: ['clinica'], patientBox: true,
     description: 'ECG, ecocardiograma y ergometría con conclusión de aptitud.',
     fields: [
       { id: 'motivo_eval', label: 'Motivo', kind: 'select', options: ['evaluación prequirúrgica', 'apto deportivo', 'apto laboral', 'control'] },

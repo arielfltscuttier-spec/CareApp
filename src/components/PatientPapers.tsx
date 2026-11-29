@@ -643,7 +643,11 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const profile = useDoctor();
   const targets = referralTargetsFor(doctorSpecialties(profile));
   const [choice, setChoice] = useState<ReferralChoice>({ target: targets[0]?.id || 'otra', otherName: '', reasons: [], otherReason: '', question: '', urgent: false });
-  const ids = papersFor(patient);
+  // Primero las hojas de la especialidad del médico
+  const mine = doctorSpecialties(profile);
+  const first: PaperId[] = [...(mine.includes('gineco') ? ['embarazo' as PaperId] : []), ...(mine.includes('cardio') ? ['presion' as PaperId] : []), ...(mine.includes('pediatria') ? ['vacunas' as PaperId] : [])];
+  const base = papersFor(patient);
+  const ids = [...first.filter(id => base.includes(id)), ...base.filter(id => !first.includes(id))];
   const tabs = ids.map(id => ({ id, label: PAPER_LABEL[id] }));
   const [tab, setTab] = useState<PaperId>(initialTab && ids.includes(initialTab) ? initialTab : initialTab === 'derivacion' ? 'derivacion' : ids[0]);
   const P = { patient, profile };
