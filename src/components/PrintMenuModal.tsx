@@ -25,9 +25,11 @@ interface PrintMenuModalProps {
   initialTemplate?: string;
   /** Lugar a usar en los documentos (ej. el sanatorio de la internación). */
   placeOverride?: string;
+  /** Abre "Papeles para el paciente" (metas, presión en casa, vacunas…). */
+  onOpenPapers?: () => void;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride, onOpenPapers }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -55,6 +57,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       : []),
     { id: 'history', label: 'Historia clínica completa' },
     { id: 'otros', label: 'Otros documentos' },
+    ...(onOpenPapers ? [{ id: 'papeles', label: 'Papeles para el paciente ↗' }] : []),
   ];
   const activeTab: PrintTab = !hasConsultation && tab !== 'otros' ? 'history' : tab;
 
@@ -120,7 +123,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onClose={onClose}
       tabs={tabs}
       activeTab={activeTab}
-      onTab={id => setTab(id as PrintTab)}
+      onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
       fileTitle={fileTitle}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}

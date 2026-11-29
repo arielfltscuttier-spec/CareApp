@@ -768,6 +768,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       patient={patient}
       consultation={printState.consultation}
       initialTab={printState.tab}
+      onOpenPapers={() => { setPrintState(s => ({ ...s, open: false })); setShowPapers(true); }}
     />
   );
 
@@ -1186,6 +1187,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         onCopyGoals={(g: string) => patchDraft({ goals: draft.goals ? draft.goals + '\n' + g : g })}
       />
       {printModal}
+      {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
     </div>
   );
 };
