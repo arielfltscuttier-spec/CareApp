@@ -12,6 +12,8 @@ import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
+import { SpecialtyIntro } from './components/SpecialtyPicker';
+import { applySpecialties, guessSpecialties } from './config/specialties';
 import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
@@ -821,7 +823,13 @@ function DoctorApp() {
           />
         )}
 
-        {(askResearch || (loadState === 'ready' && settings.researchMode === undefined && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current))) && (
+        {loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties === undefined && (
+          <SpecialtyIntro initial={guessSpecialties(settings)} onSave={ids => {
+            persist({ settings: applySpecialties(settingsRef.current, ids) });
+            notify('Listo. Las fichas de sus pacientes siguen a su especialidad.', 'success');
+          }} />
+        )}
+        {(askResearch || (loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties !== undefined && settings.researchMode === undefined)) && (
           <ResearchIntro onAnswer={yes => {
             persist({ settings: { ...settingsRef.current, researchMode: yes } });
             setAskResearch(false);
