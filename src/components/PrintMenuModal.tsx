@@ -21,16 +21,20 @@ interface PrintMenuModalProps {
   patient: Patient | null;
   consultation: Partial<ConsultationRecord> | null;
   initialTab?: PrintTab;
+  /** Documento que se abre primero en "Otros documentos". */
+  initialTemplate?: string;
+  /** Lugar a usar en los documentos (ej. el sanatorio de la internación). */
+  placeOverride?: string;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription' }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
-  const [tplId, setTplId] = useState('reposo');
+  const [tplId, setTplId] = useState(initialTemplate || 'reposo');
   const [tplVals, setTplVals] = useState<Record<string, Record<string, string>>>({});
   const [editBody, setEditBody] = useState<string | null>(null);
-  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all'>(() => (profile.docSpecialty as DocSpecialty) || 'all');
+  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all'>(() => (profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
@@ -55,7 +59,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const activeTab: PrintTab = !hasConsultation && tab !== 'otros' ? 'history' : tab;
 
   // ----- Otros documentos (plantillas) -----
-  const ctx = buildContext(patient, consultation, profile, placeName(profile, consultation?.placeId || todayWorkplace()));
+  const ctx = buildContext(patient, consultation, profile, placeOverride || placeName(profile, consultation?.placeId || todayWorkplace()));
   const custom = profile.docTemplates || [];
   const rawTpl = custom.find(c => c.id === tplId) || BUILTIN_TEMPLATES.find(t => t.id === tplId) || BUILTIN_TEMPLATES[0];
   const editedTpl = editBody !== null ? ('fields' in rawTpl ? { ...rawTpl, body: editBody } : { ...rawTpl, body: editBody }) : rawTpl;

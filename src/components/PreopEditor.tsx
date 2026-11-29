@@ -8,6 +8,7 @@ import {
 import { todayStr } from '../utils/format';
 import { preopHistoryFromBaseline } from '../data/baseline';
 import { ModalShell, AntecedentsEditor, inputCls, labelCls, newId } from './HospitalShared';
+import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
 
@@ -201,7 +202,37 @@ export const PreopEditor: React.FC<{
       <div className="bg-white border rounded-xl p-4 space-y-3">
         <h4 className="font-bold text-sm">Conclusión: niveles de riesgo</h4>
         <div><label className={labelCls}>Status físico (valoración pre-anestésica)</label><Radio options={['I', 'II', 'III', 'IV', 'V']} prefix="ASA " value={d.asa} onChange={v => patch({ asa: v as any })} /></div>
-        <div><label className={labelCls}>Índice de riesgo cardíaco revisado (Goldman revisado)</label><Radio options={['I', 'II', 'III', 'IV']} prefix="Clase " value={d.rcri} onChange={v => patch({ rcri: v as any })} /></div>
+        <div><label className={labelCls}>Índice de Lee (riesgo cardíaco revisado, RCRI): clase I = 0 factores, II = 1, III = 2, IV = 3 o más</label><Radio options={['I', 'II', 'III', 'IV']} prefix="Clase " value={d.rcri} onChange={v => patch({ rcri: v as any })} />
+          <p className="text-[11px] text-slate-500 mt-1">Factores: cirugía de alto riesgo, cardiopatía isquémica, insuficiencia cardíaca, ACV/AIT, diabetes con insulina, creatinina &gt; 2. Riesgo cardíaco 3,9 % · 6 % · 10,1 % · 15 % o más.</p></div>
+        <div className="grid md:grid-cols-3 gap-3">
+          <div><label className={labelCls}>Capacidad funcional (¿sube 2 pisos sin parar?)</label><Radio options={['≥ 4 METs', '< 4 METs', 'No evaluable']} value={d.mets || ''} onChange={v => patch({ mets: v as any })} /></div>
+          <div><label className={labelCls}>STOP-Bang (apnea del sueño, 0–8)</label><input className={inputCls} inputMode="numeric" value={d.stopBang || ''} onChange={e => patch({ stopBang: e.target.value })} placeholder="≥ 5 = riesgo alto" /></div>
+          <div><label className={labelCls}>Caprini (trombosis, puntos)</label><input className={inputCls} inputMode="numeric" value={d.caprini || ''} onChange={e => patch({ caprini: e.target.value })} placeholder="≥ 5 = riesgo alto" /></div>
+        </div>
+        <div className="border border-amber-200 bg-amber-50/50 rounded-xl p-3 space-y-2">
+          <label className={labelCls}>Remedios que toma (le digo qué hacer antes de operar)</label>
+          <div className="flex flex-wrap gap-1">
+            {PREOP_MEDS.map(m => { const on = (d.meds || []).includes(m); return <button key={m} type="button" onClick={() => patch({ meds: on ? (d.meds || []).filter(x => x !== m) : [...(d.meds || []), m] })} className={`px-2 py-1 rounded-lg border text-xs font-semibold ${on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>{m}</button>; })}
+          </div>
+          <div><label className={labelCls}>Riesgo de sangrado de la cirugía</label><Radio options={['Bajo', 'Alto']} value={d.bleedRisk || ''} onChange={v => patch({ bleedRisk: v as any })} /></div>
+          {(() => {
+            const adv = medAdvice({ meds: d.meds || [], high: d.bleedRisk !== 'Bajo', surgery: true });
+            const extra: string[] = [];
+            if (d.mets === '< 4 METs' && (d.rcri === 'III' || d.rcri === 'IV')) extra.push('Capacidad < 4 METs con Lee ≥ 2: considerar BNP/troponina o evaluación cardiológica antes de cirugía no urgente (ESC 2022 / ACC-AHA 2024).');
+            if (Number(d.stopBang) >= 5) extra.push('STOP-Bang ≥ 5: alto riesgo de apnea del sueño; avisar al anestesiólogo y vigilar oximetría en el posoperatorio.');
+            const cap = Number(d.caprini);
+            if (d.caprini && cap >= 5) extra.push('Caprini ≥ 5: profilaxis con heparina más medidas mecánicas.');
+            else if (d.caprini && cap >= 3) extra.push('Caprini 3–4: heparina o medidas mecánicas.');
+            const lines = [...adv.map(a => `${a.label}: ${a.value}.`), ...extra];
+            if (!lines.length) return null;
+            return (
+              <div className="text-xs space-y-1">
+                {lines.map((l, i) => <div key={i} className="bg-white border border-amber-200 rounded-lg px-2 py-1">{l}</div>)}
+                <button type="button" onClick={() => patch({ recommendations: [d.recommendations.trim(), ...lines].filter(Boolean).join('\n') })} className="text-xs font-bold text-teal-800 border border-teal-300 bg-white rounded-lg px-3 py-1.5">Agregar a las recomendaciones</button>
+              </div>
+            );
+          })()}
+        </div>
         <div><label className={labelCls}>Riesgo relacionado a la cirugía</label><Radio options={['Alto', 'Intermedio', 'Bajo']} prefix="Riesgo " value={d.surgicalRisk} onChange={v => patch({ surgicalRisk: v as any })} /></div>
         <div><label className={labelCls}>Recomendaciones</label><textarea rows={4} className={inputCls} value={d.recommendations} onChange={e => patch({ recommendations: e.target.value })} /></div>
       </div>

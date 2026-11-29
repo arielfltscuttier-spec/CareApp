@@ -1,3 +1,4 @@
+import { PLASTIC_GENERAL_RISKS, PLASTIC_PRE, PLASTIC_SURGERIES, INJECTABLE_GENERAL_RISKS, INJECTABLE_PRE, INJECTABLES, SURGICAL_PROTOCOLS } from './plasticSurgery';
 /**
  * Documentos automáticos: plantillas de texto que se completan con los datos de la consulta.
  *
@@ -14,12 +15,13 @@ import { patientAgeLabel } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
 import { genderLabel, isoToDisplay, todayStr } from '../utils/format';
 
-export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'obstetricia' | 'pediatria' | 'cardio' | 'gastro';
+export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'plastica' | 'obstetricia' | 'pediatria' | 'cardio' | 'gastro';
 
 export const DOC_SPECIALTIES: Array<[DocSpecialty, string]> = [
   ['todas', 'Para todos'],
   ['clinica', 'Clínica médica'],
   ['cirugia', 'Cirugía / traumatología'],
+  ['plastica', 'Cirugía plástica y estética'],
   ['obstetricia', 'Ginecología y obstetricia'],
   ['pediatria', 'Pediatría'],
   ['cardio', 'Cardiología'],
@@ -49,6 +51,8 @@ export interface DocTemplate {
   derive?: (v: Record<string, string>, c: DocContext) => Record<string, string>;
   /** Muestra el recuadro con los datos del paciente. */
   patientBox?: boolean;
+  /** Otras especialidades que también lo usan (ej. protocolo quirúrgico para gineco). */
+  alsoFor?: DocSpecialty[];
 }
 
 /** Plantilla propia del médico (se guarda en la configuración y se sincroniza). */
@@ -141,6 +145,15 @@ En consecuencia, **doy mi consentimiento** en forma libre y voluntaria.
 {{ciudad}}, {{fecha_larga}}.
 
 [[firmas]]`;
+
+// Cirugía plástica, inyectables y protocolos: datos en plasticSurgery.ts
+const bullets = (xs: string[]) => xs.map(x => `• ${x}`).join('\n');
+const PLASTIC_OPTIONS = Object.values(PLASTIC_SURGERIES).map(s => s.title);
+const plasticKey = (title?: string) => Object.keys(PLASTIC_SURGERIES).find(k => PLASTIC_SURGERIES[k].title === title) || '';
+const INJECTABLE_OPTIONS = Object.values(INJECTABLES).map(s => s.title);
+const injectableKey = (title?: string) => Object.keys(INJECTABLES).find(k => INJECTABLES[k].title === title) || '';
+const PROTOCOL_NONE = 'ninguna (escribo la técnica)';
+const protocolLabel = (p: { group: string; t: string }) => `${p.group}: ${p.t}`;
 
 export const CONSENT_TEMPLATES: DocTemplate[] = [
   {
@@ -384,6 +397,170 @@ Declaro que, a mi saber, no estoy embarazada (o que se descartó con una prueba)
 
 ` + CONSENT_COMMON,
   },
+  {
+    id: 'consentimiento-cirugia-plastica', title: 'Consentimiento informado: cirugía plástica', tag: 'Consentimiento informado', specialty: 'plastica', patientBox: true,
+    description: 'Mamas, abdomen, liposucción, lifting, nariz, párpados, orejas, glúteos, brazos, injertos y colgajos: qué es, cómo se hace, riesgos, cuidados, fotos.',
+    fields: [
+      { id: 'proc', label: 'Cirugía', kind: 'select', options: PLASTIC_OPTIONS },
+      { id: 'zona', label: 'Zona / detalle (opcional)', kind: 'text', optional: true, placeholder: 'ej.: abdomen y flancos; implantes redondos 300 cc' },
+      { id: 'diagnostico', label: 'Motivo / diagnóstico', kind: 'text', initial: c => c.diagnostico },
+      { id: 'riesgos_personales', label: 'Riesgos propios del paciente (opcional)', kind: 'textarea', optional: true, initial: c => c.antecedentes.startsWith('Sin antecedentes') ? '' : `Por mis antecedentes (${c.antecedentes}) el riesgo puede ser mayor.` },
+      { id: 'fotos', label: 'Uso de fotos para docencia (anónimas)', kind: 'select', options: ['no autorizo', 'autorizo'] },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => {
+      const s = PLASTIC_SURGERIES[plasticKey(v.proc)] || Object.values(PLASTIC_SURGERIES)[0];
+      return {
+        ...signer(v, c), titulo: s.title.toUpperCase(), cirugia: s.title, zona_texto: v.zona?.trim() ? ` (${v.zona.trim()})` : '',
+        que_es: s.what, para_quien: s.who || '', como: s.how, limites: s.limits, contra: s.contra,
+        riesgos: bullets(s.risks), generales: bullets(PLASTIC_GENERAL_RISKS), alt: s.alt, pre: PLASTIC_PRE, post: s.post, extra: s.extra || '',
+        fotos_texto: v.fotos === 'autorizo' ? '☒ **Autorizo** que se usen, sin datos que me identifiquen, con fines docentes o científicos.' : '☒ **No autorizo** que se usen con fines docentes o científicos; quedan solo en mi historia clínica.',
+      };
+    },
+    body: `# CONSENTIMIENTO INFORMADO: {{titulo}}
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara que, por **{{diagnostico}}**, se me propone realizar: **{{cirugia}}**{{zona_texto}}.
+
+## Qué es
+{{que_es}}
+
+## Para quién está indicada
+{{para_quien}}
+
+## Cómo se hace
+{{como}}
+
+## Lo que esta cirugía no hace
+{{limites}}
+
+## Cuándo no se recomienda
+{{contra}}
+
+## Riesgos propios de esta cirugía
+{{riesgos}}
+
+## Riesgos generales de toda cirugía
+{{generales}}
+
+## Riesgos propios de mi salud
+{{riesgos_personales}}
+
+## Alternativas
+{{alt}}
+
+## Antes de la cirugía me comprometo a
+{{pre}}
+
+## Después de la cirugía
+{{post}}
+{{extra}}
+
+## Fotografías
+Autorizo que se tomen fotografías antes, durante y después del tratamiento, que forman parte de mi historia clínica. {{fotos_texto}}
+
+## Situaciones imprevistas y presencia de personal
+Autorizo que, si surge una situación imprevista durante la cirugía, se haga lo necesario para resolverla, y que los tejidos extraídos se envíen a anatomía patológica si el cirujano lo considera necesario. Acepto la presencia del personal de salud necesario para el procedimiento.
+
+Declaro que informé con la verdad mis enfermedades, alergias, remedios, suplementos y si fumo, y que comprendo que el resultado final puede tardar meses en verse.
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-inyectables', title: 'Consentimiento informado: tratamiento estético inyectable', tag: 'Consentimiento informado', specialty: 'plastica', patientBox: true,
+    description: 'Toxina botulínica, ácido hialurónico, bioestimuladores o hilos tensores: qué es, riesgos, cuidados y señales de alarma.',
+    fields: [
+      { id: 'proc', label: 'Tratamiento', kind: 'select', options: INJECTABLE_OPTIONS },
+      { id: 'zona', label: 'Zonas a tratar', kind: 'text', placeholder: 'ej.: frente, entrecejo y patas de gallo' },
+      { id: 'producto', label: 'Producto, marca y lote (opcional)', kind: 'text', optional: true },
+      { id: 'fotos', label: 'Uso de fotos para docencia (anónimas)', kind: 'select', options: ['no autorizo', 'autorizo'] },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => {
+      const s = INJECTABLES[injectableKey(v.proc)] || Object.values(INJECTABLES)[0];
+      return {
+        ...signer(v, c), titulo: s.title.toUpperCase(), tratamiento: s.title,
+        que_es: s.what, como: s.how, limites: s.limits, contra: s.contra, riesgos: bullets([...INJECTABLE_GENERAL_RISKS, ...s.risks]),
+        alt: s.alt, pre: INJECTABLE_PRE, post: s.post, alarma: Array.isArray(s.alarm) ? bullets(s.alarm) : s.alarm,
+        fotos_texto: v.fotos === 'autorizo' ? '☒ **Autorizo** que se usen, sin datos que me identifiquen, con fines docentes o científicos.' : '☒ **No autorizo** que se usen con fines docentes o científicos.',
+      };
+    },
+    body: `# CONSENTIMIENTO INFORMADO: {{titulo}}
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara el tratamiento con **{{tratamiento}}** en: **{{zona}}**.
+**Producto:** {{producto}}
+
+## Qué es
+{{que_es}}
+
+## Cómo se hace
+{{como}}
+
+## Lo que este tratamiento no hace
+{{limites}}
+
+## Cuándo no se recomienda
+{{contra}}
+
+## Riesgos que me fueron explicados
+{{riesgos}}
+
+## Alternativas
+{{alt}}
+
+## Antes del tratamiento
+{{pre}}
+
+## Después del tratamiento
+{{post}}
+
+## Consultar de inmediato si
+{{alarma}}
+
+## Fotografías
+Autorizo fotos antes y después, que forman parte de mi historia clínica. {{fotos_texto}}
+
+Declaro que no estoy embarazada ni amamantando, y que informé mis enfermedades, alergias, remedios y tratamientos estéticos anteriores (productos y fechas).
+
+` + CONSENT_COMMON,
+  },
+  {
+    id: 'consentimiento-cesarea', title: 'Consentimiento informado: cesárea', tag: 'Consentimiento informado', specialty: 'obstetricia', patientBox: true,
+    description: 'Cesárea programada o de urgencia, con opción de ligadura tubaria.',
+    fields: [
+      { id: 'tipo', label: 'Tipo', kind: 'select', options: ['programada', 'de urgencia'] },
+      { id: 'indicacion', label: 'Indicación', kind: 'text', initial: c => c.diagnostico },
+      { id: 'cesareas_previas', label: 'Cesáreas anteriores', kind: 'select', options: ['ninguna', '1', '2', '3 o más'] },
+      { id: 'ligadura', label: 'Ligadura tubaria en el mismo acto', kind: 'select', options: ['no', 'sí, la solicito'] },
+      ...CONSENT_SIGNER,
+    ],
+    derive: (v, c) => ({
+      ...signer(v, c),
+      previas: v.cesareas_previas && v.cesareas_previas !== 'ninguna' ? 'Como tengo cesáreas anteriores, el riesgo de adherencias, lesión de vejiga o intestino, sangrado y **placenta acreta** (placenta adherida que puede obligar a sacar el útero) es mayor.' : '',
+      ligadura_texto: /^s/.test(v.ligadura || '') ? 'Solicito además la **ligadura de trompas** en el mismo acto. Sé que es un método **permanente** para no tener más hijos, que existen otros métodos anticonceptivos reversibles y que, aun así, puede fallar (alrededor de 1 en 200), con mayor riesgo de embarazo ectópico si ocurre.' : '',
+    }),
+    body: `# CONSENTIMIENTO INFORMADO PARA CESÁREA
+
+Yo, **{{firmante}}**, C.I. N° {{firmante_ci}}, {{en_caracter}}declaro que {{medico}} me ha explicado en forma clara que, por **{{indicacion}}**, se me propone una **cesárea {{tipo}}**: una cirugía en la que se abre el abdomen y el útero para hacer nacer al bebé.
+
+## Riesgos para mí
+Sangrado que puede requerir transfusión y, rara vez, sacar el útero (histerectomía) para salvar la vida; infección de la herida, del útero o urinaria; trombosis venosa y embolia pulmonar; lesión de la vejiga, de los uréteres o del intestino; adherencias; los riesgos de la anestesia. Excepcionalmente, la muerte.
+{{previas}}
+
+## Riesgos para el bebé
+Dificultad respiratoria transitoria (más frecuente si nace antes de las 39 semanas sin trabajo de parto) y, rara vez, pequeños cortes en la piel durante la extracción.
+
+## Embarazos futuros
+La cicatriz del útero aumenta en próximos embarazos el riesgo de rotura uterina y de placenta previa o acreta. Se recomienda esperar al menos 18 meses antes de un nuevo embarazo.
+
+## Alternativas
+Se me explicó la posibilidad de parto vaginal cuando corresponde y por qué en mi caso se recomienda la cesárea.
+
+{{ligadura_texto}}
+
+Autorizo que, si surge una situación imprevista durante la cirugía, se haga lo necesario para cuidar mi vida y la de mi bebé.
+
+` + CONSENT_COMMON,
+  },
 ];
 
 export const BUILTIN_TEMPLATES: DocTemplate[] = [
@@ -561,8 +738,8 @@ Informo que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años,
 Se expide el presente a solicitud del interesado. {{ciudad}}, {{fecha_larga}}.`,
   },
   {
-    id: 'protocolo-quirurgico', title: 'Protocolo quirúrgico', tag: 'Protocolo quirúrgico', specialty: 'cirugia', patientBox: true,
-    description: 'Técnica, hallazgos, equipo, anestesia y material enviado.',
+    id: 'protocolo-quirurgico', title: 'Protocolo quirúrgico', tag: 'Protocolo quirúrgico', specialty: 'cirugia', alsoFor: ['obstetricia', 'gastro', 'plastica'], patientBox: true,
+    description: 'Técnica (con pasos habituales de cirugía general, gineco y plástica para completar), hallazgos, equipo, anestesia y material enviado.',
     fields: [
       { id: 'hora_inicio', label: 'Hora de inicio', kind: 'time' },
       { id: 'hora_fin', label: 'Hora de finalización', kind: 'time' },
@@ -572,8 +749,10 @@ Se expide el presente a solicitud del interesado. {{ciudad}}, {{fecha_larga}}.`,
       { id: 'anestesiologo', label: 'Anestesiólogo', kind: 'text', optional: true },
       { id: 'dx_pre', label: 'Diagnóstico preoperatorio', kind: 'text', initial: c => c.diagnostico },
       { id: 'dx_post', label: 'Diagnóstico postoperatorio', kind: 'text', initial: c => c.diagnostico },
-      { id: 'cirugia', label: 'Cirugía realizada', kind: 'text' },
-      { id: 'tecnica', label: 'Técnica / descripción', kind: 'textarea', placeholder: 'Paciente en decúbito dorsal, asepsia y antisepsia, colocación de campos…' },
+      { id: 'plantilla', label: 'Técnica habitual (completa sola los pasos)', kind: 'select', options: [PROTOCOL_NONE, ...SURGICAL_PROTOCOLS.map(protocolLabel)] },
+      { id: 'cirugia', label: 'Cirugía realizada (si la dejás vacía, va el nombre de la técnica)', kind: 'text', optional: true },
+      { id: 'tecnica', label: 'Técnica / particularidades', kind: 'textarea', optional: true, placeholder: 'Con técnica habitual: solo lo distinto de este caso. Sin técnica: la descripción completa.' },
+      { id: 'implantes', label: 'Implantes / prótesis / mallas (marca, tamaño, lote)', kind: 'text', optional: true },
       { id: 'hallazgos', label: 'Hallazgos', kind: 'textarea' },
       { id: 'sangrado', label: 'Sangrado estimado (mL)', kind: 'number', optional: true },
       { id: 'drenajes', label: 'Drenajes', kind: 'text', optional: true, initial: () => 'no' },
@@ -581,7 +760,12 @@ Se expide el presente a solicitud del interesado. {{ciudad}}, {{fecha_larga}}.`,
       { id: 'complicaciones', label: 'Complicaciones', kind: 'text', initial: () => 'ninguna' },
       { id: 'recuento', label: 'Recuento de gasas y compresas correcto', kind: 'check', initial: () => 'si' },
     ],
-    derive: v => ({ recuento_texto: v.recuento === 'si' ? 'correcto' : 'NO verificado' }),
+    derive: v => {
+      const p = SURGICAL_PROTOCOLS.find(x => protocolLabel(x) === v.plantilla);
+      const own = (v.tecnica || '').trim();
+      const tecnica_texto = p ? [`**Posición:** ${p.pos}`, ...p.steps.map((st, i) => `${i + 1}. ${st}`), ...(own ? ['', `**Particularidades:** ${own}`] : [])].join('\n') : (own || '________________');
+      return { recuento_texto: v.recuento === 'si' ? 'correcto' : 'NO verificado', tecnica_texto, cirugia_texto: (v.cirugia || '').trim() || p?.t || '________' };
+    },
     body: `# PROTOCOLO QUIRÚRGICO
 
 **Fecha:** {{fecha}} · **Inicio:** {{hora_inicio}} · **Fin:** {{hora_fin}}
@@ -592,10 +776,11 @@ Se expide el presente a solicitud del interesado. {{ciudad}}, {{fecha_larga}}.`,
 
 **Diagnóstico preoperatorio:** {{dx_pre}}
 **Diagnóstico postoperatorio:** {{dx_post}}
-**Cirugía realizada:** {{cirugia}}
+**Cirugía realizada:** {{cirugia_texto}}
 
 ## Técnica quirúrgica
-{{tecnica}}
+{{tecnica_texto}}
+**Implantes / material:** {{implantes}}
 
 ## Hallazgos
 {{hallazgos}}
@@ -722,6 +907,7 @@ export function renderTemplate(t: DocTemplate, ctx: DocContext, values: Record<s
       const names = placeholders(raw);
       if (names.some(n => optional.has(n) && !String(all[n] ?? '').trim())) continue;
       const text = raw.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, n) => { if (n in derived) return String(derived[n] ?? ''); const val = String(all[n] ?? '').trim(); return val || '____'; });
+      if (!text.trim() && names.length) continue; // valor calculado vacío: la línea no va
       if (text.trim() === '[[firmas]]') { if (lines.length) { out.push({ kind: 'p', text: lines.join('\n') }); lines.length = 0; } out.push({ kind: 'signs', text: `${all.firmante || ''}|${all.firmante_ci || ''}` }); continue; }
       if (/^#\s/.test(text)) out.push({ kind: 'title', text: text.replace(/^#\s+/, '') });
       else if (/^##\s/.test(text)) heading = { kind: 'h', text: text.replace(/^##\s+/, '') };

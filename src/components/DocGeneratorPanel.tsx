@@ -25,7 +25,7 @@ interface Props {
 
 /** Panel izquierdo de "Otros documentos": elegir plantilla y completar sus datos (no se imprime). */
 export const DocGeneratorPanel: React.FC<Props> = p => {
-  const list = BUILTIN_TEMPLATES.filter(t => p.specialty === 'all' || t.specialty === 'todas' || t.specialty === p.specialty);
+  const list = BUILTIN_TEMPLATES.filter(t => p.specialty === 'all' || t.specialty === 'todas' || t.specialty === p.specialty || !!t.alsoFor?.includes(p.specialty));
   const isCustom = p.custom.some(c => c.id === p.selectedId);
   return (
     <div className="space-y-3 text-xs" data-testid="doc-panel">

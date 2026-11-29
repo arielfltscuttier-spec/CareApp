@@ -60,6 +60,11 @@ export interface PreopEvaluation {
   rcri: '' | 'I' | 'II' | 'III' | 'IV';
   surgicalRisk: '' | 'Alto' | 'Intermedio' | 'Bajo';
   recommendations: string;
+  mets?: '' | '≥ 4 METs' | '< 4 METs' | 'No evaluable'; // capacidad funcional (subir 2 pisos)
+  stopBang?: string;   // apnea del sueño (0–8)
+  caprini?: string;    // riesgo de trombosis (puntos)
+  bleedRisk?: '' | 'Bajo' | 'Alto'; // riesgo de sangrado del procedimiento
+  meds?: string[];     // remedios a revisar antes de operar
   createdAt: string;
   editedAt?: string;
 }
