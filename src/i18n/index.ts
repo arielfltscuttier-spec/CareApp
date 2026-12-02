@@ -98,6 +98,9 @@ export function tr(s: string): string {
       return keepSpaces(s, p.out.replace(/\u0000(\d+)\u0000/g, (_x, i) => vals[Number(i)] ?? ''));
     }
   }
+  // Casillas o viñetas delante ("☐ Dolor de pecho", "• Fiebre"): se traduce lo que sigue.
+  const bm = /^([☐☑✔✓•]\s*)([\s\S]+)$/.exec(k);
+  if (bm) { const rest = tr(bm[2]); if (rest !== bm[2]) return keepSpaces(s, bm[1] + rest); }
   // Listas con puntos medios ("Pediatría · Clínica médica") o barras ("Dx 1 | Dx 2"): se traduce cada parte.
   for (const sep of [' · ', ' | ']) {
     if (k.indexOf(sep) > 0) {
