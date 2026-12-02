@@ -124,6 +124,8 @@ export function tr(s: string): string {
       else if (ch === ',' && depth === 0 && k[i + 1] === ' ') { parts.push(k.slice(start, i)); start = i + 2; }
     }
     parts.push(k.slice(start));
+    // Si las comas están solo dentro de paréntesis queda una sola parte: no volver a traducir lo mismo.
+    if (parts.length < 2) return s;
     const out = parts.map(x => tr(x));
     if (out.some((x, i) => x !== parts[i])) return keepSpaces(s, out.join(', '));
   }
