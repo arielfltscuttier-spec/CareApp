@@ -30,7 +30,7 @@ import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
 import type { Appointment } from './types/agenda';
 import { appLocale, setLocale } from './i18n';
-import { DoctorContext, DoctorProfile, mergeDoctor, profileIncomplete } from './config/doctor';
+import { DoctorContext, DoctorProfile, licenseText, mergeDoctor, profileIncomplete } from './config/doctor';
 import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
@@ -602,7 +602,7 @@ function DoctorApp() {
             <div>
               <span className="font-display font-extrabold text-[15px] block leading-none">CareApp</span>
               <span className="text-[11px] text-slate-500">
-                {settings.name}{settings.license ? ` · RM ${settings.license}` : ''}
+                {settings.name}{settings.license ? ` · ${licenseText(settings.license, true)}` : ''}
               </span>
             </div>
           </button>

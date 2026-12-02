@@ -3,7 +3,7 @@ import { Download, Printer, CheckCheck, Undo2, Receipt } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import type { ConsultationRecord, Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
-import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, placeName, placeSettings } from '../config/practice';
+import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, moneyNumber, placeName, placeSettings } from '../config/practice';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 
@@ -105,7 +105,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
     if (!w) return notify('El navegador bloqueó la ventana de impresión.', 'error');
     const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
     const body = sheetRows()
-      .map(r => `<tr><td>${r.Fecha}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${esc(r.Cobertura)}</td><td>${r.Tipo}</td><td class="n">${r['Monto (Gs.)'].toLocaleString('es-PY')}</td><td>${r.Estado}</td></tr>`)
+      .map(r => `<tr><td>${r.Fecha}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${esc(r.Cobertura)}</td><td>${r.Tipo}</td><td class="n">${moneyNumber(r['Monto (Gs.)'])}</td><td>${r.Estado}</td></tr>`)
       .join('');
     const [y, m] = month.split('-');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Planilla de cobros</title><style>
@@ -115,7 +115,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       <h1>Planilla de control de cobros · ${m}/${y}</h1>
       <p>${esc(profile.name)}${place !== 'todos' ? ' · ' + esc(placeName(profile, place)) : ''}${coverage !== 'todas' ? ' · ' + esc(coverages.find(c => c[0] === coverage)?.[1] || '') : ''}</p>
       <table><thead><tr><th>Fecha</th><th>Paciente</th><th>C.I.</th><th>Cobertura</th><th>Tipo</th><th class="n">Monto Gs.</th><th>Estado</th></tr></thead>
-      <tbody>${body}</tbody><tfoot><tr><td colspan="5">Total ${rows.length} consultas · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${(pending + paid).toLocaleString('es-PY')}</td><td></td></tr></tfoot></table>
+      <tbody>${body}</tbody><tfoot><tr><td colspan="5">Total ${rows.length} consultas · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${moneyNumber(pending + paid)}</td><td></td></tr></tfoot></table>
       <script>window.onload=()=>{window.print()}</script></body></html>`);
     w.document.close();
   };
@@ -189,7 +189,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
                     <td className="px-3 py-2"><div className="font-semibold text-slate-900">{r.patient.fullName}</div><div className="text-xs text-slate-500">C.I. {r.patient.id}{place === 'todos' ? ` · ${placeName(profile, r.rec.placeId)}` : ''}</div></td>
                     <td className="px-3 py-2 hidden sm:table-cell">{r.rec.coverageName}</td>
                     <td className="px-3 py-2 hidden sm:table-cell capitalize">{r.rec.visitType || 'consulta'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{r.amount.toLocaleString('es-PY')}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{moneyNumber(r.amount)}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{r.rec.paidAt ? <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-teal-100 text-teal-800">Cobrado {ddmm(r.rec.paidAt)}</span> : <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800">Pendiente</span>}</td>
                   </tr>
                 ))}

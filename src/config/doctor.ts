@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { isPt } from '../i18n';
 import type { Coverage, PlaceSettings } from './practice';
 
 /** Membrete de una institución (sanatorio, hospital). El membrete "Personal" es el del propio médico. */
@@ -127,3 +128,15 @@ export const useLetterhead = (): Letterhead | null => useContext(LetterheadConte
 
 export const DoctorContext = createContext<DoctorProfile>(DEFAULT_DOCTOR);
 export const useDoctor = (): DoctorProfile => useContext(DoctorContext);
+
+/**
+ * Registro profesional para imprimir. Si el médico ya escribió la sigla ("CRM-SP 123456", "RP 9876")
+ * se deja tal cual; si puso solo el número se antepone "Reg. Prof. N°" (o "CRM" en portugués).
+ */
+export function licenseText(license?: string, short = false): string {
+  const l = (license || '').trim();
+  if (!l) return '';
+  if (/^[A-Za-zÀ-ÿ]{2,}/.test(l)) return l;
+  if (isPt()) return `CRM ${l}`;
+  return short ? `RM ${l}` : `Reg. Prof. N° ${l}`;
+}

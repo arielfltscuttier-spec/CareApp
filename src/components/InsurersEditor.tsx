@@ -1,9 +1,9 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Coverage, formatGs, newId, parseGs } from '../config/practice';
+import { Coverage, formatGs, newId } from '../config/practice';
+import { MoneyInput } from './MoneyInput';
 
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm bg-white';
-const money = (n?: number) => (n ? n.toLocaleString('es-PY') : '');
 
 /** Seguros médicos con sus precios. Valen en todos los lugares privados (consultas e internación). */
 export const InsurersEditor: React.FC<{ value: Coverage[]; onChange: (v: Coverage[]) => void }> = ({ value, onChange }) => {
@@ -28,9 +28,9 @@ export const InsurersEditor: React.FC<{ value: Coverage[]; onChange: (v: Coverag
           {value.map(c => (
             <div key={c.id} className="grid grid-cols-2 sm:grid-cols-[1.4fr_1fr_1fr_1.1fr_auto_auto] gap-2 items-center bg-slate-50 sm:bg-transparent rounded-xl p-2 sm:p-0">
               <input className={inputCls + ' col-span-2 sm:col-span-1'} value={c.name} placeholder="Nombre del seguro (ej. UNIMED)" onChange={e => upd(c.id, { name: e.target.value })} aria-label="Nombre del seguro" />
-              <input className={inputCls} inputMode="numeric" value={money(c.consult)} placeholder="Consulta" onChange={e => upd(c.id, { consult: parseGs(e.target.value) })} aria-label="Precio consulta" />
-              <input className={inputCls} inputMode="numeric" value={money(c.control)} placeholder="Control" onChange={e => upd(c.id, { control: parseGs(e.target.value) })} aria-label="Precio control" />
-              <input className={inputCls} inputMode="numeric" value={money(c.inpatientDay)} placeholder="Internación/día" onChange={e => upd(c.id, { inpatientDay: parseGs(e.target.value) })} aria-label="Precio por día de internación" />
+              <MoneyInput className={inputCls} value={c.consult} placeholder="Consulta" onChange={n => upd(c.id, { consult: n })} aria-label="Precio consulta" />
+              <MoneyInput className={inputCls} value={c.control} placeholder="Control" onChange={n => upd(c.id, { control: n })} aria-label="Precio control" />
+              <MoneyInput className={inputCls} value={c.inpatientDay} placeholder="Internación/día" onChange={n => upd(c.id, { inpatientDay: n })} aria-label="Precio por día de internación" />
               <label className="flex items-center gap-1.5 text-xs text-slate-600 sm:justify-center" title="El seguro paga después: la consulta queda en Cobros de seguros hasta que pague">
                 <input type="checkbox" checked={c.paysLater} onChange={e => upd(c.id, { paysLater: e.target.checked })} className="accent-teal-700 h-4 w-4" />
                 <span className="sm:hidden">Paga después</span>

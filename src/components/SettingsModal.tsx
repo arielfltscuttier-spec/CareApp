@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
-import { getCurrency, getLang } from '../i18n';
+import { getCurrency, getLang, isPt } from '../i18n';
 import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
@@ -45,6 +45,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
     const swap = (cur: string, k: 'legalHeader' | 'legalFooter') => (!cur.trim() || presets.some(p => p[k] === cur) ? COUNTRY_PRESETS[c][k] : cur);
     return { ...prev, country: c, legalHeader: swap(prev.legalHeader || '', 'legalHeader'), legalFooter: swap(prev.legalFooter || '', 'legalFooter') };
   });
+  // Médico nuevo que eligió portugués: se sugiere Brasil (lo puede cambiar antes de guardar).
+  useEffect(() => {
+    if (!profile.country && isPt() && 'BR' in COUNTRY_PRESETS) setCountry('BR' as CountryCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const pickImage = async (file: File | undefined, key: 'logo' | 'signature') => {
     if (!file) return;
@@ -154,8 +159,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <Field label="Correo electrónico">
                 <input className={inputCls} value={form.email} onChange={e => set({ email: e.target.value })} />
               </Field>
-              <Field label="Arancel de consulta por defecto (Gs.)">
-                <input type="number" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
+              <Field label={`Arancel de consulta por defecto (${(form.currency || (form.country === 'BR' ? 'BRL' : form.country ? 'PYG' : getCurrency())) === 'BRL' ? 'R$' : 'Gs.'})`}>
+                <input type="number" step="any" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
               </Field>
             </div>
             <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3 space-y-2" id="cfg-especialidad">

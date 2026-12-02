@@ -3,7 +3,7 @@ import { Download, Plus, Trash2, Pencil, Wallet, X, Copy } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
-import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, newId, parseGs, placeName } from '../config/practice';
+import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, moneyNumber, newId, parseGs, placeName, typingMoney } from '../config/practice';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, Expense, deleteExpense, listExpenses, saveExpense } from '../services/expenses';
 import { GroupedBars, RankBars, SERIES } from './charts';
 import { logAccess } from '../services/accessLog';
@@ -219,7 +219,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
                       {e.description && <div className="text-xs text-slate-500">{e.description}</div>}
                     </td>
                     <td className="px-3 py-2 hidden sm:table-cell text-xs text-slate-600">{e.placeId ? placeName(profile, e.placeId) : 'General'}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap font-semibold ${e.kind === 'ingreso' ? 'text-teal-800' : 'text-slate-900'}`}>{e.kind === 'ingreso' ? '+' : '−'} {e.amount.toLocaleString('es-PY')}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap font-semibold ${e.kind === 'ingreso' ? 'text-teal-800' : 'text-slate-900'}`}>{e.kind === 'ingreso' ? '+' : '−'} {moneyNumber(e.amount)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-right">
                       <button onClick={() => setEditing(e)} className="p-1.5 text-slate-500 hover:text-teal-800" aria-label="Editar"><Pencil size={15} /></button>
                       <button onClick={() => { if (window.confirm(`¿Borrar "${e.category}" de ${formatGs(e.amount)}?`)) void deleteExpense(e).then(() => notify('Borrado.', 'success')); }} className="p-1.5 text-slate-500 hover:text-red-700" aria-label="Borrar"><Trash2 size={15} /></button>
@@ -240,7 +240,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
 const MoveEditor: React.FC<{ move: Expense; isNew: boolean; onClose: () => void; onSave: (e: Expense, prevDate?: string) => Promise<void> }> = ({ move, isNew, onClose, onSave }) => {
   const profile = useDoctor();
   const [f, setF] = useState(move);
-  const [amount, setAmount] = useState(move.amount ? move.amount.toLocaleString('es-PY') : '');
+  const [amount, setAmount] = useState(move.amount ? moneyNumber(move.amount) : '');
   const income = f.kind === 'ingreso';
   const cats = income ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const submit = (ev: React.FormEvent) => {
@@ -258,7 +258,7 @@ const MoveEditor: React.FC<{ move: Expense; isNew: boolean; onClose: () => void;
           <button type="button" onClick={onClose} className="p-1 text-slate-500" aria-label="Cerrar"><X size={18} /></button>
         </div>
         <label className="text-xs font-semibold text-slate-600">Monto (Gs.)
-          <input autoFocus inputMode="numeric" value={amount} onChange={e => { const n = parseGs(e.target.value); setAmount(n ? n.toLocaleString('es-PY') : ''); }} className={`${input} text-lg font-bold tabular-nums mt-1`} placeholder="0" required />
+          <input autoFocus inputMode="decimal" value={amount} onChange={e => setAmount(typingMoney(e.target.value))} className={`${input} text-lg font-bold tabular-nums mt-1`} placeholder="0" required />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="text-xs font-semibold text-slate-600">Fecha

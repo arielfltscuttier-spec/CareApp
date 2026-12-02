@@ -1,3 +1,4 @@
+import { isPt } from '../i18n';
 import type { ConsultationRecord, ClinicalDiagnosis, Medication, StructuredAntecedent, Patient } from '../types/clinical';
 import type { PastHistoryRow } from '../types/hospital';
 import { BASE_CIE10 } from '../data/catalogs';
@@ -60,12 +61,13 @@ export function agoLabel(dmy?: string, now: Date = new Date()): string {
   if (!d) return '';
   const days = Math.floor((now.getTime() - d.getTime()) / 86400000);
   if (days < 0) return '';
-  if (days < 1) return 'hoy';
-  if (days < 31) return `hace ${days} día${days === 1 ? '' : 's'}`;
+  const pt = isPt();
+  if (days < 1) return pt ? 'hoje' : 'hoy';
+  if (days < 31) return pt ? `há ${days} dia${days === 1 ? '' : 's'}` : `hace ${days} día${days === 1 ? '' : 's'}`;
   const months = Math.floor(days / 30.4);
-  if (months < 12) return `hace ${months} mes${months === 1 ? '' : 'es'}`;
+  if (months < 12) return pt ? `há ${months} ${months === 1 ? 'mês' : 'meses'}` : `hace ${months} mes${months === 1 ? '' : 'es'}`;
   const y = Math.floor(months / 12), mm = months % 12;
-  return `hace ${y} año${y === 1 ? '' : 's'}${mm ? ` y ${mm} m` : ''}`;
+  return pt ? `há ${y} ano${y === 1 ? '' : 's'}${mm ? ` e ${mm} m` : ''}` : `hace ${y} año${y === 1 ? '' : 's'}${mm ? ` y ${mm} m` : ''}`;
 }
 
 /** Texto de la medicación de una consulta para guardarlo junto al diagnóstico. */

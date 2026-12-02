@@ -29,6 +29,8 @@ let patterns: Pattern[] = [];
 export const getLang = (): Lang => lang;
 export const getCurrency = (): Currency => currency;
 export const isPt = () => lang === 'pt';
+/** País donde atiende el médico ('PY', 'BR'… o vacío si no lo eligió). */
+export const getCountry = () => country;
 /** Código de idioma para fechas y números del navegador. */
 export const appLocale = () => (lang === 'pt' ? 'pt-BR' : 'es-PY');
 /** Texto que se agrega al pedido a la IA para que responda en portugués y piense en Brasil. */
@@ -96,11 +98,19 @@ export function tr(s: string): string {
       return keepSpaces(s, p.out.replace(/\u0000(\d+)\u0000/g, (_x, i) => vals[Number(i)] ?? ''));
     }
   }
-  // Listas con puntos medios ("Pediatría · Clínica médica"): se traduce cada parte.
-  if (k.indexOf(' · ') > 0) {
-    const parts = k.split(' · ');
-    const out = parts.map(x => tr(x));
-    if (out.some((x, i) => x !== parts[i])) return keepSpaces(s, out.join(' · '));
+  // Listas con puntos medios ("Pediatría · Clínica médica") o barras ("Dx 1 | Dx 2"): se traduce cada parte.
+  for (const sep of [' · ', ' | ']) {
+    if (k.indexOf(sep) > 0) {
+      const parts = k.split(sep);
+      const out = parts.map(x => tr(x));
+      if (out.some((x, i) => x !== parts[i])) return keepSpaces(s, out.join(sep));
+    }
+  }
+  // Diagnósticos con código delante: "I10 - Hipertensión…", "[I10] Hipertensión…", "I10 Hipertensión…".
+  const cm = /^(\[?)([A-Z]\d{2}(?:\.\d{1,2})?)(\]?)(\s+-\s+|\s+(?=[A-Za-zÀ-ÿ]))(\S[\s\S]*)$/.exec(k);
+  if (cm && (cm[1] === '[') === (cm[3] === ']')) {
+    const rest = tr(cm[5]);
+    if (rest !== cm[5]) return keepSpaces(s, `${cm[1]}${cm[2]}${cm[3]}${cm[4]}${rest}`);
   }
   // Listas separadas por coma ("Pediatría, Clínica médica"): se traduce cada parte.
   if (k.indexOf(', ') > 0) {
@@ -162,7 +172,8 @@ function skipped(el: Element | null): boolean {
 }
 
 const active = () => lang === 'pt' || currency === 'BRL';
-const convert = (s: string) => money(tr(s));
+// Textos de varios renglones (lista de diagnósticos en las hojas): si no está entero, renglón por renglón.
+const convert = (s: string) => { const t = tr(s); return money(t === s && /\n|^\s*[•\-*]\s/.test(s) ? trLines(s) : t); };
 
 function doText(n: Text) {
   const cur = n.nodeValue || '';
@@ -249,6 +260,36 @@ async function loadDict() {
   await loading;
 }
 
+// ---------------------------------------------------------------------------
+// CID-10 en portugués (DATASUS). Se carga solo en portugués: sirve para buscar diagnósticos
+// en portugués y para mostrar en portugués los diagnósticos que quedaron guardados en español.
+// ---------------------------------------------------------------------------
+let cidPt: Map<string, string> | null = null;
+let cidLoading: Promise<Map<string, string>> | null = null;
+const base = () => (import.meta.env.BASE_URL || '/');
+const getJson = (f: string) => fetch(`${base()}${f}`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+
+/** Nombres CID-10 en portugués por código (vacío si no se pudo cargar). */
+export function loadCidPt(): Promise<Map<string, string>> {
+  if (cidPt) return Promise.resolve(cidPt);
+  if (!cidLoading) {
+    cidLoading = Promise.all([getJson('cid10-pt.json'), getJson('cie10.json'), loadDict()])
+      .then(([pt, es]: [[string, string][], [string, string][], void]) => {
+        const map = new Map(pt);
+        cidPt = map;
+        // Nombre en español → portugués, para lo que ya está guardado (no pisa el diccionario propio).
+        if (exact) for (const [code, name] of es) { const t = map.get(code); const k = norm(name); if (t && k && !exact.has(k)) exact.set(k, t); }
+        if (active() && typeof document !== 'undefined') walk(document.body);
+        listeners.forEach(f => f());
+        return map;
+      })
+      .catch(() => { cidLoading = null; return new Map<string, string>(); });
+  }
+  return cidLoading;
+}
+/** Nombre en portugués de un código CID-10, si ya está cargado. */
+export const cidPtName = (code: string): string | undefined => (lang === 'pt' && cidPt ? cidPt.get(code) : undefined);
+
 const listeners = new Set<() => void>();
 /** Para que React se vuelva a dibujar al cambiar idioma o moneda. */
 export function onLocaleChange(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }
@@ -260,7 +301,7 @@ export async function setLocale(next: { lang?: Lang; currency?: Currency; countr
   if (next.lang) { lang = next.lang; writeLS(LS_LANG, lang); }
   if (next.currency) { currency = next.currency; writeLS(LS_CUR, currency); }
   document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'es';
-  if (lang === 'pt') await loadDict();
+  if (lang === 'pt') { await loadDict(); void loadCidPt(); }
   patchDialogs();
   if (prevLang === 'pt' && lang === 'es') restore();
   if (active()) { startObserver(); walk(document.body); document.title = convert(document.title); }
