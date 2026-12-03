@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Printer, CheckCheck, Undo2, Receipt } from 'lucide-react';
+import { Download, Printer, CheckCheck, Undo2, Receipt, ListChecks } from 'lucide-react';
+import { AttendanceExportModal } from './AttendanceExportModal';
 import * as XLSX from 'xlsx';
 import type { ConsultationRecord, Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
@@ -28,6 +29,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
   const [coverage, setCoverage] = useState('todas');
   const [state, setState] = useState<'todas' | 'pendientes' | 'pagadas'>('todas');
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [showList, setShowList] = useState(false);
 
   const allRows = useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -127,6 +129,8 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Cobros de seguros</h1>
         <p className="text-sm text-slate-500">Consultas que pagan los seguros y prepagas después. Marca las que ya te pagaron.</p>
+        <button onClick={() => setShowList(true)} className="mt-2 border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-semibold rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5"><ListChecks size={16} /> Lista de pacientes atendidos (consultorio e internados)</button>
+        {showList && <AttendanceExportModal patients={patients} onClose={() => setShowList(false)} />}
       </div>
 
       <div className="flex flex-wrap gap-2">

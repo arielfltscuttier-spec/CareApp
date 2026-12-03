@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Download, BarChart3, X } from 'lucide-react';
+import { Download, BarChart3, X, ListChecks } from 'lucide-react';
+import { AttendanceExportModal } from './AttendanceExportModal';
 import * as XLSX from 'xlsx';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
@@ -66,6 +67,7 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const [group, setGroup] = useState<Group>('categoria');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
+  const [showList, setShowList] = useState(false);
 
   const all = useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -206,6 +208,8 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Estadísticas por diagnóstico</h1>
         <p className="text-sm text-slate-500">Diagnósticos CIE-10 de sus consultas, por edad, sexo y período. No muestra nombres de pacientes.</p>
+        <button onClick={() => setShowList(true)} className="mt-2 border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-semibold rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5"><ListChecks size={16} /> Lista de pacientes atendidos (para seguros)</button>
+        {showList && <AttendanceExportModal patients={patients} onClose={() => setShowList(false)} />}
       </div>
 
       <div className="flex flex-wrap gap-2 items-center">
