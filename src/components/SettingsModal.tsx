@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
+import { getCurrency, getLang } from '../i18n';
 import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
@@ -115,6 +116,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <select className={inputCls} value={form.country || ''} onChange={e => setCountry(e.target.value as CountryCode)}>
                   <option value="" disabled>Elegir…</option>
                   {(Object.keys(COUNTRY_PRESETS) as CountryCode[]).map(c => <option key={c} value={c}>{COUNTRY_PRESETS[c].label}</option>)}
+                </select>
+              </Field>
+              <Field label="Idioma de la app (Idioma do app)" hint="Cambia toda la pantalla, los documentos y el dictado por voz. Los datos de sus pacientes no se traducen.">
+                <select className={inputCls} value={form.language || getLang()} onChange={e => set({ language: e.target.value as 'es' | 'pt' })}>
+                  <option value="es" translate="no">Español</option>
+                  <option value="pt" translate="no">Português (Brasil)</option>
+                </select>
+              </Field>
+              <Field label="Moneda" hint="Para precios, cobros, caja y estadísticas. Cambiar la moneda no convierte los montos ya cargados.">
+                <select className={inputCls} value={form.currency || (form.country === 'BR' ? 'BRL' : form.country ? 'PYG' : getCurrency())} onChange={e => set({ currency: e.target.value as 'PYG' | 'BRL' })}>
+                  <option value="PYG" translate="no">Guaraníes / Guaranis (Gs.)</option>
+                  <option value="BRL" translate="no">Reales / Reais (R$)</option>
                 </select>
               </Field>
               <Field label="Nombre completo (con título)">

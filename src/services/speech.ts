@@ -1,3 +1,4 @@
+import { speechLang } from '../i18n';
 /**
  * Dictado por voz con el reconocimiento del propio navegador (Chrome, Edge, Safari, Android, iPhone).
  * No necesita clave. El navegador manda el audio a su servicio (Google en Chrome, Apple en Safari)
@@ -17,10 +18,19 @@ const Ctor = (): (new () => Rec) | null => {
 
 export const speechSupported = () => typeof window !== 'undefined' && !!Ctor();
 
-/** Signos dichos en voz alta: "coma", "punto y aparte", "nueva línea"… */
+/** Signos dichos en voz alta: "coma", "punto y aparte", "nueva línea"… (y en portugués: "vírgula", "ponto parágrafo"…) */
 export function spokenPunctuation(t: string): string {
   let s = ` ${t} `;
   const rep: [RegExp, string][] = [
+    [/\s+(ponto par[aá]grafo|novo par[aá]grafo)\s+/gi, '.\n'],
+    [/\s+(nova linha|pr[oó]xima linha)\s+/gi, '\n'],
+    [/\s+ponto e v[ií]rgula\s+/gi, '; '],
+    [/\s+ponto final\s+/gi, '. '],
+    [/\s+v[ií]rgula\s+/gi, ', '],
+    [/\s+dois pontos\s+/gi, ': '],
+    [/\s+ponto\s*$/i, '. '],
+    [/\s+abre par[eê]nteses\s+/gi, ' ('],
+    [/\s+fecha par[eê]nteses\s+/gi, ') '],
     [/\s+(punto y aparte|nuevo p[aá]rrafo|punto aparte)\s+/gi, '.\n'],
     [/\s+(nueva l[ií]nea|siguiente l[ií]nea|otra l[ií]nea)\s+/gi, '\n'],
     [/\s+(punto y seguido|punto seguido)\s+/gi, '. '],
@@ -67,7 +77,7 @@ export function startDictation(h: {
   let fails = 0;
   const begin = () => {
     rec = new C();
-    rec.lang = h.lang || 'es-PY';
+    rec.lang = h.lang || speechLang();
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -103,7 +113,7 @@ export function startDictation(h: {
     };
     try { rec.start(); } catch (e) {
       // Algunos navegadores no aceptan "es-PY": se usa español latinoamericano.
-      if (rec.lang !== 'es-419') { h.lang = 'es-419'; begin(); } else throw e;
+      if (rec.lang.startsWith('es') && rec.lang !== 'es-419') { h.lang = 'es-419'; begin(); } else throw e;
     }
   };
   begin();

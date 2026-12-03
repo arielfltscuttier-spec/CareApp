@@ -1,6 +1,10 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { initLocale } from './i18n';
+
+// Idioma (español / português) y moneda guardados en este equipo; se ajustan al cargar la configuración.
+initLocale();
 
 createRoot(document.getElementById('root')!).render(<App />);
 

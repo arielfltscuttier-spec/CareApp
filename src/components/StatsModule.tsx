@@ -7,6 +7,7 @@ import { PERSONAL_PLACE, ddmmToIso, isoDay, listPlaces, placeName } from '../con
 import { GroupedBars, RankBars, SERIES, pct } from './charts';
 import { logAccess } from '../services/accessLog';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level } from '../data/labs';
+import { monthsShort } from '../i18n';
 
 /** Datos que se promedian: último valor de cada paciente hasta la fecha "Hasta". */
 const AVG_KEYS = ['bmi', 'pas', 'pad', 'weight', 'waist', 'glu', 'hba1c', 'ldl', 'tg', 'egfr', 'creat', 'acr', 'hb', 'tsh'];
@@ -37,7 +38,6 @@ const chapterOf = (code: string) => {
 const AGE_GROUPS: Array<[number, number, string]> = [[0, 4, '0-4'], [5, 14, '5-14'], [15, 24, '15-24'], [25, 34, '25-34'], [35, 44, '35-44'], [45, 54, '45-54'], [55, 64, '55-64'], [65, 74, '65-74'], [75, 200, '75+']];
 const ageGroup = (a: number | null) => (a === null ? 'Sin dato' : AGE_GROUPS.find(([x, y]) => a >= x && a <= y)?.[2] || 'Sin dato');
 const SEX: Record<string, string> = { M: 'Masculino', F: 'Femenino', O: 'Otro' };
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 function ageAt(p: Patient, iso: string): number | null {
   if (p.birthDate && /^\d{4}-\d{2}-\d{2}/.test(p.birthDate)) {
@@ -279,7 +279,7 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
               </section>
               <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0">
                 <h2 className="text-sm font-bold text-slate-900 mb-3">Consultas por mes</h2>
-                <GroupedBars ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} series={[{ name: 'Consultas', color: SERIES[0], values: perMonth }]} format={n => `${n} consulta(s)`} height={130} maxLabels={6} />
+                <GroupedBars ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${monthsShort()[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} series={[{ name: 'Consultas', color: SERIES[0], values: perMonth }]} format={n => `${n} consulta(s)`} height={130} maxLabels={6} />
               </section>
             </div>
           </div>

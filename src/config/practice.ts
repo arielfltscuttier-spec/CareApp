@@ -1,3 +1,4 @@
+import { getCurrency } from '../i18n';
 /**
  * Cómo trabaja el médico en cada lugar: si cobra o no (público), sus coberturas
  * (particular, social, cada seguro) con precio de consulta y de control, y sus horarios.
@@ -111,7 +112,7 @@ export function todayWorkplace(): string {
 
 export function formatGs(n: number | undefined | null): string {
   const v = Math.round(Number(n) || 0);
-  return `Gs. ${v.toLocaleString('es-PY')}`;
+  return getCurrency() === 'BRL' ? `R$ ${v.toLocaleString('pt-BR')}` : `Gs. ${v.toLocaleString('es-PY')}`;
 }
 
 export function parseGs(s: string | number): number {

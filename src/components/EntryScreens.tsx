@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LogoMark } from './Logo';
+import { appLocale, getLang, setLocale, type Lang } from '../i18n';
 import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, LogOut, Loader2, ShieldCheck } from 'lucide-react';
 import type { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
@@ -126,8 +127,25 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('careapp:secretary-setup'))} className="text-sm font-semibold text-indigo-700 hover:underline mt-1">
           Soy secretaria de un médico
         </button>
+        <LangSwitch />
       </div>
     </Screen>
+  );
+};
+
+/** Elegir idioma antes de entrar (después se cambia en Configuración). */
+const LangSwitch: React.FC = () => {
+  const [lang, setLang] = useState<Lang>(getLang());
+  const pick = (l: Lang) => { setLang(l); void setLocale({ lang: l }); };
+  return (
+    <div className="flex justify-center gap-1 text-xs mt-1" translate="no" role="group" aria-label="Idioma / Idioma">
+      {(['es', 'pt'] as Lang[]).map(l => (
+        <button key={l} type="button" onClick={() => pick(l)} aria-pressed={lang === l}
+          className={`px-3 py-1.5 rounded-full border font-semibold ${lang === l ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+          {l === 'es' ? 'Español' : 'Português'}
+        </button>
+      ))}
+    </div>
   );
 };
 
@@ -388,7 +406,7 @@ export const WorkplaceScreen: React.FC<{
     }
   };
 
-  const today = new Date().toLocaleDateString('es-PY', { weekday: 'long', day: 'numeric', month: 'long' });
+  const today = new Date().toLocaleDateString(appLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="min-h-screen bg-[#f4f6f8]">

@@ -4,6 +4,8 @@
  * los resultados son orientativos y no reemplazan el juicio clínico.
  */
 
+import { appLocale } from '../i18n';
+
 export type Specialty = 'clinica' | 'uti' | 'cardio' | 'nefro' | 'gastro' | 'neumo' | 'obstetricia' | 'general';
 
 export const SPECIALTIES: Array<[Specialty, string]> = [
@@ -353,7 +355,7 @@ export const CALCULATORS: Calculator[] = [
       if (days < 0) return { main: 'La FUM es posterior a hoy.' , level: 'warn' };
       const fpp = new Date(fum);
       fpp.setDate(fpp.getDate() + 280);
-      return { main: `${Math.floor(days / 7)} semanas y ${days % 7} días`, detail: `Fecha probable de parto: ${fpp.toLocaleDateString('es-PY')} (regla de Naegele).` };
+      return { main: `${Math.floor(days / 7)} semanas y ${days % 7} días`, detail: `Fecha probable de parto: ${fpp.toLocaleDateString(appLocale())} (regla de Naegele).` };
     },
   },
   {
