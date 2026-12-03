@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
-import { downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp } from '../services/pdfShare';
+import { Download, Link2, Loader2, MessageCircle, Paperclip, Printer, X } from 'lucide-react';
+import { copyText, downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp, SENT_FOLDER_NAME, textWithLink, uploadPdfLink, waLink } from '../services/pdfShare';
+import { hasValidToken, usesRedirectLogin } from '../services/googleAuth';
+import { tr } from '../i18n';
 import { logAccess } from '../services/accessLog';
 import { PrintPortal } from './PrintPortal';
 import { printWithTitle } from '../utils/format';
@@ -63,14 +65,16 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   };
   const previewRef = useRef<HTMLDivElement>(null);
   const [send, setSend] = useState<{ phone: string; text: string } | null>(null);
-  const [busy, setBusy] = useState<'' | 'pdf' | 'wa'>('');
+  const [busy, setBusy] = useState<'' | 'pdf' | 'wa' | 'file'>('');
+  /** Celular: el enlace ya está listo; falta tocar "Abrir el chat" (el teléfono solo abre WhatsApp desde un toque). */
+  const [chatUrl, setChatUrl] = useState('');
   const [sendMsg, setSendMsg] = useState('');
   const touch = isTouchDevice();
   const pdfName = `${fileTitle}.pdf`;
   const defaultText = () => {
     if (sendTo?.text) return sendTo.text;
     const first = (sendTo?.name || '').split(/\s+/)[0] || '';
-    return `Hola ${first}, le envío ${sendTo?.what || 'su documento'}. Saludos, ${profile.name}.`;
+    return tr(`Hola ${first}, le envío ${tr(sendTo?.what || 'su documento')}. Saludos, ${profile.name}.`);
   };
   const makePdf = async () => {
     if (!previewRef.current) throw new Error('No se encontró el documento.');
@@ -82,15 +86,42 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     catch (e) { setSendMsg('No se pudo armar el PDF: ' + ((e as Error)?.message || e)); }
     finally { setBusy(''); }
   };
+  /** Forma recomendada: PDF con enlace en el Drive del médico + chat del paciente con el mensaje ya escrito. */
   const doSend = async () => {
     if (!send) return;
+    if (!hasValidToken() && usesRedirectLogin()) {
+      setSendMsg('Para enviar con enlace conecte primero su cuenta de Google (Configuración > Google Drive). Mientras tanto use "Mandar el archivo PDF".');
+      return;
+    }
     // En la PC la pestaña del chat se abre ya, porque el navegador bloquea ventanas que se abren tarde.
     const chat = touch ? null : window.open('about:blank', '_blank');
-    setBusy('wa'); setSendMsg('');
+    setBusy('wa'); setSendMsg(''); setChatUrl('');
+    try {
+      const link = await uploadPdfLink(await makePdf(), pdfName, true);
+      const url = waLink(send.phone, textWithLink(send.text, link));
+      logAccess('Envió documento por WhatsApp', { patient: sendTo?.name, detail: fileTitle });
+      if (touch) {
+        setChatUrl(url);
+      } else {
+        if (chat && !chat.closed) chat.location.href = url; else window.open(url, '_blank', 'noopener');
+        setSendMsg('Se abrió el chat del paciente en WhatsApp con el mensaje y el enlace del documento. Solo pulse enviar.');
+        setSend(null);
+      }
+    } catch (e) {
+      chat?.close();
+      setSendMsg(`No se pudo preparar el enlace: ${(e as Error)?.message || e}. Pruebe con "Mandar el archivo PDF".`);
+    } finally { setBusy(''); }
+  };
+  /** Otra forma: mandar el archivo PDF en sí (celular: Compartir; PC: se descarga y se arrastra). */
+  const doSendFile = async () => {
+    if (!send) return;
+    const chat = touch ? null : window.open('about:blank', '_blank');
+    const copied = touch && copyText(send.text);
+    setBusy('file'); setSendMsg(''); setChatUrl('');
     try {
       logAccess('Envió documento por WhatsApp', { patient: sendTo?.name, detail: fileTitle });
       const r = await sendPdfWhatsApp({ blob: await makePdf(), fileName: pdfName, phone: send.phone, text: send.text, preferShare: touch, chatWindow: chat });
-      if (r === 'shared') { setSendMsg('Listo, documento compartido.'); setSend(null); }
+      if (r === 'shared') { setSendMsg(copied ? 'Listo. Si el mensaje no apareció en WhatsApp, quedó copiado: mantenga apretado el cuadro de texto y elija Pegar.' : 'Listo, documento compartido.'); setSend(null); }
       else if (r === 'cancelled') setSendMsg('Envío cancelado.');
       else setSendMsg(`Se abrió WhatsApp y el PDF se descargó (${pdfName}). Arrastre el PDF al chat (o use el clip 📎 > Documento) y pulse enviar.`);
     } catch (e) {
@@ -163,17 +194,30 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 Mensaje
                 <textarea value={send.text} onChange={e => setSend({ ...send, text: e.target.value })} rows={2} aria-label="Mensaje de WhatsApp" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white resize-y" />
               </label>
-              <button onClick={doSend} disabled={!!busy} className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                {busy === 'wa' ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />} {touch ? 'Compartir PDF' : 'Abrir WhatsApp con el PDF'}
-              </button>
-              <button onClick={() => { setSend(null); setSendMsg(''); }} className="px-2 py-2 text-slate-500 hover:text-slate-800 text-xs font-semibold">Cancelar</button>
+              <button onClick={() => { setSend(null); setSendMsg(''); setChatUrl(''); }} className="px-2 py-2 text-slate-500 hover:text-slate-800 text-xs font-semibold">Cancelar</button>
             </div>
-            <p className="text-[11px] text-slate-600">
-              {touch
-                ? 'Se abre "Compartir" con el PDF adjunto: elija WhatsApp y el contacto del paciente.'
-                : 'Se descarga el PDF y se abre el chat del paciente en WhatsApp con el mensaje. Después arrastre el PDF al chat.'}
-              {!send.phone.trim() && !touch ? ' Sin número, WhatsApp le pedirá elegir el contacto.' : ''}
-            </p>
+            {chatUrl ? (
+              <a href={chatUrl} target="_blank" rel="noreferrer" onClick={() => { setSend(null); setChatUrl(''); setSendMsg('Se abrió el chat del paciente con el mensaje y el enlace del documento. Solo pulse enviar.'); }} data-testid="abrir-chat" className="bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
+                <MessageCircle size={18} /> Documento listo: abrir el chat de {(sendTo?.name || '').split(/\s+/)[0] || 'WhatsApp'}
+              </a>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button onClick={doSend} disabled={!!busy} data-testid="enviar-enlace" className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                  {busy === 'wa' ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />} {busy === 'wa' ? 'Preparando el documento…' : 'Enviar al chat del paciente (recomendado)'}
+                </button>
+                <button onClick={doSendFile} disabled={!!busy} data-testid="enviar-archivo" className="bg-white hover:bg-green-100 disabled:opacity-60 text-green-800 border border-green-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                  {busy === 'file' ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={15} />} Mandar el archivo PDF
+                </button>
+              </div>
+            )}
+            <ul className="text-[11px] text-slate-600 list-disc pl-4 space-y-0.5">
+              <li>{'Recomendado: se abre directo el chat del paciente con el mensaje y un enlace al documento. Solo hay que pulsar enviar.'}</li>
+              <li>{'El PDF queda guardado en su Google Drive, carpeta "CareApp - Documentos enviados". Si lo borra de ahí, el enlace deja de funcionar.'}</li>
+              <li>{touch
+                ? 'Mandar el archivo PDF: se abre "Compartir"; elija WhatsApp y el contacto del paciente. El mensaje queda copiado para pegarlo.'
+                : 'Mandar el archivo PDF: se descarga el PDF y se abre el chat; después arrastre el PDF al chat.'}</li>
+              {!send.phone.trim() ? <li>{'Sin número, WhatsApp le pedirá elegir el contacto.'}</li> : null}
+            </ul>
           </div>
         ) : null}
         {sendMsg ? <p className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-50 border-t border-slate-200" role="status">{sendMsg}</p> : null}
