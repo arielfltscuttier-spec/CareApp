@@ -5333,5 +5333,8 @@
 "otros antecedentes (quirúrgicos, alergias, hábitos, familiares)": "outros antecedentes (cirúrgicos, alergias, hábitos, familiares)",
 "estado general / cabeza y cuello": "estado geral / cabeça e pescoço",
 "estudios solicitados al ingreso": "exames solicitados na admissão",
-"plan / conducta": "plano / conduta"
+"plan / conducta": "plano / conduta",
+"Buscar diagnóstico o código CIE-10": "Buscar diagnóstico ou código CID-10",
+"Texto libre": "Texto livre",
+"Agregar lo escrito tal cual, sin código": "Adicionar o texto como está, sem código"
 }

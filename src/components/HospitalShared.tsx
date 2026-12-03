@@ -61,12 +61,20 @@ export const ModalShell: React.FC<{ title: string; onClose: () => void; children
 /** Lista ordenada de textos (diagnósticos): agregar, quitar, subir, bajar. */
 export const DxListEditor: React.FC<{ value: string[]; onChange: (v: string[]) => void; placeholder?: string; hint?: string; resolvable?: boolean }> = ({ value, onChange, placeholder, hint, resolvable }) => {
   const [text, setText] = useState('');
-  const add = () => {
-    const t = text.trim();
-    if (!t) return;
-    onChange([...value, t]);
+  // Buscador CIE-10 igual que en el consultorio: escribe nombre o código y elige de la lista.
+  const learned = useMemo(() => {
+    try { const l = JSON.parse(localStorage.getItem('medigestion_learned_dx') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+  }, []);
+  const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
+  const full = useCie10Full();
+  const results = useMemo(() => searchCie10(text, all, full, 8), [text, all, full]);
+  const push = (t: string) => {
+    if (!t.trim()) return;
+    if (!value.some(v => norm(v) === norm(t))) onChange([...value, t.trim()]);
     setText('');
   };
+  const add = () => push(text);
+  const pick = (r: { code: string; name: string }) => push(r.code ? `${r.code} - ${r.name}` : r.name);
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= value.length) return;
@@ -97,15 +105,27 @@ export const DxListEditor: React.FC<{ value: string[]; onChange: (v: string[]) =
           <button type="button" onClick={() => onChange(value.filter((_, k) => k !== i))} className="p-1.5 text-red-500 hover:text-red-700"><Trash2 size={14} /></button>
         </div>
       ))}
-      <div className="flex gap-2">
-        <input
-          className={inputCls}
-          value={text}
-          placeholder={placeholder || 'Escriba un diagnóstico y pulse Enter'}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
-        />
-        <button type="button" onClick={add} className="px-3 rounded-lg bg-slate-800 text-white text-xs font-bold whitespace-nowrap flex items-center gap-1"><Plus size={14} /> Agregar</button>
+      <div className="relative">
+        <div className="flex gap-2">
+          <input
+            className={inputCls}
+            value={text}
+            placeholder={placeholder || 'Buscar diagnóstico o código CIE-10… (Enter agrega)'}
+            aria-label="Buscar diagnóstico o código CIE-10"
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (results[0]) pick(results[0]); else add(); } if (e.key === 'Escape') setText(''); }}
+          />
+          <button type="button" onClick={add} disabled={!text.trim()} className="px-3 rounded-lg bg-slate-800 text-white text-xs font-bold whitespace-nowrap flex items-center gap-1 disabled:opacity-40" title="Agregar lo escrito tal cual, sin código"><Plus size={14} /> Texto libre</button>
+        </div>
+        {results.length > 0 && (
+          <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-auto" data-testid="cie10-resultados">
+            {results.map(r => (
+              <button type="button" key={r.code + r.name} onClick={() => pick(r)} className="w-full text-left px-3 py-2 text-sm hover:bg-teal-50 border-b border-slate-100 last:border-0">
+                <span className="font-mono font-bold text-teal-700 mr-2">{r.code}</span>{r.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {hint ? <p className="text-[11px] text-slate-500">{hint}</p> : null}
     </div>
