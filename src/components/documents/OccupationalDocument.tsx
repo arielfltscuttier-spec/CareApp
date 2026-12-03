@@ -1,3 +1,4 @@
+import { licenseText } from '../../config/doctor';
 import { SignatureImages } from './DocParts';
 import React from 'react';
 import type { Patient } from '../../types/clinical';
@@ -19,7 +20,7 @@ export const OccupationalDocument: React.FC<{
   const r = ev.riskFactors;
   const anyRisk = r.fisicos || r.quimicos || r.biologicos || r.ergonomicos || r.psicosociales;
   const aptClass = ev.aptitude === 'APTO' ? 'apto' : ev.aptitude === 'APTO CON RESTRICCIONES' ? 'restr' : ev.aptitude === 'NO APTO' ? 'noapto' : 'pend';
-  const license = profile.license ? ` • Reg. Prof. N° ${profile.license}` : '';
+  const license = profile.license ? ` • ${licenseText(profile.license)}` : '';
   const vit = ev.vitals;
 
   return (

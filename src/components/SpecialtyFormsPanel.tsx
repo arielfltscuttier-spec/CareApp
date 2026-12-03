@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Pencil, Plus, Syringe, Baby, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Pencil, Plus, Printer, Syringe, Baby, Trash2 } from 'lucide-react';
+import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
+import { DocumentModal } from './DocumentModal';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
 import { doctorSpecialties, SpecialtyId } from '../config/specialties';
@@ -7,7 +9,8 @@ import { SPEC_FORMS, SPEC_FORM_BY_ID, patientAlerts } from '../data/specialtyFor
 import type { FComputed, FField, FValues, SpecForm, SpecRecord, Tone } from '../data/specialtyForms';
 import { MILESTONES, VACCINES_BR, VACCINES_PY, ageMonths } from '../data/vaccines';
 import { ModalShell } from './HospitalShared';
-import { isPt } from '../i18n';
+import { isPt, tr } from '../i18n';
+import { safeFileName } from '../utils/format';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
@@ -182,6 +185,52 @@ const MilestonesCard: React.FC<{ patient: Patient; rec?: SpecRecord; onSave: (va
 interface Props { patient: Patient; onSave: (list: SpecRecord[]) => void; notify: Notify; }
 
 /** Fichas de la especialidad del médico (pediatría, gineco, cirugía, gastro). */
+/** Hoja imprimible de una ficha (informe endoscópico, historia digestiva, control prenatal…). */
+const SpecRecordDocument: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Patient; all: SpecRecord[] }> = ({ form, rec, patient, all }) => {
+  const profile = useDoctor();
+  const v = rec.values;
+  const comp = form.computed ? form.computed({ ...v, _date: rec.date }, patient, all) : [];
+  return (
+    <div className="doc-sheet doc-flow">
+      <DocHeader profile={profile} tag={form.title} date={dmy(rec.date)} />
+      <PatientBox patient={patient} />
+      {form.sections.map(s => {
+        const fields = s.fields.filter(f => (!f.when || f.when(v)) && showVal(f, v[f.id]));
+        if (!fields.length) return null;
+        return (
+          <div key={s.title}>
+            <div className="doc-h">{s.title}</div>
+            {fields.map(f => (
+              <p key={f.id} style={{ margin: '2px 0', whiteSpace: 'pre-line' }}>
+                <b>{f.label.replace(/\s*\((ej|ex)\.[^)]*\)\s*$/i, '')}:</b> <span style={isAlarm(f, v[f.id]) ? { color: '#b91c1c', fontWeight: 700 } : undefined}>{showVal(f, v[f.id])}</span>
+              </p>
+            ))}
+          </div>
+        );
+      })}
+      {comp.length > 0 && (<>
+        <div className="doc-h">Resumen</div>
+        {comp.map((c, i) => <p key={i} style={{ margin: '2px 0' }}><b>{c.label}:</b> {c.value}</p>)}
+      </>)}
+      <DocFooter profile={profile} />
+    </div>
+  );
+};
+
+const SpecRecordPrint: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Patient; all: SpecRecord[]; onClose: () => void }> = ({ form, rec, patient, all, onClose }) => {
+  const title = tr(form.title);
+  return (
+    <DocumentModal
+      title={form.title}
+      subtitle={patient.fullName}
+      onClose={onClose}
+      document={<SpecRecordDocument form={form} rec={rec} patient={patient} all={all} />}
+      fileTitle={`${safeFileName(title)}_${safeFileName(patient.fullName)}_${safeFileName(dmy(rec.date))}`}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: title }}
+    />
+  );
+};
+
 export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }) => {
   const profile = useDoctor();
   const specs = doctorSpecialties(profile);
@@ -196,6 +245,7 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
   const [edit, setEdit] = useState<SpecRecord | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [printing, setPrinting] = useState<{ form: SpecForm; rec: SpecRecord } | null>(null);
   if (!forms.length && !showPed) return null;
 
   const list = patient.specForms || [];
@@ -246,7 +296,10 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
         const latest = recs[0];
         const chips = latest && form.computed ? form.computed({ ...latest.values, _date: latest.date }, patient, all) : [];
         const add = form.single && latest
-          ? <button type="button" onClick={() => setEdit(latest)} className="text-xs font-bold text-teal-700 border border-teal-200 rounded-lg px-2.5 py-1 hover:bg-teal-50 flex items-center gap-1"><Pencil size={12} /> Editar</button>
+          ? <span className="flex gap-1">
+              <button type="button" onClick={() => setPrinting({ form, rec: latest })} className="text-xs font-bold text-teal-700 border border-teal-200 rounded-lg px-2.5 py-1 hover:bg-teal-50 flex items-center gap-1"><Printer size={12} /> Imprimir</button>
+              <button type="button" onClick={() => setEdit(latest)} className="text-xs font-bold text-teal-700 border border-teal-200 rounded-lg px-2.5 py-1 hover:bg-teal-50 flex items-center gap-1"><Pencil size={12} /> Editar</button>
+            </span>
           : <button type="button" onClick={() => setEdit(newRec(form.id))} className="text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg px-2.5 py-1 flex items-center gap-1"><Plus size={12} /> {form.single ? 'Completar' : 'Nueva'}</button>;
         return (
           Section({ k: form.id, title: <>{form.emoji} {form.title}{recs.length > 0 && !form.single ? <span className="text-xs font-normal text-slate-500">({recs.length})</span> : null}</>, right: add, children: (
@@ -271,6 +324,7 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
                             <td className="py-1 pr-2 font-mono whitespace-nowrap">{dmy(r.date)}</td>
                             {form.columns!.map(c => { const f = fieldOf(c); const raw = r.values[c]; return <td key={c} className={`py-1 pr-2 ${f && isAlarm(f, raw) ? 'text-rose-700 font-semibold' : ''}`}>{c === '_eg' ? eg : showVal(f, raw).slice(0, 80)}</td>; })}
                             <td className="py-1 whitespace-nowrap text-right">
+                              <button type="button" onClick={() => setPrinting({ form, rec: r })} className="p-1 text-slate-500 hover:text-teal-700" aria-label="Imprimir" title="Imprimir, PDF o WhatsApp"><Printer size={13} /></button>
                               <button type="button" onClick={() => setEdit(r)} className="p-1 text-slate-500 hover:text-teal-700" aria-label="Editar"><Pencil size={13} /></button>
                               {confirmDel === r.id
                                 ? <button type="button" onClick={() => { put({ ...r, deleted: true, editedAt: new Date().toISOString() }); setConfirmDel(null); notify('Borrado.', 'info'); }} className="text-[11px] font-bold text-white bg-red-600 rounded px-1.5 py-0.5">Borrar</button>
@@ -298,6 +352,7 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
           onClose={() => setEdit(null)}
           onSave={r => { put(r); setEdit(null); setOpen(o => ({ ...o, [r.formId]: true })); notify('Ficha guardada.', 'success'); }} />
       )}
+      {printing && <SpecRecordPrint form={printing.form} rec={printing.rec} patient={patient} all={all} onClose={() => setPrinting(null)} />}
     </div>
   );
 };

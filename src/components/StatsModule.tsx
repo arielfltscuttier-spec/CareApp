@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Download, BarChart3, X } from 'lucide-react';
+import { Download, BarChart3, X, ListChecks } from 'lucide-react';
+import { AttendanceExportModal } from './AttendanceExportModal';
 import * as XLSX from 'xlsx';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
@@ -7,7 +8,7 @@ import { PERSONAL_PLACE, ddmmToIso, isoDay, listPlaces, placeName } from '../con
 import { GroupedBars, RankBars, SERIES, pct } from './charts';
 import { logAccess } from '../services/accessLog';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level } from '../data/labs';
-import { monthsShort } from '../i18n';
+import { cidPtName, monthsShort } from '../i18n';
 
 /** Datos que se promedian: último valor de cada paciente hasta la fecha "Hasta". */
 const AVG_KEYS = ['bmi', 'pas', 'pad', 'weight', 'waist', 'glu', 'hba1c', 'ldl', 'tg', 'egfr', 'creat', 'acr', 'hb', 'tsh'];
@@ -66,6 +67,7 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const [group, setGroup] = useState<Group>('categoria');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
+  const [showList, setShowList] = useState(false);
 
   const all = useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -92,8 +94,8 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const keyOf = (r: Row): [string, string] => {
     if (!r.code) return [`txt:${r.name.toLowerCase()}`, `${r.name} (sin código)`];
     if (group === 'capitulo') { const c = chapterOf(r.code); return [c, c]; }
-    if (group === 'categoria') { const c = r.code.slice(0, 3); return [c, `${c} · ${shortName(r.name)}`]; }
-    return [r.code, `${r.code} · ${r.name}`];
+    if (group === 'categoria') { const c = r.code.slice(0, 3); return [c, `${c} · ${cidPtName(c) || shortName(r.name)}`]; }
+    return [r.code, `${r.code} · ${cidPtName(r.code) || r.name}`];
   };
 
   const ranking = useMemo(() => {
@@ -206,6 +208,8 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Estadísticas por diagnóstico</h1>
         <p className="text-sm text-slate-500">Diagnósticos CIE-10 de sus consultas, por edad, sexo y período. No muestra nombres de pacientes.</p>
+        <button onClick={() => setShowList(true)} className="mt-2 border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-semibold rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5"><ListChecks size={16} /> Lista de pacientes atendidos (para seguros)</button>
+        {showList && <AttendanceExportModal patients={patients} onClose={() => setShowList(false)} />}
       </div>
 
       <div className="flex flex-wrap gap-2 items-center">

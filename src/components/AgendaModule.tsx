@@ -11,6 +11,7 @@ import {
 } from '../config/practice';
 import { PlaceEditor } from './EntryScreens';
 import { waNumber, waLink } from '../services/pdfShare';
+import { isPt, tr } from '../i18n';
 
 export { waNumber };
 
@@ -19,7 +20,10 @@ type View = 'dia' | 'semana' | 'mes';
 
 const inputCls = 'w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 bg-white';
 const labelCls = 'text-xs font-semibold text-slate-700 block mb-1';
-const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const DAY_LONG_PT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const months = () => (isPt() ? MONTHS_PT : MONTHS_ES);
 
 const STATUS: Record<AppointmentStatus, { label: string; cls: string }> = {
   pendiente: { label: 'Pendiente', cls: 'bg-slate-100 text-slate-600' },
@@ -42,11 +46,19 @@ const startOfWeek = (iso: string) => {
 };
 const longDate = (iso: string) => {
   const d = dateFromIso(iso);
-  return `${DAY_LONG[d.getDay()]} ${d.getDate()} de ${MONTHS[d.getMonth()]}`;
+  return `${(isPt() ? DAY_LONG_PT : DAY_LONG)[d.getDay()]} ${d.getDate()} de ${months()[d.getMonth()]}`;
 };
 const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export function reminderText(a: Appointment, profile: DoctorProfile): string {
+  if (isPt()) {
+    // Mensaje al paciente en portugués (Brasil).
+    const quando = a.time ? `${longDate(a.date)}, às ${a.time}` : `${longDate(a.date)} (por ordem de chegada)`;
+    const nome = a.name.split(/\s+/)[0] || '';
+    const onde = a.modality === 'telematica' ? 'por videochamada' : a.modality === 'domicilio' ? `no seu domicílio${a.address ? ` (${a.address})` : ''}` : `em ${tr(placeName(profile, a.placeId))}`;
+    const tipo = a.modality === 'telematica' ? 'teleconsulta' : a.modality === 'domicilio' ? 'visita domiciliar' : tr(a.visitType).toLowerCase();
+    return `Olá ${nome}, lembramos sua ${tipo} com ${profile.name} na ${quando}, ${onde}. Por favor responda *SIM* para confirmar ou *NÃO* se não puder vir. Obrigado(a).`;
+  }
   const when = a.time ? `el ${longDate(a.date)} a las ${a.time}` : `el ${longDate(a.date)} (por orden de llegada)`;
   const first = a.name.split(/\s+/)[0] || '';
   const where = a.modality === 'telematica' ? 'por videollamada' : a.modality === 'domicilio' ? `en su domicilio${a.address ? ` (${a.address})` : ''}` : `en ${placeName(profile, a.placeId)}`;
@@ -113,8 +125,8 @@ export const AgendaModule: React.FC<{
     view === 'dia'
       ? longDate(day)
       : view === 'semana'
-        ? `Semana del ${dateFromIso(startOfWeek(day)).getDate()} de ${MONTHS[dateFromIso(startOfWeek(day)).getMonth()]}`
-        : `${MONTHS[dateFromIso(day).getMonth()]} ${dateFromIso(day).getFullYear()}`;
+        ? `Semana del ${dateFromIso(startOfWeek(day)).getDate()} de ${months()[dateFromIso(startOfWeek(day)).getMonth()]}`
+        : `${months()[dateFromIso(day).getMonth()]} ${dateFromIso(day).getFullYear()}`;
 
   const row = (a: Appointment) => (
     <ApptRow

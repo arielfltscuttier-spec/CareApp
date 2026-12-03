@@ -1,3 +1,4 @@
+import { formatGs } from '../config/practice';
 import React, { useState } from 'react';
 import { History, X, Calendar, Pill, Activity, ChevronDown, ChevronUp, Copy, Check, FileText } from 'lucide-react';
 import { Patient, ConsultationRecord } from '../types/clinical';
@@ -96,7 +97,7 @@ export const PreviousConsultationsDrawer: React.FC<PreviousConsultationsDrawerPr
                         </span>
                         {record.costTotal > 0 && (
                           <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                            Gs. {record.costTotal.toLocaleString()}
+                            {formatGs(record.costTotal)}
                           </span>
                         )}
                       </div>
