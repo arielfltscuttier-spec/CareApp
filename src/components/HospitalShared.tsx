@@ -132,6 +132,48 @@ export const DxListEditor: React.FC<{ value: string[]; onChange: (v: string[]) =
   );
 };
 
+/**
+ * Cuadro de texto con sugerencias de la CIE-10 (como en el consultorio).
+ * Admite varios diagnósticos separados por "; ": busca sobre el último y, al elegir, lo reemplaza por "código - nombre".
+ */
+export const CieTextInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string; className?: string; ariaLabel?: string }> = ({ value, onChange, placeholder, className, ariaLabel }) => {
+  const [open, setOpen] = useState(false);
+  const learned = useMemo(() => {
+    try { const l = JSON.parse(localStorage.getItem('medigestion_learned_dx') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+  }, []);
+  const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
+  const full = useCie10Full();
+  const cut = value.lastIndexOf(';');
+  const head = cut >= 0 ? value.slice(0, cut + 1) + ' ' : '';
+  const last = (cut >= 0 ? value.slice(cut + 1) : value).trim();
+  const looksPicked = /^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s/.test(last);
+  const results = useMemo(() => (open && !looksPicked ? searchCie10(last, all, full, 8) : []), [open, looksPicked, last, all, full]);
+  const pick = (r: { code: string; name: string }) => { onChange(`${head}${r.code ? `${r.code} - ` : ''}${r.name}`); setOpen(false); };
+  return (
+    <div className={'relative ' + (className || '')}>
+      <input
+        className={inputCls}
+        value={value}
+        placeholder={placeholder || 'Buscar diagnóstico o código CIE-10…'}
+        aria-label={ariaLabel || 'Buscar diagnóstico o código CIE-10'}
+        onChange={e => { onChange(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 200)}
+        onKeyDown={e => { if (e.key === 'Enter' && results[0]) { e.preventDefault(); pick(results[0]); } if (e.key === 'Escape') setOpen(false); }}
+      />
+      {results.length > 0 && (
+        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-auto" data-testid="cie10-resultados">
+          {results.map(r => (
+            <button type="button" key={r.code + r.name} onMouseDown={e => e.preventDefault()} onClick={() => pick(r)} className="w-full text-left px-3 py-2 text-sm hover:bg-teal-50 border-b border-slate-100 last:border-0">
+              <span className="font-mono font-bold text-teal-700 mr-2">{r.code}</span>{r.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** Búsqueda de paciente por C.I. o nombre, con alta rápida si no existe. */
 export const PatientPicker: React.FC<{
   patients: Patient[];

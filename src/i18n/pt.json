@@ -5336,5 +5336,8 @@
 "plan / conducta": "plano / conduta",
 "Buscar diagnóstico o código CIE-10": "Buscar diagnóstico ou código CID-10",
 "Texto libre": "Texto livre",
-"Agregar lo escrito tal cual, sin código": "Adicionar o texto como está, sem código"
+"Agregar lo escrito tal cual, sin código": "Adicionar o texto como está, sem código",
+"Buscar diagnóstico o código CIE-10…": "Buscar diagnóstico ou código CID-10…",
+"Buscar diagnóstico o código CIE-10 (varios separados por ;)": "Buscar diagnóstico ou código CID-10 (vários separados por ;)",
+"especifique (busca en CIE-10)": "especifique (busca na CID-10)"
 }

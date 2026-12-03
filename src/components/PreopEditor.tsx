@@ -7,7 +7,7 @@ import {
 } from '../types/hospital';
 import { todayStr } from '../utils/format';
 import { preopHistoryFromBaseline } from '../data/baseline';
-import { ModalShell, AntecedentsEditor, inputCls, labelCls, newId } from './HospitalShared';
+import { ModalShell, AntecedentsEditor, CieTextInput, inputCls, labelCls, newId } from './HospitalShared';
 import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
@@ -52,7 +52,7 @@ export function newPreopFor(patient: Patient): PreopEvaluation {
   PREOP_LAB_KEYS.forEach(([k]) => (labs[k] = { abnormal: null, obs: '' }));
 
   const history = preopHistoryFromBaseline(historyFromAntecedents(patient.structuredAntecedents || [], patient.allergies || ''), patient.baseline);
-  const lastDx = patient.history && patient.history[0] ? patient.history[0].diagnoses.map(d => d.name).filter(Boolean).join('; ') : '';
+  const lastDx = patient.history && patient.history[0] ? patient.history[0].diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; ') : '';
   return {
     id: newId(),
     date: todayStr(),
@@ -127,7 +127,7 @@ export const PreopEditor: React.FC<{
         <div className="col-span-2"><label className={labelCls}>Paciente</label><div className="text-sm font-bold">{patient.fullName}</div><div className="text-xs text-slate-500">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''}</div></div>
         <div><label className={labelCls}>Fecha</label><input className={inputCls} value={d.date} onChange={e => patch({ date: e.target.value })} /></div>
         <div><label className={labelCls}>Grupo sanguíneo</label><input className={inputCls} value={d.bloodGroup} onChange={e => patch({ bloodGroup: e.target.value })} placeholder="Ej.: O Rh+" /></div>
-        <div className="col-span-2 md:col-span-3"><label className={labelCls}>Diagnóstico</label><input className={inputCls} value={d.diagnosis} onChange={e => patch({ diagnosis: e.target.value })} /></div>
+        <div className="col-span-2 md:col-span-3"><label className={labelCls}>Diagnóstico</label><CieTextInput value={d.diagnosis} onChange={v => patch({ diagnosis: v })} placeholder="Buscar diagnóstico o código CIE-10 (varios separados por ;)" /></div>
         <div className="col-span-2 md:col-span-1"><label className={labelCls}>Cirugía propuesta (opcional)</label><input className={inputCls} value={d.procedure} onChange={e => patch({ procedure: e.target.value })} /></div>
       </div>
 
@@ -147,7 +147,7 @@ export const PreopEditor: React.FC<{
           <div key={k} className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-12 sm:col-span-3 text-sm font-semibold">
               {label}
-              {k === 'otras' ? <input className={inputCls + ' mt-1'} placeholder="especifique" value={d.historyOtherLabel} onChange={e => patch({ historyOtherLabel: e.target.value })} /> : null}
+              {k === 'otras' ? <CieTextInput className="mt-1" placeholder="especifique (busca en CIE-10)" value={d.historyOtherLabel} onChange={v => patch({ historyOtherLabel: v })} /> : null}
             </div>
             <div className="col-span-4 sm:col-span-2 flex gap-1.5">
               <Choice on={d.history[k].yes === true} label="Sí" tone="bad" onClick={() => setHist(k, { yes: d.history[k].yes === true ? null : true })} />
