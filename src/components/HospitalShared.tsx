@@ -8,10 +8,28 @@ import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
 import { usePyDrugs } from '../data/drugsPy';
 import { BASE_DRUGS, PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
+import { DictateButton } from './DictateButton';
 
 export const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
 export const labelCls = 'block text-xs font-bold text-slate-600 mb-1';
 export const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/** Título de un cuadro de texto con el micrófono para dictar al lado. */
+export const DictLabel: React.FC<{ label: string; value: string; onChange: (v: string) => void; extra?: React.ReactNode }> = ({ label, value, onChange, extra }) => (
+  <div className="flex items-end justify-between gap-2 mb-1">
+    <label className={labelCls + ' mb-0'}>{label}</label>
+    <span className="flex items-center gap-1 shrink-0">{extra}<DictateButton value={value} onChange={onChange} label={label} /></span>
+  </div>
+);
+
+/** Cuadro de texto grande con micrófono para dictar. */
+export const DictArea: React.FC<{ label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; extra?: React.ReactNode; below?: React.ReactNode }> = ({ label, value, onChange, rows = 3, placeholder, extra, below }) => (
+  <div>
+    <DictLabel label={label} value={value || ''} onChange={onChange} extra={extra} />
+    <textarea rows={rows} className={inputCls} placeholder={placeholder} value={value || ''} onChange={e => onChange(e.target.value)} />
+    {below}
+  </div>
+);
 
 let idCounter = 0;
 /** Identificador único numérico (evita choques si se crean varios en el mismo milisegundo). */
@@ -250,9 +268,10 @@ export const SystemsExamEditor: React.FC<{ value: EvolutionSystems; onChange: (v
           <div key={k} className="border border-slate-200 rounded-lg p-2 bg-slate-50/60">
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-bold text-slate-700">{l}</label>
-              <span className="flex gap-2">
+              <span className="flex items-center gap-2">
                 <button type="button" onClick={() => onChange({ ...value, [k]: NORMAL_EXAM[k] })} className="text-[11px] font-bold text-emerald-700 hover:underline">Normal</button>
                 <button type="button" onClick={() => onChange({ ...value, [k]: '' })} className="text-[11px] font-bold text-slate-400 hover:underline">Limpiar</button>
+                <DictateButton value={value[k] || ''} onChange={v => onChange({ ...value, [k]: v })} label={l} />
               </span>
             </div>
             <textarea rows={3} className={inputCls} value={value[k] || ''} onChange={e => onChange({ ...value, [k]: e.target.value })} />

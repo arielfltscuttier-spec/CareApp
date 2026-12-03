@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Plus, Trash2, Save, Printer, Copy } from 'lucide-react';
 import type { Patient, Medication } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, PastHistoryRow } from '../types/hospital';
 import { EncounterDataEditor } from './EncounterDataEditor';
 import { emptyEntry, emptyOrders, EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM, NORMAL_EXAM_GENERAL } from '../types/hospital';
-import { DxListEditor, ModalShell, SystemsExamEditor, inputCls, labelCls, newId, norm } from './HospitalShared';
+import { DictArea, DictLabel, DxListEditor, ModalShell, SystemsExamEditor, inputCls, labelCls, newId, norm } from './HospitalShared';
+import { DmyDate, admissionAfterEvolution, admissionDateEditableUntil, admissionDateLocked } from './InpatientEditors';
+import type { AttachHooks } from './InpatientEditors';
+import { StudyPhotos, redateAttachments } from './AttachmentsPanel';
+import { dmyToIso, todayStr } from '../utils/format';
+import { DictateButton } from './DictateButton';
 
 export const cloneOrders = (o?: DayOrders): DayOrders => ({
   meds: (o?.meds || []).map(m => ({ ...m, id: newId() })),
@@ -149,12 +154,34 @@ export const OrdersModal: React.FC<{
   );
 };
 
+export type AdmissionWhen = { date: string; time: string };
+
 /** Historia clínica de ingreso (día 0), con antecedentes patológicos, examen por sistemas y datos de urgencia. */
 export const EntryModal: React.FC<{
   patient: Patient; admission: Admission; initial: AdmissionEntry; onClose: () => void;
-  onSave: (e: AdmissionEntry) => void; onPrint: (e: AdmissionEntry) => void;
-}> = ({ patient, admission, initial, onClose, onSave, onPrint }) => {
+  onSave: (e: AdmissionEntry, when: AdmissionWhen) => void; onPrint: (e: AdmissionEntry, when: AdmissionWhen) => void; attach?: AttachHooks;
+}> = ({ patient, admission, initial, onClose, onSave, onPrint, attach }) => {
   const base = emptyEntry();
+  // Fecha y hora de ingreso: se pueden corregir acá mismo durante 7 días desde que se cargó la internación.
+  const [when, setWhen] = useState<AdmissionWhen>({ date: admission.date, time: admission.time });
+  const [err, setErr] = useState('');
+  const locked = admissionDateLocked(admission);
+  const added = useRef<string[]>([]);
+  const setDate = (date: string) => {
+    setErr('');
+    setWhen(w => ({ ...w, date }));
+    if (attach && date && added.current.length) attach.onChange(redateAttachments(patient.attachments || [], added.current, date));
+  };
+  const photos = (note: string) => attach ? (
+    <StudyPhotos patient={patient} onChange={attach.onChange} notify={attach.notify} date={when.date} admissionId={admission.id} note={note} onAdded={ids => { added.current = [...added.current, ...ids]; }} />
+  ) : null;
+  const go = (fn: (e: AdmissionEntry, w: AdmissionWhen) => void) => {
+    if (!when.date) return setErr('Indique la fecha de ingreso.');
+    if (dmyToIso(when.date) > dmyToIso(todayStr())) return setErr('La fecha de ingreso no puede ser posterior a hoy.');
+    const firstEvo = admissionAfterEvolution({ date: when.date, evolutions: admission.evolutions });
+    if (firstEvo) return setErr(`Ya hay una evolución del ${firstEvo}: la fecha de ingreso no puede ser posterior.`);
+    fn(fin(), when);
+  };
   const [e, setE] = useState<AdmissionEntry>({ ...base, ...initial, vitals: { ...base.vitals, ...initial.vitals }, systems: { ...base.systems, ...(initial.systems || {}) }, pathHistory: initial.pathHistory || [] });
   const patch = (p: Partial<AdmissionEntry>) => setE(prev => ({ ...prev, ...p }));
   const fin = (): AdmissionEntry => ({ ...e, diagnoses: e.diagnoses.filter(d => d.trim()), pathHistory: e.pathHistory.filter(r => r.condition.trim()) });
@@ -169,12 +196,13 @@ export const EntryModal: React.FC<{
       onClose={onClose}
       footer={<>
         <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Cancelar</button>
-        <button type="button" onClick={() => onSave(fin())} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
-        <button type="button" onClick={() => onPrint(fin())} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
+        {err && <span className="text-sm text-red-600 font-semibold">{err}</span>}
+        <button type="button" onClick={() => go(onSave)} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
+        <button type="button" onClick={() => go(onPrint)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
       </>}
     >
       <div className="bg-white border rounded-xl p-3 text-sm flex flex-wrap items-center justify-between gap-2">
-        <span><b>{patient.fullName}</b> <span className="text-xs text-slate-500">· C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · Ingreso {admission.date} {admission.time}</span>{patient.allergies ? <span className="text-xs text-red-700 font-bold"> · Alergias: {patient.allergies}</span> : null}</span>
+        <span><b>{patient.fullName}</b> <span className="text-xs text-slate-500">· C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''}</span>{patient.allergies ? <span className="text-xs text-red-700 font-bold"> · Alergias: {patient.allergies}</span> : null}</span>
         <span className="flex items-center gap-1.5 text-xs font-bold text-slate-600">Estado al ingreso:
           {(['Regular', 'Moderado', 'Grave'] as const).map(st => (
             <button key={st} type="button" onClick={() => patch({ state: e.state === st ? '' : st })} className={`px-2.5 py-1 rounded border ${e.state === st ? (st === 'Grave' ? 'bg-red-500 text-white border-red-500' : st === 'Moderado' ? 'bg-yellow-300 border-yellow-400' : 'bg-green-400 border-green-500') : 'bg-white text-slate-600'}`}>{st}</button>
@@ -182,10 +210,18 @@ export const EntryModal: React.FC<{
         </span>
       </div>
 
+      <div className="bg-white border rounded-xl p-3 grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+        <div><label className={labelCls}>Fecha de ingreso</label><DmyDate value={when.date} max={todayStr()} disabled={locked} onChange={setDate} /></div>
+        <div><label className={labelCls}>Hora de ingreso</label><input type="time" className={inputCls + (locked ? ' bg-slate-100 text-slate-500' : '')} disabled={locked} value={when.time} onChange={ev => setWhen(w => ({ ...w, time: ev.target.value }))} /></div>
+        <p className={`col-span-2 text-[11px] rounded-lg px-3 py-1.5 ${locked ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-800'}`}>
+          {locked ? 'La fecha de ingreso ya no se puede cambiar: pasaron más de 7 días desde que se cargó la internación.' : `Si el paciente ingresó otro día, corrija la fecha. Se puede cambiar hasta el ${admissionDateEditableUntil(admission) || todayStr()}.`}
+        </p>
+      </div>
+
       <div className="bg-white border rounded-xl p-4 space-y-3">
-        <div><label className={labelCls}>Motivo de consulta / internación</label><input className={inputCls} value={e.motive} onChange={ev => patch({ motive: ev.target.value })} /></div>
-        <div><label className={labelCls}>Enfermedad actual</label><textarea rows={5} className={inputCls} value={e.hpi} onChange={ev => patch({ hpi: ev.target.value })} /></div>
-        <div><label className={labelCls}>Antecedentes de la enfermedad actual</label><textarea rows={3} className={inputCls} placeholder="Ej.: contacto con enfermos, ingestas, viajes, tratamientos recibidos antes de consultar…" value={e.antecedents} onChange={ev => patch({ antecedents: ev.target.value })} /></div>
+        <div><DictLabel label="Motivo de consulta / internación" value={e.motive} onChange={v => patch({ motive: v })} /><input className={inputCls} value={e.motive} onChange={ev => patch({ motive: ev.target.value })} /></div>
+        <DictArea rows={5} label="Enfermedad actual" value={e.hpi} onChange={v => patch({ hpi: v })} />
+        <DictArea label="Antecedentes de la enfermedad actual" placeholder="Ej.: contacto con enfermos, ingestas, viajes, tratamientos recibidos antes de consultar…" value={e.antecedents} onChange={v => patch({ antecedents: v })} />
       </div>
 
       <div className="bg-white border rounded-xl p-4 space-y-2">
@@ -204,7 +240,7 @@ export const EntryModal: React.FC<{
             <button type="button" onClick={() => patch({ pathHistory: e.pathHistory.filter(x => x.id !== r.id) })} className="col-span-1 text-red-500" title="Quitar"><Trash2 size={16} /></button>
           </div>
         ))}
-        <div><label className={labelCls}>Otros antecedentes (quirúrgicos, alergias, hábitos, familiares)</label><textarea rows={2} className={inputCls} value={e.pathOther} onChange={ev => patch({ pathOther: ev.target.value })} /></div>
+        <DictArea rows={2} label="Otros antecedentes (quirúrgicos, alergias, hábitos, familiares)" value={e.pathOther} onChange={v => patch({ pathOther: v })} />
       </div>
 
       <div className="bg-white border rounded-xl p-4 space-y-3">
@@ -213,7 +249,10 @@ export const EntryModal: React.FC<{
         <div className="border border-slate-200 rounded-lg p-2 bg-slate-50/60">
           <div className="flex items-center justify-between mb-1">
             <label className="text-xs font-bold text-slate-700">Estado general / cabeza y cuello</label>
-            <button type="button" onClick={() => patch({ exam: NORMAL_EXAM_GENERAL })} className="text-[11px] font-bold text-emerald-700 hover:underline">Normal</button>
+            <span className="flex items-center gap-2">
+              <button type="button" onClick={() => patch({ exam: NORMAL_EXAM_GENERAL })} className="text-[11px] font-bold text-emerald-700 hover:underline">Normal</button>
+              <DictateButton value={e.exam} onChange={v => patch({ exam: v })} label="Estado general / cabeza y cuello" />
+            </span>
           </div>
           <textarea rows={2} className={inputCls} value={e.exam} onChange={ev => patch({ exam: ev.target.value })} />
         </div>
@@ -229,11 +268,11 @@ export const EntryModal: React.FC<{
       </div>
 
       <div className="bg-white border rounded-xl p-4 grid md:grid-cols-3 gap-3">
-        <div><label className={labelCls}>Laboratorio</label><textarea rows={3} className={inputCls} value={e.labs} onChange={ev => patch({ labs: ev.target.value })} /></div>
-        <div><label className={labelCls}>Imágenes</label><textarea rows={3} className={inputCls} value={e.imaging} onChange={ev => patch({ imaging: ev.target.value })} /></div>
-        <div><label className={labelCls}>Interconsultas</label><textarea rows={3} className={inputCls} value={e.consults} onChange={ev => patch({ consults: ev.target.value })} /></div>
-        <div className="md:col-span-3"><label className={labelCls}>Estudios solicitados al ingreso</label><textarea rows={2} className={inputCls} value={e.pendingStudies} onChange={ev => patch({ pendingStudies: ev.target.value })} /></div>
-        <div className="md:col-span-3"><label className={labelCls}>Plan / conducta</label><textarea rows={3} className={inputCls} value={e.plan} onChange={ev => patch({ plan: ev.target.value })} /></div>
+        <DictArea label="Laboratorio" value={e.labs} onChange={v => patch({ labs: v })} below={photos('Laboratorio')} />
+        <DictArea label="Imágenes" value={e.imaging} onChange={v => patch({ imaging: v })} below={photos('Imágenes')} />
+        <DictArea label="Interconsultas" value={e.consults} onChange={v => patch({ consults: v })} />
+        <div className="md:col-span-3"><DictArea rows={2} label="Estudios solicitados al ingreso" value={e.pendingStudies} onChange={v => patch({ pendingStudies: v })} /></div>
+        <div className="md:col-span-3"><DictArea label="Plan / conducta" value={e.plan} onChange={v => patch({ plan: v })} /></div>
       </div>
     </ModalShell>
   );
