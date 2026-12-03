@@ -7,7 +7,7 @@ import { PERSONAL_PLACE, ddmmToIso, isoDay, listPlaces, placeName } from '../con
 import { GroupedBars, RankBars, SERIES, pct } from './charts';
 import { logAccess } from '../services/accessLog';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level } from '../data/labs';
-import { monthsShort } from '../i18n';
+import { cidPtName, monthsShort } from '../i18n';
 
 /** Datos que se promedian: último valor de cada paciente hasta la fecha "Hasta". */
 const AVG_KEYS = ['bmi', 'pas', 'pad', 'weight', 'waist', 'glu', 'hba1c', 'ldl', 'tg', 'egfr', 'creat', 'acr', 'hb', 'tsh'];
@@ -92,8 +92,8 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const keyOf = (r: Row): [string, string] => {
     if (!r.code) return [`txt:${r.name.toLowerCase()}`, `${r.name} (sin código)`];
     if (group === 'capitulo') { const c = chapterOf(r.code); return [c, c]; }
-    if (group === 'categoria') { const c = r.code.slice(0, 3); return [c, `${c} · ${shortName(r.name)}`]; }
-    return [r.code, `${r.code} · ${r.name}`];
+    if (group === 'categoria') { const c = r.code.slice(0, 3); return [c, `${c} · ${cidPtName(c) || shortName(r.name)}`]; }
+    return [r.code, `${r.code} · ${cidPtName(r.code) || r.name}`];
   };
 
   const ranking = useMemo(() => {

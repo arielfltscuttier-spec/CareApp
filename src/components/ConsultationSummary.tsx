@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ConsultationRecord } from '../types/clinical';
 import { treatmentDays, adherenceText } from '../utils/episodes';
+import { tr } from '../i18n';
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div className="text-xs"><span className="font-bold text-slate-700">{label}: </span><span className="text-slate-700 whitespace-pre-line">{children}</span></div>
@@ -14,7 +15,7 @@ export const ConsultationSummary: React.FC<{ record: ConsultationRecord }> = ({ 
     ['FC', v.pulse, 'lpm'], ['FR', v.respRate, 'rpm'], ['Temp', v.temp, '°C'], ['SatO₂', v.satO2, '%'],
     ['Glucemia', v.glycemia, 'mg/dl'], ['Peso', v.weight, 'kg'], ['Talla', v.height, 'cm'], ['Circ. abd.', v.abdCircumference, 'cm'],
   ];
-  const vitText = vit.filter(([, x]) => String(x || '').trim()).map(([k, x, u]) => `${k} ${x} ${u}`).join(' · ');
+  const vitText = vit.filter(([, x]) => String(x || '').trim()).map(([k, x, u]) => `${tr(k)} ${x} ${u}`).join(' · ');
   const ants = (r.activeAntecedents || []).filter(a => a.name);
   const studies = (r.studyRequests || []).filter(s => s.content);
   const results = (r.studyResults || []).filter(s => s.content);

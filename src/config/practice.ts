@@ -111,12 +111,41 @@ export function todayWorkplace(): string {
 }
 
 export function formatGs(n: number | undefined | null): string {
-  const v = Math.round(Number(n) || 0);
-  return getCurrency() === 'BRL' ? `R$ ${v.toLocaleString('pt-BR')}` : `Gs. ${v.toLocaleString('es-PY')}`;
+  return getCurrency() === 'BRL' ? `R$ ${moneyNumber(n)}` : `Gs. ${moneyNumber(n)}`;
 }
 
+/** Monto sin símbolo: guaraníes sin decimales (150.000); reales con centavos si los hay (87,50). */
+export function moneyNumber(n: number | undefined | null): string {
+  const x = Number(n) || 0;
+  if (getCurrency() !== 'BRL') return Math.round(x).toLocaleString('es-PY');
+  const cents = Math.round(x * 100) % 100 !== 0;
+  return x.toLocaleString('pt-BR', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 });
+}
+
+/**
+ * Lee un monto escrito por el médico. Guaraníes: solo dígitos ("150.000" → 150000).
+ * Reales: admite centavos con coma ("87,50" → 87.5; "1.250,90" → 1250.9) o con punto ("87.50").
+ */
 export function parseGs(s: string | number): number {
-  return Number(String(s ?? '').replace(/\D/g, '')) || 0;
+  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
+  const t = String(s ?? '').trim();
+  if (getCurrency() !== 'BRL') return Number(t.replace(/\D/g, '')) || 0;
+  let d = t.replace(/[^\d.,]/g, '');
+  if (d.includes(',')) d = d.replace(/\./g, '').replace(',', '.');
+  else if (!/\.\d{1,2}$/.test(d)) d = d.replace(/\./g, '');
+  const v = Math.round((parseFloat(d) || 0) * 100) / 100;
+  return v;
+}
+
+/** Mientras escribe: reformatea los miles, pero deja la coma y los centavos que va escribiendo (reales). */
+export function typingMoney(raw: string): string {
+  if (getCurrency() === 'BRL' && /[,.]\d{0,2}$/.test(raw.trim()) && /,/.test(raw)) {
+    const [int, dec] = raw.replace(/[^\d,]/g, '').split(',');
+    const n = Number(int || '0');
+    return `${n.toLocaleString('pt-BR')},${(dec || '').slice(0, 2)}`;
+  }
+  const n = parseGs(raw);
+  return n ? moneyNumber(n) : '';
 }
 
 export function minutes(hhmm: string): number {

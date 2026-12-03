@@ -136,7 +136,8 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 /** Elegir idioma antes de entrar (después se cambia en Configuración). */
 const LangSwitch: React.FC = () => {
   const [lang, setLang] = useState<Lang>(getLang());
-  const pick = (l: Lang) => { setLang(l); void setLocale({ lang: l }); };
+  // Antes de entrar: portugués = reales y español = guaraníes (después se cambia en Configuración).
+  const pick = (l: Lang) => { setLang(l); void setLocale({ lang: l, currency: l === 'pt' ? 'BRL' : 'PYG' }); };
   return (
     <div className="flex justify-center gap-1 text-xs mt-1" translate="no" role="group" aria-label="Idioma / Idioma">
       {(['es', 'pt'] as Lang[]).map(l => (

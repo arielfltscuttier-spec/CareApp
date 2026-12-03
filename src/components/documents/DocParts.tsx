@@ -2,7 +2,7 @@ import React from 'react';
 import type { Patient } from '../../types/clinical';
 import { patientAgeLabel } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
-import { useLetterhead } from '../../config/doctor';
+import { useLetterhead, licenseText } from '../../config/doctor';
 import { genderLabel, isoToDisplay } from '../../utils/format';
 
 export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: string; sub?: string; dateLabel?: string }> = ({ profile, tag, date, sub, dateLabel = 'Fecha' }) => {
@@ -36,7 +36,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
           <h1 className="doc-name">{profile.name}</h1>
           <p className="doc-sub">
             {profile.specialty}
-            {profile.license ? ` • Reg. Prof. N° ${profile.license}` : ''}
+            {profile.license ? ` • ${licenseText(profile.license)}` : ''}
           </p>
           <p className="doc-small">
             {[profile.city, profile.address, profile.phone ? `Tel: ${profile.phone}` : '', profile.email].filter(Boolean).join(' • ')}
@@ -102,7 +102,7 @@ export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({
       <b>{profile.name}</b>
       <div className="doc-small">
         {profile.specialty}
-        {profile.license ? ` • Reg. Prof. N° ${profile.license}` : ''}
+        {profile.license ? ` • ${licenseText(profile.license)}` : ''}
       </div>
     </div>
   </div>

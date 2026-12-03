@@ -1,3 +1,4 @@
+import { getCountry, isPt } from '../i18n';
 /**
  * PDF de cualquier documento de la app (receta, órdenes, certificados…) y envío por WhatsApp.
  * - El PDF se arma en el propio equipo a partir de la vista previa (no sale a ningún servidor).
@@ -6,13 +7,27 @@
  * WhatsApp no permite adjuntar un archivo desde un enlace, por eso en la PC hay que arrastrarlo.
  */
 
-/** Número para WhatsApp: 0981 123 456 → 595981123456 (Paraguay por defecto). */
+/**
+ * Número para WhatsApp con código de país.
+ * Paraguay: 0981 123 456 → 595981123456. Brasil: (11) 98888-7777 → 5511988887777.
+ * Si el número ya trae el código (+595, +55) se deja. Médico en Brasil: por defecto 55.
+ */
 export function waNumber(phone: string): string {
-  let d = String(phone || '').replace(/\D/g, '');
+  const raw = String(phone || '').trim();
+  let d = raw.replace(/\D/g, '');
   if (!d) return '';
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('0')) d = '595' + d.slice(1);
-  else if (d.length === 9 && d.startsWith('9')) d = '595' + d;
+  if (d.startsWith('00')) return d.slice(2);
+  if (raw.startsWith('+')) return d;
+  const br = getCountry() === 'BR' || (!getCountry() && isPt());
+  // Celular paraguayo: 09xx xxx xxx (10 dígitos) o 9xx xxx xxx (9 dígitos).
+  if (d.length === 10 && d.startsWith('09')) return '595' + d.slice(1);
+  if (d.length === 9 && d.startsWith('9') && !br) return '595' + d;
+  if (d.startsWith('595') && d.length >= 11) return d;
+  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return d;
+  // Brasil: DDD + número (10 u 11 dígitos), a veces con 0 adelante (0 11 9xxxx-xxxx).
+  if (d.startsWith('0') && (d.length === 11 || d.length === 12)) d = d.slice(1);
+  if (d.length === 10 || d.length === 11) return br || d[2] === '9' ? '55' + d : '595' + d.slice(d.startsWith('0') ? 1 : 0);
+  if (d.startsWith('0')) return '595' + d.slice(1);
   return d;
 }
 
