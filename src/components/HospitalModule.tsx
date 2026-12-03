@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
 import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
-import { cleanDxName, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
+import { cleanDxName, dxNameOnly, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
@@ -306,7 +306,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       // Los diagnósticos finales de la internación pasan a los antecedentes del paciente, con su fecha y tratamiento.
       const dxNames = (d.diagnoses.length ? d.diagnoses : adm?.diagnoses || []).map(cleanDxName).filter(Boolean);
       const meds = medicationSummary(d.medications || []);
-      const adds = dxNames.map(n => ({ code: findCie(n), name: n, time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
+      const adds = dxNames.map(n => ({ code: findCie(n), name: dxNameOnly(n), time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
       return {
         ...p,
         structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], adds),
