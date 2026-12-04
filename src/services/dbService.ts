@@ -3,6 +3,7 @@ import type { CompanyPreset } from '../types/occupational';
 import type { Appointment } from '../types/agenda';
 import { calculateAgeFromBirthDate } from '../types/clinical';
 import { DoctorProfile, mergeDoctor } from '../config/doctor';
+import { mergeById, mergePatient } from '../utils/merge';
 import {
   getAllRecords, getRevision, isPatientKey, patientKey, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
@@ -214,27 +215,85 @@ function validateBackup(raw: any): string | null {
   return null;
 }
 
-/** Restaura (o importa desde MediGestión) un respaldo .json: reemplaza todos los datos de este dispositivo. */
-export async function restoreDb(json: unknown): Promise<DbSnapshot> {
+export interface RestoreResult {
+  snapshot: DbSnapshot;
+  added: number; // pacientes que no estaban en este equipo
+  merged: number; // pacientes que ya estaban y se completaron con lo del archivo
+}
+
+/** JSON con las claves ordenadas (y sin listas vacías): para saber si dos fichas son iguales aunque cambie el orden de los campos. */
+function stableJson(v: any): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().filter(k => !(Array.isArray(x[k]) && x[k].length === 0)).map(k => [k, x[k]]))
+      : x
+  );
+}
+
+const isBlank = (v: any) =>
+  v == null || v === '' || v === 0 || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
+
+/**
+ * Importa un respaldo .json (de CareApp o de MediGestión) UNIÉNDOLO con lo que ya hay en este equipo.
+ * Nunca borra pacientes: los nuevos se agregan y los que ya estaban se completan (consultas, internaciones,
+ * etc. se suman por id). Así, pasar un respaldo de la PC al celular no hace perder lo cargado en el celular.
+ */
+export async function restoreDb(json: unknown): Promise<RestoreResult> {
   const raw: any = json;
   const problem = validateBackup(raw);
   if (problem) throw new Error(`El archivo no es un respaldo válido: ${problem}`);
   // Copia de seguridad de lo que había antes, dentro del mismo dispositivo.
   const before = await loadDb();
   if (before.patients.length > 0) await setMeta('preRestoreCopy', { ...before, savedAt: new Date().toISOString() });
-  // Los respaldos de MediGestión no traen agenda: se conserva la que ya había.
-  // Tampoco traen horarios ni precios por lugar: se conservan los de este equipo.
-  const settings = raw.settings && typeof raw.settings === 'object' && !raw.settings.places ? { ...raw.settings, places: before.settings.places } : raw.settings;
-  const incoming = normalizeSnapshot({ ...raw, settings, appointments: Array.isArray(raw.appointments) ? raw.appointments : before.appointments, revision: 0 });
-  const changes = diffRecords(incoming, new Date().toISOString(), true);
-  const revision = await writeRecords(changes, null, {}, true);
+  const incoming = normalizeSnapshot({ ...raw, revision: 0 });
+
+  // Pacientes: se unen por número de documento (id).
+  const byId = new Map(before.patients.map(p => [p.id, p]));
+  let added = 0;
+  let merged = 0;
+  for (const p of incoming.patients) {
+    if (!p.id) continue;
+    const have = byId.get(p.id);
+    if (!have) {
+      byId.set(p.id, p);
+      added++;
+      continue;
+    }
+    const both = normalizePatient(mergePatient(have, p));
+    if (stableJson(both) !== stableJson(have)) {
+      byId.set(p.id, both);
+      merged++;
+    }
+  }
+
+  // Configuración: si el equipo está vacío se toma la del archivo (conservando horarios y precios por lugar);
+  // si ya tenía datos, manda la de este equipo y solo se completan los campos vacíos.
+  let settings = before.settings;
+  if (raw.settings && typeof raw.settings === 'object') {
+    if (before.patients.length === 0) {
+      settings = mergeDoctor({ ...raw.settings, places: raw.settings.places || before.settings.places });
+    } else {
+      const out: any = { ...before.settings };
+      for (const k of Object.keys(incoming.settings)) if (isBlank(out[k]) && !isBlank((incoming.settings as any)[k])) out[k] = (incoming.settings as any)[k];
+      settings = out;
+    }
+  }
+
+  const snapshot: Omit<DbSnapshot, 'revision'> = {
+    patients: [...byId.values()],
+    companies: mergeById(before.companies, incoming.companies),
+    settings,
+    appointments: mergeById(before.appointments, incoming.appointments),
+  };
+  const changes = diffRecords(snapshot, new Date().toISOString(), false).filter(r => !r.deleted);
+  const revision = changes.length ? await writeRecords(changes, null, {}, true) : before.revision;
   applyToCache(changes);
   if (Array.isArray(raw.expenses) && raw.expenses.length) {
     const { importExpenses } = await import('./expenses');
     await importExpenses(raw.expenses);
   }
   emitLocalChange();
-  return { ...incoming, revision: revision ?? 0 };
+  return { snapshot: { ...snapshot, revision: revision ?? 0 }, added, merged };
 }
 
 function dateStamp(d = new Date()): string {
