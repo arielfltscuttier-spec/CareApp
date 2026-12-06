@@ -68,7 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
       const json = JSON.parse(text);
       const count = Array.isArray(json?.patients) ? json.patients.length : Array.isArray(json) ? json.length : 0;
       const ok = window.confirm(
-        `Va a REEMPLAZAR todos los datos actuales por los del archivo "${file.name}" (${count} pacientes).\n\nSe guardará antes una copia de seguridad de lo actual en este equipo.\n\n¿Continuar?`
+        `Se van a UNIR los datos del archivo "${file.name}" (${count} pacientes) con los de este equipo.\n\nNo se borra ningún paciente: los que faltan se agregan y los que ya están se completan con lo del archivo.\n\n¿Continuar?`
       );
       if (!ok) return;
       setBusy(true);
@@ -257,7 +257,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
           <section className="space-y-3">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>
             <p className="text-xs text-slate-600">
-              Si conectó Google Drive, sus datos se copian solos a su cuenta. Igual conviene <b>descargar un respaldo a un pendrive al menos una vez por semana</b>. Para pasar sus pacientes desde MediGestión, use "Restaurar" con un respaldo descargado de MediGestión.
+              Si conectó Google Drive, sus datos se copian solos a su cuenta. Igual conviene <b>descargar un respaldo a un pendrive al menos una vez por semana</b>. Para pasar sus pacientes desde MediGestión o desde otro equipo, use "Importar respaldo" con el archivo descargado: se une con lo que ya hay, no borra nada.
             </p>
             <p className="text-xs text-slate-500">Último respaldo descargado: <b>{lastBackupLabel}</b></p>
             <div className="flex flex-wrap gap-2">
@@ -265,7 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <Download size={14} /> Descargar respaldo ahora
               </button>
               <label className={`cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-                <RotateCcw size={14} /> Restaurar o importar desde MediGestión…
+                <RotateCcw size={14} /> Importar respaldo (se une, no borra)…
                 <input ref={restoreRef} type="file" accept=".json,application/json" className="hidden" onChange={e => handleRestoreFile(e.target.files?.[0])} />
               </label>
             </div>
