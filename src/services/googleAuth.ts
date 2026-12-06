@@ -11,7 +11,7 @@ const SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
 
-const SS_TOKEN = 'careapp_google_token';
+const SS_TOKEN = 'careapp_google_token'; // guardado en localStorage (antes sessionStorage)
 const LS_EMAIL = 'careapp_google_email';
 
 /** ID de cliente OAuth del proyecto CareApp en Google Cloud (no es secreto). Se puede cambiar con VITE_GOOGLE_CLIENT_ID. */
@@ -54,8 +54,8 @@ export function usesRedirectLogin(): boolean {
   }
 }
 
-function startRedirectLogin(): void {
-  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+function startRedirectLogin(silent = false): void {
+  const state = (silent ? 'silent-' : '') + Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { localStorage.setItem(LS_STATE, state); } catch { /* ignorar */ }
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
@@ -64,10 +64,32 @@ function startRedirectLogin(): void {
     scope: SCOPES,
     include_granted_scopes: 'true',
     state,
-    prompt: savedEmail() ? 'select_account' : 'consent',
+    prompt: silent ? 'none' : savedEmail() ? 'select_account' : 'consent',
   });
   if (savedEmail()) params.set('login_hint', savedEmail());
   window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+}
+
+const LS_SILENT_AT = 'careapp_silent_login_at';
+
+/**
+ * iPhone / app instalada: el permiso de Google dura 1 hora. Al abrir la app sin permiso vigente,
+ * se pide uno nuevo yendo y volviendo de Google sin mostrar nada (prompt=none), para que la
+ * sincronización con los otros equipos siga sola. Como mucho una vez cada 15 minutos.
+ * Devuelve true si la página se va a Google.
+ */
+export function trySilentReconnect(): boolean {
+  if (!usesRedirectLogin() || !GOOGLE_CLIENT_ID || !savedEmail() || hasValidToken()) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  try {
+    const last = Number(localStorage.getItem(LS_SILENT_AT) || 0);
+    if (Date.now() - last < 15 * 60_000) return false;
+    localStorage.setItem(LS_SILENT_AT, String(Date.now()));
+  } catch {
+    return false;
+  }
+  startRedirectLogin(true);
+  return true;
 }
 
 /** Al volver de Google (redirección) guarda el permiso que viene en la dirección y la limpia. */
@@ -80,13 +102,15 @@ function consumeRedirect(): void {
     localStorage.removeItem(LS_STATE);
     history.replaceState(null, '', window.location.pathname + window.location.search);
     if (!expected || q.get('state') !== expected) return;
+    // Reconexión automática (sin pantalla de Google): si falla, la app muestra el aviso para conectar.
+    const silent = expected.startsWith('silent-');
     const at = q.get('access_token');
     if (at) {
       const t = { access_token: at, expires_at: Date.now() + Number(q.get('expires_in') || 3600) * 1000 };
       token = t;
-      sessionStorage.setItem(SS_TOKEN, JSON.stringify(t));
-      sessionStorage.setItem(SS_RETURNED, '1');
-    } else if (q.get('error')) {
+      localStorage.setItem(SS_TOKEN, JSON.stringify(t));
+      if (!silent) sessionStorage.setItem(SS_RETURNED, '1');
+    } else if (q.get('error') && !silent) {
       sessionStorage.setItem(SS_RETURNED, 'error:' + q.get('error'));
     }
   } catch {
@@ -113,7 +137,7 @@ export function preloadGoogle(): void {
 
 function readStoredToken(): Token | null {
   try {
-    const raw = sessionStorage.getItem(SS_TOKEN);
+    const raw = localStorage.getItem(SS_TOKEN) || sessionStorage.getItem(SS_TOKEN);
     if (!raw) return null;
     const t = JSON.parse(raw) as Token;
     return t?.access_token && t.expires_at > Date.now() + 60_000 ? t : null;
@@ -140,8 +164,11 @@ function storeToken(t: Token | null) {
     }
   });
   try {
-    if (t) sessionStorage.setItem(SS_TOKEN, JSON.stringify(t));
-    else sessionStorage.removeItem(SS_TOKEN);
+    // Se guarda en el equipo (no solo en la pestaña) para que al cerrar y volver a abrir la app
+    // dentro de la hora siga sincronizando sin pedir nada.
+    if (t) localStorage.setItem(SS_TOKEN, JSON.stringify(t));
+    else localStorage.removeItem(SS_TOKEN);
+    sessionStorage.removeItem(SS_TOKEN);
   } catch {
     /* ignorar */
   }

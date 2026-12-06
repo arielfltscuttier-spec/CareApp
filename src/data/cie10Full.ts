@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Cie10Entry } from '../types/clinical';
+import { isPt, loadCidPt } from '../i18n';
 
 /**
  * CIE-10 completa (OMS, unos 14.000 códigos) en public/cie10.json.
@@ -8,8 +9,23 @@ import type { Cie10Entry } from '../types/clinical';
 
 let cache: Cie10Entry[] | null = null;
 let loading: Promise<Cie10Entry[]> | null = null;
+/** Lista en portugués (nombre DATASUS; el español queda para buscar también). */
+let cachePt: Cie10Entry[] | null = null;
+
+function loadPt(): Promise<Cie10Entry[]> {
+  if (cachePt) return Promise.resolve(cachePt);
+  return Promise.all([loadEs(), loadCidPt()]).then(([es, pt]) => {
+    if (!pt.size) return es;
+    cachePt = es.map(e => { const name = pt.get(e.code); return name ? { code: e.code, name, alt: e.name } : e; });
+    return cachePt;
+  });
+}
 
 export function loadCie10Full(): Promise<Cie10Entry[]> {
+  return isPt() ? loadPt() : loadEs();
+}
+
+function loadEs(): Promise<Cie10Entry[]> {
   if (cache) return Promise.resolve(cache);
   if (!loading) {
     loading = fetch(`${import.meta.env.BASE_URL || '/'}cie10.json`)
@@ -31,9 +47,10 @@ export function loadCie10Full(): Promise<Cie10Entry[]> {
 
 /** Devuelve la CIE-10 completa cuando termina de cargar (lista vacía mientras tanto o si falla). */
 export function useCie10Full(): Cie10Entry[] {
-  const [list, setList] = useState<Cie10Entry[]>(cache || []);
+  const ready = isPt() ? cachePt : cache;
+  const [list, setList] = useState<Cie10Entry[]>(ready || []);
   useEffect(() => {
-    if (cache) return;
+    if (ready) return;
     let alive = true;
     loadCie10Full()
       .then(l => alive && setList(l))
@@ -72,10 +89,11 @@ export function searchCie10(query: string, preferred: Cie10Entry[], full: Cie10E
     if (seen.has(key)) return;
     const code = compactCode(e.code);
     const name = strip(e.name);
+    const alt = e.alt ? strip(e.alt) : '';
     let score = -1;
     if (looksLikeCode && code === qCode) score = 100;
     else if (looksLikeCode && code.startsWith(qCode)) score = 80 - (code.length - qCode.length);
-    else if (words.every(w => name.includes(w))) {
+    else if (words.every(w => name.includes(w)) || (alt && words.every(w => alt.includes(w)))) {
       score = 40;
       if (name.startsWith(words[0])) score += 15;
       score -= Math.min(name.length, 120) / 20; // nombres más cortos = más generales
@@ -85,7 +103,10 @@ export function searchCie10(query: string, preferred: Cie10Entry[], full: Cie10E
     scored.push({ e, score: score + bonus });
   };
   for (const e of preferred) consider(e, 30);
-  for (const e of full) consider(e, 0);
+  // En portugués la lista completa trae otro nombre para el mismo código: no repetir el código.
+  const pt = isPt();
+  const codes = pt ? new Set(scored.map(s => s.e.code)) : null;
+  for (const e of full) if (!codes || !codes.has(e.code)) consider(e, 0);
   scored.sort((a, b) => b.score - a.score || a.e.code.localeCompare(b.e.code));
   return scored.slice(0, limit).map(s => s.e);
 }

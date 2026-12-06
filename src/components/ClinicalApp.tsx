@@ -39,12 +39,13 @@ import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/cata
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
+import { tr } from '../i18n';
 import { showsPanel } from '../config/specialties';
 import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
 import { PatientPapersModal } from './PatientPapers';
 import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
-import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, placeSettings, todayWorkplace } from '../config/practice';
+import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, moneyNumber, parseGs, placeSettings, todayWorkplace } from '../config/practice';
 import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
 
 type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -130,7 +131,7 @@ function feeFor(profile: DoctorProfile, placeId: string, coverageId: string, typ
   const ps = placeSettings(profile, placeId);
   if (ps.kind === 'publico') return '';
   const fee = coverageFee(ps.coverages.find(c => c.id === coverageId), type, modality);
-  return fee ? String(fee) : '';
+  return fee ? moneyNumber(fee) : '';
 }
 
 const newDraft = (patient: Patient, profile: DoctorProfile): ConsultationDraft => {
@@ -511,8 +512,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const ps = placeSettings(profile, d.placeId);
     const isPublic = ps.kind === 'publico';
     const cov = isPublic ? undefined : ps.coverages.find(c => c.id === d.coverageId);
-    const cons = isPublic ? 0 : Number(String(d.consultationFee).replace(/\D/g, '')) || 0;
-    const proc = isPublic ? 0 : Number(String(d.proceduresFee).replace(/\D/g, '')) || 0;
+    const cons = isPublic ? 0 : parseGs(String(d.consultationFee));
+    const proc = isPublic ? 0 : parseGs(String(d.proceduresFee));
     return {
       id: d.id ?? Date.now(),
       date: d.date,
@@ -614,7 +615,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       const lastSan = (p.admissions || [])[0]?.sanatorium || '';
       const adm = newAdmission(lastSan);
       admId = adm.id;
-      const dx = r.diagnoses.map(d => d.name).filter(Boolean);
+      const dx = r.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name));
       const rows = p.structuredAntecedents.map(x => ({ id: Math.random(), condition: x.name, treatment: x.treatment ? x.medication || 'En tratamiento' : '', since: x.time || (x.dxDate ? `desde ${x.dxDate}` : '') }));
       const v = r.vitals;
       adm.reason = r.motive;
@@ -747,7 +748,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       const key = dxKey({ code: d.code, name: d.name });
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ key, label: d.name.length > 38 ? d.name.slice(0, 36) + '…' : d.name });
+      const nm = tr(d.name);
+      out.push({ key, label: nm.length > 38 ? nm.slice(0, 36) + '…' : nm });
     }
     return out;
   })();
@@ -965,7 +967,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
       <datalist id="dl-drugs">{pyDrugs.names.map(d => <option key={d} value={d} />)}</datalist>
-      {draft.medications.map((m, i) => { const d = pyDrugs.find(m.drug); return d ? <datalist key={i} id={`dl-conc-${i}`}>{d.forms.map(f => <option key={f.conc} value={f.conc}>{f.pres}</option>)}</datalist> : null; })}
+      {draft.medications.map((m, i) => { const d = pyDrugs.find(m.drug); return d ? <datalist key={i} id={`dl-conc-${i}`}>{d.forms.map((f, k) => <option key={k} value={f.conc}>{f.pres}</option>)}</datalist> : null; })}
       <datalist id="dl-pres">{PRESENTATIONS.map(d => <option key={d} value={d} />)}</datalist>
 
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { isPt } from '../i18n';
 import { useEffect, useState } from 'react';
 import { BASE_DRUGS } from './catalogs';
 import { useDoctor } from '../config/doctor';
@@ -49,7 +50,7 @@ const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\
  */
 export function usePyDrugs(): { names: string[]; find: (name: string) => PyDrug | undefined } {
   const country = useDoctor().country;
-  const files = country === 'BR' ? ['medicamentos-br.json', 'medicamentos.json'] : ['medicamentos.json'];
+  const files = country === 'BR' || (!country && isPt()) ? ['medicamentos-br.json', 'medicamentos.json'] : ['medicamentos.json'];
   const key = files.join('|');
   const [lists, setLists] = useState<PyDrug[][]>(() => files.map(f => caches[f] || []));
   useEffect(() => {

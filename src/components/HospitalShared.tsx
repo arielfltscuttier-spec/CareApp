@@ -8,10 +8,28 @@ import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
 import { usePyDrugs } from '../data/drugsPy';
 import { BASE_DRUGS, PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
+import { DictateButton } from './DictateButton';
 
 export const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
 export const labelCls = 'block text-xs font-bold text-slate-600 mb-1';
 export const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/** Título de un cuadro de texto con el micrófono para dictar al lado. */
+export const DictLabel: React.FC<{ label: string; value: string; onChange: (v: string) => void; extra?: React.ReactNode }> = ({ label, value, onChange, extra }) => (
+  <div className="flex items-end justify-between gap-2 mb-1">
+    <label className={labelCls + ' mb-0'}>{label}</label>
+    <span className="flex items-center gap-1 shrink-0">{extra}<DictateButton value={value} onChange={onChange} label={label} /></span>
+  </div>
+);
+
+/** Cuadro de texto grande con micrófono para dictar. */
+export const DictArea: React.FC<{ label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; extra?: React.ReactNode; below?: React.ReactNode }> = ({ label, value, onChange, rows = 3, placeholder, extra, below }) => (
+  <div>
+    <DictLabel label={label} value={value || ''} onChange={onChange} extra={extra} />
+    <textarea rows={rows} className={inputCls} placeholder={placeholder} value={value || ''} onChange={e => onChange(e.target.value)} />
+    {below}
+  </div>
+);
 
 let idCounter = 0;
 /** Identificador único numérico (evita choques si se crean varios en el mismo milisegundo). */
@@ -43,12 +61,20 @@ export const ModalShell: React.FC<{ title: string; onClose: () => void; children
 /** Lista ordenada de textos (diagnósticos): agregar, quitar, subir, bajar. */
 export const DxListEditor: React.FC<{ value: string[]; onChange: (v: string[]) => void; placeholder?: string; hint?: string; resolvable?: boolean }> = ({ value, onChange, placeholder, hint, resolvable }) => {
   const [text, setText] = useState('');
-  const add = () => {
-    const t = text.trim();
-    if (!t) return;
-    onChange([...value, t]);
+  // Buscador CIE-10 igual que en el consultorio: escribe nombre o código y elige de la lista.
+  const learned = useMemo(() => {
+    try { const l = JSON.parse(localStorage.getItem('medigestion_learned_dx') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+  }, []);
+  const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
+  const full = useCie10Full();
+  const results = useMemo(() => searchCie10(text, all, full, 8), [text, all, full]);
+  const push = (t: string) => {
+    if (!t.trim()) return;
+    if (!value.some(v => norm(v) === norm(t))) onChange([...value, t.trim()]);
     setText('');
   };
+  const add = () => push(text);
+  const pick = (r: { code: string; name: string }) => push(r.code ? `${r.code} - ${r.name}` : r.name);
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= value.length) return;
@@ -79,17 +105,71 @@ export const DxListEditor: React.FC<{ value: string[]; onChange: (v: string[]) =
           <button type="button" onClick={() => onChange(value.filter((_, k) => k !== i))} className="p-1.5 text-red-500 hover:text-red-700"><Trash2 size={14} /></button>
         </div>
       ))}
-      <div className="flex gap-2">
-        <input
-          className={inputCls}
-          value={text}
-          placeholder={placeholder || 'Escriba un diagnóstico y pulse Enter'}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
-        />
-        <button type="button" onClick={add} className="px-3 rounded-lg bg-slate-800 text-white text-xs font-bold whitespace-nowrap flex items-center gap-1"><Plus size={14} /> Agregar</button>
+      <div className="relative">
+        <div className="flex gap-2">
+          <input
+            className={inputCls}
+            value={text}
+            placeholder={placeholder || 'Buscar diagnóstico o código CIE-10… (Enter agrega)'}
+            aria-label="Buscar diagnóstico o código CIE-10"
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (results[0]) pick(results[0]); else add(); } if (e.key === 'Escape') setText(''); }}
+          />
+          <button type="button" onClick={add} disabled={!text.trim()} className="px-3 rounded-lg bg-slate-800 text-white text-xs font-bold whitespace-nowrap flex items-center gap-1 disabled:opacity-40" title="Agregar lo escrito tal cual, sin código"><Plus size={14} /> Texto libre</button>
+        </div>
+        {results.length > 0 && (
+          <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-auto" data-testid="cie10-resultados">
+            {results.map(r => (
+              <button type="button" key={r.code + r.name} onClick={() => pick(r)} className="w-full text-left px-3 py-2 text-sm hover:bg-teal-50 border-b border-slate-100 last:border-0">
+                <span className="font-mono font-bold text-teal-700 mr-2">{r.code}</span>{r.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {hint ? <p className="text-[11px] text-slate-500">{hint}</p> : null}
+    </div>
+  );
+};
+
+/**
+ * Cuadro de texto con sugerencias de la CIE-10 (como en el consultorio).
+ * Admite varios diagnósticos separados por "; ": busca sobre el último y, al elegir, lo reemplaza por "código - nombre".
+ */
+export const CieTextInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string; className?: string; ariaLabel?: string }> = ({ value, onChange, placeholder, className, ariaLabel }) => {
+  const [open, setOpen] = useState(false);
+  const learned = useMemo(() => {
+    try { const l = JSON.parse(localStorage.getItem('medigestion_learned_dx') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+  }, []);
+  const all = useMemo(() => [...BASE_CIE10, ...learned], [learned]);
+  const full = useCie10Full();
+  const cut = value.lastIndexOf(';');
+  const head = cut >= 0 ? value.slice(0, cut + 1) + ' ' : '';
+  const last = (cut >= 0 ? value.slice(cut + 1) : value).trim();
+  const looksPicked = /^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s/.test(last);
+  const results = useMemo(() => (open && !looksPicked ? searchCie10(last, all, full, 8) : []), [open, looksPicked, last, all, full]);
+  const pick = (r: { code: string; name: string }) => { onChange(`${head}${r.code ? `${r.code} - ` : ''}${r.name}`); setOpen(false); };
+  return (
+    <div className={'relative ' + (className || '')}>
+      <input
+        className={inputCls}
+        value={value}
+        placeholder={placeholder || 'Buscar diagnóstico o código CIE-10…'}
+        aria-label={ariaLabel || 'Buscar diagnóstico o código CIE-10'}
+        onChange={e => { onChange(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 200)}
+        onKeyDown={e => { if (e.key === 'Enter' && results[0]) { e.preventDefault(); pick(results[0]); } if (e.key === 'Escape') setOpen(false); }}
+      />
+      {results.length > 0 && (
+        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-auto" data-testid="cie10-resultados">
+          {results.map(r => (
+            <button type="button" key={r.code + r.name} onMouseDown={e => e.preventDefault()} onClick={() => pick(r)} className="w-full text-left px-3 py-2 text-sm hover:bg-teal-50 border-b border-slate-100 last:border-0">
+              <span className="font-mono font-bold text-teal-700 mr-2">{r.code}</span>{r.name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -250,9 +330,10 @@ export const SystemsExamEditor: React.FC<{ value: EvolutionSystems; onChange: (v
           <div key={k} className="border border-slate-200 rounded-lg p-2 bg-slate-50/60">
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-bold text-slate-700">{l}</label>
-              <span className="flex gap-2">
+              <span className="flex items-center gap-2">
                 <button type="button" onClick={() => onChange({ ...value, [k]: NORMAL_EXAM[k] })} className="text-[11px] font-bold text-emerald-700 hover:underline">Normal</button>
                 <button type="button" onClick={() => onChange({ ...value, [k]: '' })} className="text-[11px] font-bold text-slate-400 hover:underline">Limpiar</button>
+                <DictateButton value={value[k] || ''} onChange={v => onChange({ ...value, [k]: v })} label={l} />
               </span>
             </div>
             <textarea rows={3} className={inputCls} value={value[k] || ''} onChange={e => onChange({ ...value, [k]: e.target.value })} />

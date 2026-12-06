@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Stethoscope } from 'lucide-react';
 import { SPECIALTY_LIST, SpecialtyId, specialtyInfo } from '../config/specialties';
+import { tr } from '../i18n';
 
 /** Botones de especialidades. La primera que toca queda como principal. */
 export const SpecialtyButtons: React.FC<{ value: SpecialtyId[]; onChange: (v: SpecialtyId[]) => void }> = ({ value, onChange }) => {
@@ -54,7 +55,7 @@ export const SpecialtyIntro: React.FC<{ initial: SpecialtyId[]; onSave: (v: Spec
             onClick={() => onSave(sel)}
             className="w-full bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white font-bold rounded-xl px-4 py-2.5 text-sm"
           >
-            {sel.length ? `Listo: ${sel.map(id => specialtyInfo(id)!.label).join(', ')}` : 'Elija al menos una'}
+            {sel.length ? `Listo: ${sel.map(id => tr(specialtyInfo(id)!.label)).join(', ')}` : 'Elija al menos una'}
           </button>
           <p className="text-[11px] text-slate-500 text-center">Lo puede cambiar cuando quiera en <b>Configuración</b>.</p>
         </div>

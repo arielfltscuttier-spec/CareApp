@@ -14,6 +14,7 @@ import { getMeta, setMeta } from '../services/localStore';
 import { logAccess, readLog, setActor } from '../services/accessLog';
 import { calculateAgeFromBirthDate } from '../types/clinical';
 import { isoToDisplay } from '../utils/format';
+import { appLocale } from '../i18n';
 
 const LS_LINK = 'careapp_secretaria';
 export interface SecretaryLink { fileId: string; email: string; doctor: string }
@@ -50,7 +51,7 @@ async function pickSharedFile(token: string): Promise<string | null> {
     const picker = new g.picker.PickerBuilder()
       .addView(view)
       .setOAuthToken(token).setDeveloperKey(GOOGLE_PICKER_KEY).setAppId(GOOGLE_APP_ID)
-      .setLocale('es').setTitle('Elija el archivo del consultorio que le compartió el médico')
+      .setLocale(appLocale() === 'pt-BR' ? 'pt-BR' : 'es').setTitle('Elija el archivo del consultorio que le compartió el médico')
       .setCallback((d: any) => {
         if (d.action === g.picker.Action.PICKED) resolve(d.docs?.[0]?.id || null);
         else if (d.action === g.picker.Action.CANCEL) resolve(null);
@@ -215,7 +216,7 @@ const SecretaryApp: React.FC<{ link: SecretaryLink; onExit: () => void }> = ({ l
   };
 
   const badge = (() => {
-    if (sync.state === 'ok') return <span className="flex items-center gap-1 text-teal-700"><Cloud size={14} /> Al día {new Date(sync.at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>;
+    if (sync.state === 'ok') return <span className="flex items-center gap-1 text-teal-700"><Cloud size={14} /> Al día {new Date(sync.at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })}</span>;
     if (sync.state === 'syncing') return <span className="flex items-center gap-1 text-slate-500"><Loader2 size={14} className="animate-spin" /> Actualizando…</span>;
     if (sync.state === 'offline') return <span className="flex items-center gap-1 text-amber-700"><CloudOff size={14} /> Sin internet</span>;
     if (sync.state === 'login') return <button onClick={async () => { try { await getAccessToken(true); void exchange(); } catch { /* */ } }} className="flex items-center gap-1 text-amber-700 font-bold"><RefreshCw size={14} /> Conectar con Google</button>;

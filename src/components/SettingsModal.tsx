@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Trash2, Download, RotateCcw, Save } from 'lucide-react';
+import { getCurrency, getLang, isPt } from '../i18n';
 import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
@@ -45,6 +46,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
     const swap = (cur: string, k: 'legalHeader' | 'legalFooter') => (!cur.trim() || presets.some(p => p[k] === cur) ? COUNTRY_PRESETS[c][k] : cur);
     return { ...prev, country: c, legalHeader: swap(prev.legalHeader || '', 'legalHeader'), legalFooter: swap(prev.legalFooter || '', 'legalFooter') };
   });
+  // Médico nuevo que eligió portugués: se sugiere Brasil (lo puede cambiar antes de guardar).
+  useEffect(() => {
+    if (!profile.country && isPt() && 'BR' in COUNTRY_PRESETS) setCountry('BR' as CountryCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const pickImage = async (file: File | undefined, key: 'logo' | 'signature') => {
     if (!file) return;
@@ -63,7 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
       const json = JSON.parse(text);
       const count = Array.isArray(json?.patients) ? json.patients.length : Array.isArray(json) ? json.length : 0;
       const ok = window.confirm(
-        `Va a REEMPLAZAR todos los datos actuales por los del archivo "${file.name}" (${count} pacientes).\n\nSe guardará antes una copia de seguridad de lo actual en este equipo.\n\n¿Continuar?`
+        `Se van a UNIR los datos del archivo "${file.name}" (${count} pacientes) con los de este equipo.\n\nNo se borra ningún paciente: los que faltan se agregan y los que ya están se completan con lo del archivo.\n\n¿Continuar?`
       );
       if (!ok) return;
       setBusy(true);
@@ -118,6 +124,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                   {(Object.keys(COUNTRY_PRESETS) as CountryCode[]).map(c => <option key={c} value={c}>{COUNTRY_PRESETS[c].label}</option>)}
                 </select>
               </Field>
+              <Field label="Idioma de la app (Idioma do app)" hint="Cambia toda la pantalla, los documentos y el dictado por voz. Los datos de sus pacientes no se traducen.">
+                <select className={inputCls} value={form.language || getLang()} onChange={e => set({ language: e.target.value as 'es' | 'pt' })}>
+                  <option value="es" translate="no">Español</option>
+                  <option value="pt" translate="no">Português (Brasil)</option>
+                </select>
+              </Field>
+              <Field label="Moneda" hint="Para precios, cobros, caja y estadísticas. Cambiar la moneda no convierte los montos ya cargados.">
+                <select className={inputCls} value={form.currency || (form.country === 'BR' ? 'BRL' : form.country ? 'PYG' : getCurrency())} onChange={e => set({ currency: e.target.value as 'PYG' | 'BRL' })}>
+                  <option value="PYG" translate="no">Guaraníes / Guaranis (Gs.)</option>
+                  <option value="BRL" translate="no">Reales / Reais (R$)</option>
+                </select>
+              </Field>
               <Field label="Nombre completo (con título)">
                 <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="Ej.: Dra. Ana Souza" />
               </Field>
@@ -142,8 +160,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <Field label="Correo electrónico">
                 <input className={inputCls} value={form.email} onChange={e => set({ email: e.target.value })} />
               </Field>
-              <Field label="Arancel de consulta por defecto (Gs.)">
-                <input type="number" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
+              <Field label={`Arancel de consulta por defecto (${(form.currency || (form.country === 'BR' ? 'BRL' : form.country ? 'PYG' : getCurrency())) === 'BRL' ? 'R$' : 'Gs.'})`}>
+                <input type="number" step="any" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
               </Field>
             </div>
             <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3 space-y-2" id="cfg-especialidad">
@@ -241,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
           <section className="space-y-3">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>
             <p className="text-xs text-slate-600">
-              Si conectó Google Drive, sus datos se copian solos a su cuenta. Igual conviene <b>descargar un respaldo a un pendrive al menos una vez por semana</b>. Para pasar sus pacientes desde MediGestión, use "Restaurar" con un respaldo descargado de MediGestión.
+              Si conectó Google Drive, sus datos se copian solos a su cuenta. Igual conviene <b>descargar un respaldo a un pendrive al menos una vez por semana</b>. Para pasar sus pacientes desde MediGestión o desde otro equipo, use "Importar respaldo" con el archivo descargado: se une con lo que ya hay, no borra nada.
             </p>
             <p className="text-xs text-slate-500">Último respaldo descargado: <b>{lastBackupLabel}</b></p>
             <div className="flex flex-wrap gap-2">
@@ -249,7 +267,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <Download size={14} /> Descargar respaldo ahora
               </button>
               <label className={`cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-                <RotateCcw size={14} /> Restaurar o importar desde MediGestión…
+                <RotateCcw size={14} /> Importar respaldo (se une, no borra)…
                 <input ref={restoreRef} type="file" accept=".json,application/json" className="hidden" onChange={e => handleRestoreFile(e.target.files?.[0])} />
               </label>
             </div>

@@ -14,6 +14,7 @@ import type { ConsultationRecord, Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
 import { genderLabel, isoToDisplay, todayStr } from '../utils/format';
+import { isPt, tr, trLines } from '../i18n';
 
 export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'plastica' | 'obstetricia' | 'pediatria' | 'cardio' | 'gastro';
 
@@ -69,8 +70,18 @@ export type DocContext = Record<string, string>;
 
 const NUM = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
 const TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+const NUM_PT = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'catorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
+const TENS_PT = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
+const HUND_PT = ['', 'cento', 'duzentos', 'trezentos', 'quatrocentos', 'quinhentos', 'seiscentos', 'setecentos', 'oitocentos', 'novecentos'];
+function numberWordsPt(n: number): string {
+  if (n < 20) return NUM_PT[n];
+  if (n < 100) return TENS_PT[Math.floor(n / 10)] + (n % 10 ? ' e ' + NUM_PT[n % 10] : '');
+  if (n === 100) return 'cem';
+  return HUND_PT[Math.floor(n / 100)] + (n % 100 ? ' e ' + numberWordsPt(n % 100) : '');
+}
 export function numberWords(n: number): string {
   if (!Number.isInteger(n) || n < 0 || n > 999) return String(n);
+  if (isPt()) return numberWordsPt(n);
   if (n < 30) return NUM[n];
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' y ' + NUM[n % 10] : '');
   if (n === 100) return 'cien';
@@ -81,7 +92,8 @@ export function numberWords(n: number): string {
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dmyToDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
 const dmy = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-export const longDate = (s: string) => { const d = dmyToDate(s); return d ? `${d.getDate()} de ${MONTHS[d.getMonth()]} de ${d.getFullYear()}` : s; };
+const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+export const longDate = (s: string) => { const d = dmyToDate(s); return d ? `${d.getDate()} de ${(isPt() ? MONTHS_PT : MONTHS)[d.getMonth()]} de ${d.getFullYear()}` : s; };
 /** "aaaa-mm-dd" (input date) a "dd/mm/aaaa". */
 const fromIso = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? isoToDisplay(s) : s);
 const isoOf = (s: string) => { const d = dmyToDate(s); return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; };
@@ -1031,10 +1043,12 @@ export function renderTemplate(t: DocTemplate, ctx: DocContext, values: Record<s
   for (const block of blocks) {
     const lines: string[] = [];
     let heading: RenderedLine | null = null;
-    for (const raw of block.split('\n')) {
+    for (const line of block.split('\n')) {
+      // En portugués se traduce el renglón de la plantilla (con sus {{campos}}) y cada dato que se completa.
+      const raw = isPt() ? tr(line) : line;
       const names = placeholders(raw);
       if (names.some(n => optional.has(n) && !String(all[n] ?? '').trim())) continue;
-      const text = raw.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, n) => { if (n in derived) return String(derived[n] ?? ''); const val = String(all[n] ?? '').trim(); return val || '____'; });
+      const text = raw.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, n) => { if (n in derived) return trLines(String(derived[n] ?? '')); const val = trLines(String(all[n] ?? '').trim()); return val || '____'; });
       if (!text.trim() && names.length) continue; // valor calculado vacío: la línea no va
       if (text.trim() === '[[firmas]]') { if (lines.length) { out.push({ kind: 'p', text: lines.join('\n') }); lines.length = 0; } out.push({ kind: 'signs', text: `${all.firmante || ''}|${all.firmante_ci || ''}` }); continue; }
       if (/^#\s/.test(text)) out.push({ kind: 'title', text: text.replace(/^#\s+/, '') });

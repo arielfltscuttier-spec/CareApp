@@ -1,6 +1,7 @@
 import type { DoctorProfile } from './doctor';
 import type { Specialty as CalcSpecialty } from '../data/calculators';
 import type { DocSpecialty } from '../data/docTemplates';
+import { tr } from '../i18n';
 
 /** Especialidades que el médico elige al empezar. Cada una decide qué fichas ve en el paciente. */
 export type SpecialtyId =
@@ -75,6 +76,6 @@ export function applySpecialties(p: DoctorProfile, ids: SpecialtyId[]): DoctorPr
     aesthetic: infos.some(s => s.panels.includes('aesthetic')),
     calcSpecialties: calc.length ? calc : p.calcSpecialties,
     docSpecialty: main ? main.doc : p.docSpecialty,
-    specialty: String(p.specialty || '').trim() ? p.specialty : infos.filter(s => s.id !== 'otra').map(s => s.label).join(' · '),
+    specialty: String(p.specialty || '').trim() ? p.specialty : infos.filter(s => s.id !== 'otra').map(s => tr(s.label)).join(' · '),
   };
 }

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Printer, CheckCheck, Undo2, Receipt } from 'lucide-react';
+import { Download, Printer, CheckCheck, Undo2, Receipt, ListChecks } from 'lucide-react';
+import { AttendanceExportModal } from './AttendanceExportModal';
 import * as XLSX from 'xlsx';
 import type { ConsultationRecord, Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
-import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, placeName, placeSettings } from '../config/practice';
+import { PERSONAL_PLACE, ddmmToIso, formatGs, isoDay, listPlaces, moneyNumber, placeName, placeSettings } from '../config/practice';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 
@@ -28,6 +29,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
   const [coverage, setCoverage] = useState('todas');
   const [state, setState] = useState<'todas' | 'pendientes' | 'pagadas'>('todas');
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [showList, setShowList] = useState(false);
 
   const allRows = useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -105,7 +107,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
     if (!w) return notify('El navegador bloqueó la ventana de impresión.', 'error');
     const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
     const body = sheetRows()
-      .map(r => `<tr><td>${r.Fecha}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${esc(r.Cobertura)}</td><td>${r.Tipo}</td><td class="n">${r['Monto (Gs.)'].toLocaleString('es-PY')}</td><td>${r.Estado}</td></tr>`)
+      .map(r => `<tr><td>${r.Fecha}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${esc(r.Cobertura)}</td><td>${r.Tipo}</td><td class="n">${moneyNumber(r['Monto (Gs.)'])}</td><td>${r.Estado}</td></tr>`)
       .join('');
     const [y, m] = month.split('-');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Planilla de cobros</title><style>
@@ -115,7 +117,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       <h1>Planilla de control de cobros · ${m}/${y}</h1>
       <p>${esc(profile.name)}${place !== 'todos' ? ' · ' + esc(placeName(profile, place)) : ''}${coverage !== 'todas' ? ' · ' + esc(coverages.find(c => c[0] === coverage)?.[1] || '') : ''}</p>
       <table><thead><tr><th>Fecha</th><th>Paciente</th><th>C.I.</th><th>Cobertura</th><th>Tipo</th><th class="n">Monto Gs.</th><th>Estado</th></tr></thead>
-      <tbody>${body}</tbody><tfoot><tr><td colspan="5">Total ${rows.length} consultas · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${(pending + paid).toLocaleString('es-PY')}</td><td></td></tr></tfoot></table>
+      <tbody>${body}</tbody><tfoot><tr><td colspan="5">Total ${rows.length} consultas · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${moneyNumber(pending + paid)}</td><td></td></tr></tfoot></table>
       <script>window.onload=()=>{window.print()}</script></body></html>`);
     w.document.close();
   };
@@ -127,6 +129,8 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Cobros de seguros</h1>
         <p className="text-sm text-slate-500">Consultas que pagan los seguros y prepagas después. Marca las que ya te pagaron.</p>
+        <button onClick={() => setShowList(true)} className="mt-2 border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-semibold rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5"><ListChecks size={16} /> Lista de pacientes atendidos (consultorio e internados)</button>
+        {showList && <AttendanceExportModal patients={patients} onClose={() => setShowList(false)} />}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -189,7 +193,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
                     <td className="px-3 py-2"><div className="font-semibold text-slate-900">{r.patient.fullName}</div><div className="text-xs text-slate-500">C.I. {r.patient.id}{place === 'todos' ? ` · ${placeName(profile, r.rec.placeId)}` : ''}</div></td>
                     <td className="px-3 py-2 hidden sm:table-cell">{r.rec.coverageName}</td>
                     <td className="px-3 py-2 hidden sm:table-cell capitalize">{r.rec.visitType || 'consulta'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{r.amount.toLocaleString('es-PY')}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{moneyNumber(r.amount)}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{r.rec.paidAt ? <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-teal-100 text-teal-800">Cobrado {ddmm(r.rec.paidAt)}</span> : <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800">Pendiente</span>}</td>
                   </tr>
                 ))}

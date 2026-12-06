@@ -132,6 +132,8 @@ export interface Patient {
 export interface Cie10Entry {
   code: string;
   name: string;
+  /** Otro nombre para buscar (en portugués: el nombre en español). */
+  alt?: string;
 }
 
 /** Calcula la edad exacta a partir de aaaa-mm-dd (sin errores de zona horaria). */

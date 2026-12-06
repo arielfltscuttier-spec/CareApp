@@ -1,18 +1,36 @@
+import { getCountry, isPt } from '../i18n';
+import { getAccessToken } from './googleAuth';
 /**
  * PDF de cualquier documento de la app (receta, órdenes, certificados…) y envío por WhatsApp.
  * - El PDF se arma en el propio equipo a partir de la vista previa (no sale a ningún servidor).
- * - Celular o tableta: se abre "Compartir" con el PDF adjunto; el médico elige WhatsApp y el contacto.
- * - PC: se descarga el PDF y se abre el chat de WhatsApp con el número y el mensaje; el médico arrastra el PDF.
- * WhatsApp no permite adjuntar un archivo desde un enlace, por eso en la PC hay que arrastrarlo.
+ * - Forma recomendada (celular y PC): el PDF se guarda en el Google Drive del médico con un enlace
+ *   y se abre el chat del paciente con el mensaje y el enlace ya escritos: solo hay que pulsar enviar.
+ * - "Mandar el archivo": celular → "Compartir" con el PDF adjunto (hay que elegir WhatsApp y el contacto);
+ *   PC → se descarga el PDF y se abre el chat; el médico lo arrastra.
+ * WhatsApp no permite adjuntar un archivo a un chat desde una página web, por eso existen las dos formas.
  */
 
-/** Número para WhatsApp: 0981 123 456 → 595981123456 (Paraguay por defecto). */
+/**
+ * Número para WhatsApp con código de país.
+ * Paraguay: 0981 123 456 → 595981123456. Brasil: (11) 98888-7777 → 5511988887777.
+ * Si el número ya trae el código (+595, +55) se deja. Médico en Brasil: por defecto 55.
+ */
 export function waNumber(phone: string): string {
-  let d = String(phone || '').replace(/\D/g, '');
+  const raw = String(phone || '').trim();
+  let d = raw.replace(/\D/g, '');
   if (!d) return '';
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('0')) d = '595' + d.slice(1);
-  else if (d.length === 9 && d.startsWith('9')) d = '595' + d;
+  if (d.startsWith('00')) return d.slice(2);
+  if (raw.startsWith('+')) return d;
+  const br = getCountry() === 'BR' || (!getCountry() && isPt());
+  // Celular paraguayo: 09xx xxx xxx (10 dígitos) o 9xx xxx xxx (9 dígitos).
+  if (d.length === 10 && d.startsWith('09')) return '595' + d.slice(1);
+  if (d.length === 9 && d.startsWith('9') && !br) return '595' + d;
+  if (d.startsWith('595') && d.length >= 11) return d;
+  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return d;
+  // Brasil: DDD + número (10 u 11 dígitos), a veces con 0 adelante (0 11 9xxxx-xxxx).
+  if (d.startsWith('0') && (d.length === 11 || d.length === 12)) d = d.slice(1);
+  if (d.length === 10 || d.length === 11) return br || d[2] === '9' ? '55' + d : '595' + d.slice(d.startsWith('0') ? 1 : 0);
+  if (d.startsWith('0')) return '595' + d.slice(1);
   return d;
 }
 
@@ -90,4 +108,80 @@ export async function sendPdfWhatsApp(opts: { blob: Blob; fileName: string; phon
   if (chatWindow && !chatWindow.closed) chatWindow.location.href = url;
   else window.open(url, '_blank', 'noopener');
   return 'downloaded';
+}
+
+// ------------------------------------------------------------------
+// Envío con enlace: el PDF queda en el Google Drive del médico
+// ------------------------------------------------------------------
+const DRIVE = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UP = 'https://www.googleapis.com/upload/drive/v3';
+const LS_FOLDER = 'careapp_sent_docs_folder';
+export const SENT_FOLDER_NAME = 'CareApp - Documentos enviados';
+
+async function drive(token: string, url: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
+  if (!r.ok) {
+    let msg = '';
+    try { msg = (await r.json())?.error?.message || ''; } catch { /* */ }
+    const e: any = new Error(`Google Drive respondió ${r.status}${msg ? ': ' + msg : ''}`);
+    e.status = r.status;
+    throw e;
+  }
+  return r.json();
+}
+
+/** Carpeta "CareApp - Documentos enviados" en el Drive del médico (se crea una sola vez). */
+async function sentFolder(token: string, fresh = false): Promise<string> {
+  let id = '';
+  try { id = fresh ? '' : localStorage.getItem(LS_FOLDER) || ''; } catch { /* */ }
+  if (id) return id;
+  const f = await drive(token, `${DRIVE}/files?fields=id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: SENT_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+  });
+  try { localStorage.setItem(LS_FOLDER, f.id); } catch { /* */ }
+  return f.id;
+}
+
+async function uploadTo(token: string, folder: string, blob: Blob, fileName: string) {
+  const meta = { name: fileName, mimeType: 'application/pdf', parents: [folder] };
+  const body = new FormData();
+  body.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  body.append('file', blob, fileName);
+  return drive(token, `${DRIVE_UP}/files?uploadType=multipart&fields=id,webViewLink`, { method: 'POST', body });
+}
+
+/**
+ * Sube el PDF a la carpeta "CareApp - Documentos enviados" del Drive del médico y lo deja
+ * visible para quien tenga el enlace (el paciente). Devuelve el enlace para mandar por WhatsApp.
+ * `interactive`: si no hay permiso de Google vigente, abre la ventana de Google (solo desde un clic).
+ */
+export async function uploadPdfLink(blob: Blob, fileName: string, interactive: boolean): Promise<string> {
+  const token = await getAccessToken(interactive);
+  let f: { id: string; webViewLink?: string };
+  try {
+    f = await uploadTo(token, await sentFolder(token), blob, fileName);
+  } catch (e) {
+    // La carpeta se borró: se crea de nuevo.
+    if ((e as any)?.status !== 404) throw e;
+    f = await uploadTo(token, await sentFolder(token, true), blob, fileName);
+  }
+  await drive(token, `${DRIVE}/files/${f.id}/permissions?fields=id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+  });
+  return f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`;
+}
+
+/** Mensaje de WhatsApp con el enlace del documento al final. */
+export const textWithLink = (text: string, link: string) => `${(text || '').trim()}\n${link}`.trim();
+
+/** Copia el mensaje para pegarlo en WhatsApp (debe llamarse durante el clic). */
+export function copyText(text: string): boolean {
+  try {
+    if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).catch(() => undefined); return true; }
+  } catch { /* */ }
+  return false;
 }

@@ -222,3 +222,83 @@ const AttachmentViewer: React.FC<{ list: Attachment[]; index: number; patientId:
     </div>
   );
 };
+
+/**
+ * Botón "Foto" junto a un cuadro de laboratorio o imágenes (internación).
+ * Lo que se adjunta queda en los adjuntos del paciente, con la fecha del día y la descripción indicada,
+ * y se muestra en miniatura debajo del cuadro.
+ */
+export const StudyPhotos: React.FC<{
+  patient: Patient;
+  onChange: (list: Attachment[]) => void;
+  notify: Notify;
+  date: string;                      // dd/mm/aaaa
+  admissionId: string | number;
+  note: string;                      // "Laboratorio" | "Imágenes"
+  onAdded?: (ids: string[]) => void;
+}> = ({ patient, onChange, notify, date, admissionId, note, onAdded }) => {
+  const [busy, setBusy] = useState(0);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const latest = useRef(patient.attachments || []);
+  latest.current = patient.attachments || [];
+  const list = (patient.attachments || [])
+    .filter(a => !a.deleted && String(a.admissionId) === String(admissionId) && a.date === date && (a.note || '').startsWith(note))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const add = async (files: FileList | File[]) => {
+    const arr = Array.from(files);
+    if (!arr.length) return;
+    setBusy(n => n + arr.length);
+    const added: Attachment[] = [];
+    for (const f of arr) {
+      try {
+        const p = await prepareFile(f);
+        const id = newId();
+        await saveFile(id, patient.id, p.blob);
+        const now = new Date().toISOString();
+        added.push({ id, name: p.name, type: p.type, size: p.size, thumb: p.thumb, kind: 'estudio', note, date, admissionId, createdAt: now, editedAt: now });
+      } catch (e) {
+        notify((e as Error)?.message || `No se pudo adjuntar ${f.name}.`, 'error');
+      } finally { setBusy(n => n - 1); }
+    }
+    if (added.length) {
+      onChange([...latest.current, ...added]);
+      onAdded?.(added.map(a => a.id));
+      notify(added.length === 1 ? 'Foto guardada.' : `${added.length} archivos adjuntados.`, 'success');
+    }
+  };
+  const remove = (a: Attachment) => {
+    if (!window.confirm(`¿Borrar "${a.note || a.name}"? Se borra de este equipo y del Drive.`)) return;
+    onChange(latest.current.map(x => (x.id === a.id ? { ...x, deleted: true, thumb: undefined, editedAt: new Date().toISOString() } : x)));
+    void removeFile(a.id);
+    setViewer(null);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+      <button type="button" onClick={() => fileRef.current?.click()} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100 flex items-center gap-1.5" title="Saque una foto del resultado o elija una foto o PDF guardado">
+        {busy > 0 ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />} Cargar foto o PDF
+      </button>
+      <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" aria-label={`Foto de ${note.toLowerCase()}`} onChange={e => { if (e.target.files) void add(e.target.files); e.target.value = ''; }} />
+      {list.map((a, i) => (
+        <span key={a.id} className="relative" data-testid="foto-estudio">
+          <button type="button" onClick={() => setViewer(i)} className="w-14 h-14 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center" title="Ver" aria-label={`Ver ${a.note || a.name}`}>
+            {a.thumb ? <img src={a.thumb} alt={a.note || a.name} className="w-full h-full object-cover" /> : <FileText size={22} className={/pdf/.test(a.type) ? 'text-red-600' : 'text-slate-500'} />}
+          </button>
+          <button type="button" onClick={() => remove(a)} className="absolute -top-1.5 -right-1.5 bg-white border border-slate-300 rounded-full p-0.5 text-slate-500 hover:text-red-600" title="Borrar" aria-label={`Borrar ${a.note || a.name}`}><X size={11} /></button>
+        </span>
+      ))}
+      {viewer !== null && list[viewer] ? (
+        <AttachmentViewer list={list} index={viewer} patientId={patient.id} onIndex={setViewer} onClose={() => setViewer(null)} onRemove={remove} />
+      ) : null}
+    </div>
+  );
+};
+
+/** Cambia la fecha de los adjuntos indicados (cuando se corrige la fecha del día en el que se sacaron). */
+export function redateAttachments(list: Attachment[], ids: string[], date: string): Attachment[] {
+  if (!ids.length) return list;
+  const now = new Date().toISOString();
+  return list.map(a => (ids.includes(a.id) && a.date !== date ? { ...a, date, editedAt: now } : a));
+}

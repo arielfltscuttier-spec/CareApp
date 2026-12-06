@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send,
+  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send, CalendarPlus,
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
-import type { Patient, StructuredAntecedent } from '../types/clinical';
-import { cleanDxName, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
+import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
+import { cleanDxName, dxNameOnly, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
@@ -12,12 +12,13 @@ import { useDoctor } from '../config/doctor';
 import { findInsurer, formatGs } from '../config/practice';
 import { ddi, parseDmy, safeFileName, todayStr } from '../utils/format';
 import { EntryModal, OrdersModal, cloneOrders, ordersCount } from './OrdersEditor';
+import type { AdmissionWhen } from './OrdersEditor';
 import { DocumentModal } from './DocumentModal';
 import { ModalShell, PatientPicker, newId, norm, inputCls } from './HospitalShared';
 import { PreopEditor, newPreopFor } from './PreopEditor';
 import {
   AdmissionEditor, DischargeEditor, EvolutionEditor,
-  newAdmission, newDischargeFor, newEvolutionFor, previousEvolution,
+  newAdmission, newDischargeFor, newEvolutionFor, previousEvolution, admissionDateLocked,
 } from './InpatientEditors';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
@@ -175,12 +176,16 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     return { ...emptyEntry(), motive: a.reason, pathHistory: rows, pathOther: p?.antecedents || '', diagnoses: [...a.diagnoses] };
   };
 
-  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry) => {
+  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when?: AdmissionWhen) => {
     update(patientId, p => ({
       ...p,
       structuredAntecedents: antsFromRows(en.pathHistory, p.structuredAntecedents || []),
       antecedents: en.pathOther,
-      admissions: (p.admissions || []).map(a => (a.id === admissionId ? { ...a, entry: en, reason: a.reason || en.motive, diagnoses: en.diagnoses.length ? en.diagnoses : a.diagnoses, editedAt: new Date().toISOString() } : a)),
+      admissions: (p.admissions || []).map(a => (a.id === admissionId ? {
+        ...a, entry: en, reason: a.reason || en.motive, diagnoses: en.diagnoses.length ? en.diagnoses : a.diagnoses, editedAt: new Date().toISOString(),
+        // La fecha de ingreso solo se cambia si todavía no pasaron los 7 días.
+        ...(when && !admissionDateLocked(a) ? { date: when.date, time: when.time } : {}),
+      } : a)),
     }));
     setEditing(null);
     notify('Historia de ingreso guardada.', 'success');
@@ -250,10 +255,33 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       const d = parseDmy(last.date);
       date = d ? todayStr(new Date(d.getTime() + 86400000)) : date;
     }
-    const prevOrders = ordersOf(a, last.key);
+    startDay(p, a, date, true);
+  };
+
+  /** Primer día de la internación (desde el ingreso hasta hoy o el alta) que todavía no tiene evolución. */
+  const firstMissingDay = (a: Admission): string => {
+    const start = parseDmy(a.date);
+    const endStr = a.status === 'discharged' && a.discharge?.date ? a.discharge.date : todayStr();
+    const end = parseDmy(endStr);
+    if (!start || !end) return todayStr();
+    const have = new Set(a.evolutions.map(e => dmyKey(e.date)));
+    for (let t = start.getTime() + 86400000; t <= end.getTime() + 3600000; t += 86400000) {
+      const d = todayStr(new Date(t));
+      if (!have.has(dmyKey(d))) return d;
+    }
+    return endStr;
+  };
+
+  /** Nueva evolución en una fecha dada (por defecto el siguiente día; también días anteriores que faltaron). */
+  const startDay = (p: Patient, a: Admission, date: string, fromLast = false) => {
+    const days = daysOf(a);
+    // indicaciones: las del último día anterior a esa fecha (o las del ingreso)
+    const before = days.filter(d => d.key === 'entry' || dmyKey(d.date) <= dmyKey(date));
+    const base = fromLast ? days[days.length - 1] : before[before.length - 1] || days[0];
+    const prevOrders = ordersOf(a, base.key);
     const evo: Evolution = { ...newEvolutionFor(a, date), orders: cloneOrders(prevOrders) };
-    // la evolución anterior para arrastrar datos es la última guardada, aunque sea de hoy
-    const prevEvo = previousEvolution(a);
+    // la evolución anterior para arrastrar datos es la última guardada antes de esa fecha (si es el día siguiente, la última aunque sea de hoy)
+    const prevEvo = fromLast ? previousEvolution(a) : previousEvolution(a, date);
     if (prevEvo) Object.assign(evo, { vitals: { ...prevEvo.vitals }, systems: { ...prevEvo.systems }, diagnoses: [...prevEvo.diagnoses], corticoids: prevEvo.corticoids, antibiotics: prevEvo.antibiotics, immunization: prevEvo.immunization });
     setEditing({ kind: 'evolution', patientId: p.id, admissionId: a.id, value: evo, isNew: true });
   };
@@ -279,7 +307,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       // Los diagnósticos finales de la internación pasan a los antecedentes del paciente, con su fecha y tratamiento.
       const dxNames = (d.diagnoses.length ? d.diagnoses : adm?.diagnoses || []).map(cleanDxName).filter(Boolean);
       const meds = medicationSummary(d.medications || []);
-      const adds = dxNames.map(n => ({ code: findCie(n), name: n, time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
+      const adds = dxNames.map(n => ({ code: findCie(n), name: dxNameOnly(n), time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
       return {
         ...p,
         structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], adds),
@@ -357,13 +385,14 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {active ? badge('INTERNADO', 'bg-emerald-100 text-emerald-800') : badge(`ALTA ${a.discharge?.date || ''}`, 'bg-slate-200 text-slate-700')}
-              <button onClick={() => setEditing({ kind: 'admission', patientId: p.id, value: a, isNew: false })} className="text-xs font-bold text-indigo-700 flex items-center gap-1"><Pencil size={13} /> Editar datos</button>
+              <button onClick={() => setEditing({ kind: 'admission', patientId: p.id, value: a, isNew: false })} className="text-xs font-bold text-indigo-700 flex items-center gap-1"><Pencil size={13} /> {admissionDateLocked(a) ? 'Editar datos' : 'Editar datos y fecha de ingreso'}</button>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
             {active ? (
               <>
                 <button onClick={() => startNextDay(p, a)} className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5"><Plus size={14} /> Seguir otro día de internación</button>
+                <button onClick={() => startDay(p, a, firstMissingDay(a))} className={btn + ' bg-white border-indigo-300 text-indigo-700'} title="Cargar la evolución de un día que quedó sin cargar (elija la fecha)"><CalendarPlus size={14} /> Evolución de otra fecha</button>
                 <button onClick={() => setEditing({ kind: 'discharge', patientId: p.id, admissionId: a.id, value: a.discharge || newDischargeFor(a) })} className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5"><LogOut size={14} /> Alta</button>
               </>
             ) : (
@@ -390,7 +419,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
         <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
           onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
 
-        <AttachmentsPanel patient={p} admissionId={a.id} notify={notify} title="Fotos y estudios de la internación"
+        <AttachmentsPanel patient={p} admissionId={a.id} date={sel.date} notify={notify} title="Fotos y estudios de la internación"
           onChange={list => update(p.id, x => ({ ...x, attachments: list }))} />
 
         {/* Selector de días */}
@@ -583,6 +612,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   };
 
   // ---------------- editores ----------------
+  const attachFor = (patientId: string) => ({ notify, onChange: (list: Attachment[]) => update(patientId, x => ({ ...x, attachments: list })) });
   const renderEditor = () => {
     if (!editing) return null;
     const p = byId(editing.patientId);
@@ -595,7 +625,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       if (!adm) return null;
       return (
         <EvolutionEditor
-          patient={p} admission={adm} initial={editing.value} isNew={editing.isNew} onClose={close}
+          patient={p} admission={adm} initial={editing.value} isNew={editing.isNew} onClose={close} attach={attachFor(p.id)}
           onSave={e => saveEvolution(p.id, adm.id, e, editing.isNew)}
           onPrint={e => { saveEvolution(p.id, adm.id, e, editing.isNew); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: String(e.id), evolutionId: e.id, tab: 'evolucion' }); }}
         />
@@ -606,9 +636,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       if (!adm) return null;
       return (
         <EntryModal
-          patient={p} admission={adm} initial={editing.value} onClose={close}
-          onSave={en => saveEntry(p.id, adm.id, en)}
-          onPrint={en => { saveEntry(p.id, adm.id, en); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
+          patient={p} admission={adm} initial={editing.value} onClose={close} attach={attachFor(p.id)}
+          onSave={(en, w) => saveEntry(p.id, adm.id, en, w)}
+          onPrint={(en, w) => { saveEntry(p.id, adm.id, en, w); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
         />
       );
     }

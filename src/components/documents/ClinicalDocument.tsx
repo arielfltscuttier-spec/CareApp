@@ -7,7 +7,7 @@ import { DocHeader, PatientBox, DocFooter } from './DocParts';
 export type ClinicalDocMode = 'prescription' | 'studies' | 'summary' | 'discharge';
 
 export function posology(m: Medication): string {
-  return [m.dose, m.freq, m.duration ? `durante ${m.duration}` : ''].filter(s => String(s || '').trim()).join(', ');
+  return [m.dose, m.freq, m.duration ? (/^\s*(uso|cr[oó]nic|indefinid|permanente|continu|contínu|hasta|até|sos\b|si |se )/i.test(m.duration) ? m.duration : `durante ${m.duration}`) : ''].filter(s => String(s || '').trim()).join(', ');
 }
 
 export function medQuantity(m: Medication): string {

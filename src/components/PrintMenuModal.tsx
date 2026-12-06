@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Smartphone } from 'lucide-react';
 import type { Patient, ConsultationRecord } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
-import { useDoctor } from '../config/doctor';
+import { useDoctor, licenseText } from '../config/doctor';
 import { DocumentModal } from './DocumentModal';
 import { ClinicalDocument, ClinicalDocMode, posology, medQuantity } from './documents/ClinicalDocument';
 import { HistoryDocument } from './documents/HistoryDocument';
@@ -13,6 +13,7 @@ import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolve
 import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
 import { placeName, todayWorkplace } from '../config/practice';
 import { doctorSpecialties, specialtyInfo } from '../config/specialties';
+import { tr } from '../i18n';
 
 export type PrintTab = ClinicalDocMode | 'history' | 'otros';
 
@@ -81,12 +82,12 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       <ClinicalDocument patient={patient} data={data} mode={activeTab} profile={profile} />
     );
 
-  const label = activeTab === 'otros' ? safeFileName(tpl.title) : { prescription: 'Receta', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia_clinica' }[activeTab];
+  const label = activeTab === 'otros' ? safeFileName(tpl.title) : safeFileName(tr({ prescription: 'Receta', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia clínica' }[activeTab]));
   const fileTitle = `${label}_${safeFileName(patient.fullName)}_${safeFileName(data.date || todayStr())}`;
 
   const copyWhatsApp = async () => {
     const age = patientAgeLabel(patient);
-    let text = `*${profile.name}*\n${profile.specialty}${profile.license ? ` • Reg. Prof. N° ${profile.license}` : ''}\n`;
+    let text = `*${profile.name}*\n${profile.specialty}${profile.license ? ` • ${licenseText(profile.license)}` : ''}\n`;
     text += `----------------------\n`;
     text += `*Paciente:* ${patient.fullName}\n*C.I.:* ${patient.id}${age ? ` (${age} años)` : ''}\n*Fecha:* ${data.date || todayStr()}\n\n`;
     const meds = (data.medications || []).filter(m => m.drug);
