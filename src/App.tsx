@@ -35,7 +35,7 @@ import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
 import { DriveSync, RemoteChanges, SyncStatus } from './services/driveSync';
-import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin } from './services/googleAuth';
+import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin, trySilentReconnect } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
 import { backfillPatient } from './utils/episodes';
@@ -369,6 +369,25 @@ function DoctorApp() {
   // Cuando llega un permiso nuevo de Google, sincronizar enseguida.
   useEffect(() => onToken(() => setTimeout(() => syncNow(false), 0)), [syncNow]);
 
+  // El permiso de Google dura 1 hora. Sin permiso este equipo deja de unirse con los demás
+  // (por eso el celular mostraba menos pacientes que la PC). Se renueva solo:
+  // - iPhone / app instalada: al abrir la app, ida y vuelta a Google sin mostrar nada.
+  useEffect(() => {
+    trySilentReconnect();
+  }, []);
+  // - PC y navegadores con ventanita: en el próximo toque del médico (Google la cierra sola si ya dio permiso).
+  const lastAutoRenew = useRef(0);
+  useEffect(() => {
+    if (syncStatus.state !== 'needs-login' || !savedEmail() || usesRedirectLogin()) return;
+    const onTap = () => {
+      if (Date.now() - lastAutoRenew.current < 10 * 60_000) return;
+      lastAutoRenew.current = Date.now();
+      syncNow(true);
+    };
+    document.addEventListener('click', onTap, true);
+    return () => document.removeEventListener('click', onTap, true);
+  }, [syncStatus.state, syncNow]);
+
   // ------------------------------------------------------------------
   // Carga inicial
   // ------------------------------------------------------------------
@@ -470,10 +489,10 @@ function DoctorApp() {
 
   const handleRestore = async (json: unknown) => {
     logAccess('Restauró un respaldo');
-    const snap = await restoreDb(json);
+    const { snapshot: snap, added, merged } = await restoreDb(json);
     applySnapshot(snap);
     setSaveState({ state: 'saved', at: timeStr() });
-    notify(`Respaldo restaurado: ${snap.patients.length} pacientes.`, 'success');
+    notify(`Respaldo unido: ${added} pacientes nuevos y ${merged} completados. No se borró ninguno. Total: ${snap.patients.length} pacientes.`, 'success');
     syncNow(false);
   };
 
@@ -707,7 +726,19 @@ function DoctorApp() {
                 ))}
               </div>
 
-              {backupIsOverdue() && patients.length > 0 && syncStatus.state !== 'ok' && (
+              {syncRef.current && savedEmail() && (syncStatus.state === 'needs-login' || syncStatus.state === 'error') && (
+                <div className="bg-red-50 border border-red-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-red-900">
+                    <b>Este equipo no se está sincronizando con Google Drive.</b> Por eso puede ver menos pacientes que en sus otros equipos. Toque «Conectar ahora» para unir los datos: no se borra nada.
+                    {syncStatus.state === 'error' && <span className="block mt-1 text-red-700">{syncStatus.message}</span>}
+                  </div>
+                  <button onClick={() => syncNow(true)} className="bg-red-600 hover:bg-red-700 text-white font-semibold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5">
+                    <RefreshCw size={14} /> Conectar ahora
+                  </button>
+                </div>
+              )}
+
+              {backupIsOverdue() && patients.length > 0 && (syncStatus.state === 'off' || !savedEmail()) && (
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-amber-900">
                     <b>Respaldo pendiente.</b> Último respaldo descargado: {lastBackupLabel()}. Conecte Google Drive o descargue un respaldo para no perder pacientes.

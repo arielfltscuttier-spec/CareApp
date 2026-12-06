@@ -613,7 +613,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       const lastSan = (p.admissions || [])[0]?.sanatorium || '';
       const adm = newAdmission(lastSan);
       admId = adm.id;
-      const dx = r.diagnoses.map(d => d.name).filter(Boolean);
+      const dx = r.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name));
       const rows = p.structuredAntecedents.map(x => ({ id: Math.random(), condition: x.name, treatment: x.treatment ? x.medication || 'En tratamiento' : '', since: x.time || (x.dxDate ? `desde ${x.dxDate}` : '') }));
       const v = r.vitals;
       adm.reason = r.motive;

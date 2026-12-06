@@ -5346,5 +5346,19 @@
 "Se abrió el chat del paciente con el mensaje y el enlace del documento. Solo pulse enviar.": "O chat do paciente abriu com a mensagem e o link do documento. É só tocar em enviar.",
 "Para enviar con enlace conecte primero su cuenta de Google (Configuración > Google Drive). Mientras tanto use \"Mandar el archivo PDF\".": "Para enviar com link, conecte primeiro sua conta do Google (Configurações > Google Drive). Enquanto isso, use \"Enviar o arquivo PDF\".",
 "No se pudo preparar el enlace: {0}. Pruebe con \"Mandar el archivo PDF\".": "Não foi possível preparar o link: {0}. Tente \"Enviar o arquivo PDF\".",
-"Listo. Si el mensaje no apareció en WhatsApp, quedó copiado: mantenga apretado el cuadro de texto y elija Pegar.": "Pronto. Se a mensagem não apareceu no WhatsApp, ela ficou copiada: mantenha pressionada a caixa de texto e escolha Colar."
+"Listo. Si el mensaje no apareció en WhatsApp, quedó copiado: mantenga apretado el cuadro de texto y elija Pegar.": "Pronto. Se a mensagem não apareceu no WhatsApp, ela ficou copiada: mantenha pressionada a caixa de texto e escolha Colar.",
+"Buscar diagnóstico o código CIE-10": "Buscar diagnóstico ou código CID-10",
+"Texto libre": "Texto livre",
+"Agregar lo escrito tal cual, sin código": "Adicionar o texto como está, sem código",
+"Buscar diagnóstico o código CIE-10…": "Buscar diagnóstico ou código CID-10…",
+"Buscar diagnóstico o código CIE-10 (varios separados por ;)": "Buscar diagnóstico ou código CID-10 (vários separados por ;)",
+"especifique (busca en CIE-10)": "especifique (busca na CID-10)",
+". Para pasar sus pacientes desde MediGestión o desde otro equipo, use \"Importar respaldo\" con el archivo descargado: se une con lo que ya hay, no borra nada.": ". Para trazer seus pacientes do MediGestión ou de outro aparelho, use \"Importar backup\" com o arquivo baixado: ele se junta ao que já existe, não apaga nada.",
+"Importar respaldo (se une, no borra)…": "Importar backup (junta, não apaga)…",
+"Se van a UNIR los datos del archivo \"{0}\" ({1} pacientes) con los de este equipo.": "Os dados do arquivo \"{0}\" ({1} pacientes) vão se JUNTAR aos deste aparelho.",
+"No se borra ningún paciente: los que faltan se agregan y los que ya están se completan con lo del archivo.": "Nenhum paciente é apagado: os que faltam são adicionados e os que já existem são completados com o que vem no arquivo.",
+"Respaldo unido: {0} pacientes nuevos y {1} completados. No se borró ninguno. Total: {2} pacientes.": "Backup juntado: {0} pacientes novos e {1} completados. Nenhum foi apagado. Total: {2} pacientes.",
+"Este equipo no se está sincronizando con Google Drive.": "Este aparelho não está sincronizando com o Google Drive.",
+"Por eso puede ver menos pacientes que en sus otros equipos. Toque «Conectar ahora» para unir los datos: no se borra nada.": "Por isso pode ver menos pacientes do que nos seus outros aparelhos. Toque em «Conectar agora» para juntar os dados: nada é apagado.",
+"Conectar ahora": "Conectar agora"
 }

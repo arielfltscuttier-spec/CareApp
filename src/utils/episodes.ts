@@ -85,12 +85,16 @@ export function medicationSummary(meds: Medication[]): string {
 
 /** Código CIE-10 si el nombre coincide exactamente con uno del catálogo base. */
 export const findCie = (name: string): string => {
+  const m = /^\s*([A-Z]\d{2}(?:\.\d{1,2})?)\s*[-–:]\s*/i.exec(name || '');
+  if (m) return m[1].toUpperCase();
   const n = strip(name);
   return BASE_CIE10.find(e => strip(e.name) === n)?.code || '';
 };
 
 /** Quita el sufijo "(resuelto)" que se agrega en la evolución. */
 export const cleanDxName = (name: string): string => name.replace(/\s*\(resuelto\)\s*$/i, '').trim();
+/** "K29.7 - Gastritis" → "Gastritis" (el código se guarda aparte). */
+export const dxNameOnly = (name: string): string => name.replace(/^\s*[A-Z]\d{2}(?:\.\d{1,2})?\s*[-–:]\s*/i, '').trim();
 
 const antKey = (a: { code?: string; name: string }) => dxKey({ code: a.code || '', name: a.name });
 
