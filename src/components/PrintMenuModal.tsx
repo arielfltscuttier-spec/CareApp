@@ -12,6 +12,7 @@ import { DocGeneratorPanel } from './DocGeneratorPanel';
 import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolveTemplate } from '../data/docTemplates';
 import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
 import { placeName, todayWorkplace } from '../config/practice';
+import { doctorSpecialties, specialtyInfo } from '../config/specialties';
 import { tr } from '../i18n';
 
 export type PrintTab = ClinicalDocMode | 'history' | 'otros';
@@ -26,16 +27,19 @@ interface PrintMenuModalProps {
   initialTemplate?: string;
   /** Lugar a usar en los documentos (ej. el sanatorio de la internación). */
   placeOverride?: string;
+  /** Abre "Papeles para el paciente" (metas, presión en casa, vacunas…). */
+  onOpenPapers?: () => void;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride, onOpenPapers }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
   const [tplId, setTplId] = useState(initialTemplate || 'reposo');
   const [tplVals, setTplVals] = useState<Record<string, Record<string, string>>>({});
   const [editBody, setEditBody] = useState<string | null>(null);
-  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all'>(() => (profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
+  const mineDocs = Array.from(new Set(doctorSpecialties(profile).map(id => specialtyInfo(id)?.doc).filter((d): d is DocSpecialty => !!d && d !== 'todas')));
+  const [docSpec, setDocSpec] = useState<DocSpecialty | 'all' | 'mine'>(() => (mineDocs.length > 1 ? 'mine' : profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
@@ -56,6 +60,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       : []),
     { id: 'history', label: 'Historia clínica completa' },
     { id: 'otros', label: 'Otros documentos' },
+    ...(onOpenPapers ? [{ id: 'papeles', label: 'Papeles para el paciente ↗' }] : []),
   ];
   const activeTab: PrintTab = !hasConsultation && tab !== 'otros' ? 'history' : tab;
 
@@ -121,14 +126,15 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onClose={onClose}
       tabs={tabs}
       activeTab={activeTab}
-      onTab={id => setTab(id as PrintTab)}
+      onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
       fileTitle={fileTitle}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
       sidePanel={activeTab === 'otros' ? (
         <DocGeneratorPanel
           specialty={docSpec}
-          onSpecialty={sp => { setDocSpec(sp); window.dispatchEvent(new CustomEvent('careapp:doc-specialty', { detail: sp })); }}
+          mine={mineDocs}
+          onSpecialty={sp => { setDocSpec(sp); if (sp !== 'mine') window.dispatchEvent(new CustomEvent('careapp:doc-specialty', { detail: sp })); }}
           custom={custom}
           selectedId={tpl.id}
           onSelect={id => { setTplId(id); setEditBody(null); }}

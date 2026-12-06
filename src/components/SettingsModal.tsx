@@ -8,6 +8,7 @@ import { StaffSettings } from './StaffSettings';
 import { InsurersEditor } from './InsurersEditor';
 import { SpecialtyButtons } from './SpecialtyPicker';
 import { applySpecialties } from '../config/specialties';
+import { AccountsSection } from './AccountsAdmin';
 
 interface SettingsModalProps {
   profile: DoctorProfile;
@@ -170,6 +171,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               </div>
               <SpecialtyButtons value={form.specialties || []} onChange={v => setForm(f => applySpecialties(f, v))} />
             </div>
+            <AccountsSection />
             <label className="flex items-start gap-2 text-sm bg-teal-50/60 border border-teal-200 rounded-xl p-3 cursor-pointer">
               <input type="checkbox" className="mt-0.5 accent-teal-700" checked={!!form.researchMode} onChange={e => set({ researchMode: e.target.checked })} />
               <span><b>Hago estudios científicos con mis pacientes.</b> Agrega en la consulta y en la internación la "Ficha basal" y los "Datos para el estudio" (dolor, Glasgow, días de evolución…), y en Inicio el panel "Mi estudio" con el Excel anónimo. Si lo desmarca, lo cargado no se borra: solo se oculta.</span>

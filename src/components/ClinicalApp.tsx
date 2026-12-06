@@ -14,6 +14,7 @@ import { newAdmission } from './InpatientEditors';
 import { ordersFromMedications } from './OrdersEditor';
 import { emptyEntry } from '../types/hospital';
 import { PrintMenuModal, PrintTab } from './PrintMenuModal';
+import { licenseGate } from '../services/license';
 import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
@@ -451,6 +452,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
   // ---------- Consulta ----------
   const startConsult = (existing?: ConsultationRecord) => {
+    if (!existing) { const why = licenseGate(patients.length); if (why) { notify(why, 'error'); return; } }
     if (!patient) return;
     setAi({ loading: false, analysis: null });
     if (existing) {
@@ -768,6 +770,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       patient={patient}
       consultation={printState.consultation}
       initialTab={printState.tab}
+      onOpenPapers={() => { setPrintState(s => ({ ...s, open: false })); setShowPapers(true); }}
     />
   );
 
@@ -789,7 +792,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Stethoscope className="text-teal-600" size={22} /> Pacientes del consultorio</h2>
             <p className="text-xs text-slate-500">{patients.length} paciente(s) registrados</p>
           </div>
-          <button onClick={() => setFormModal({ open: true, patient: null })} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 self-start">
+          <button onClick={() => { const why = licenseGate(patients.length, true); if (why) { notify(why, 'error'); return; } setFormModal({ open: true, patient: null }); }} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 self-start">
             <UserPlus size={18} /> Nuevo paciente
           </button>
         </div>
@@ -1186,6 +1189,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         onCopyGoals={(g: string) => patchDraft({ goals: draft.goals ? draft.goals + '\n' + g : g })}
       />
       {printModal}
+      {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
     </div>
   );
 };
