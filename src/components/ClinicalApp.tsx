@@ -29,6 +29,8 @@ import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
 import { PatientInsights } from './PatientInsights';
+import { IntakeSummary } from './IntakeModals';
+import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
 import { labSummary, collectLabColumns } from '../data/labs';
 import { interactionAlerts, renalAlerts } from '../data/interactions';
@@ -295,6 +297,7 @@ const PatientFormModal: React.FC<{
     origin: initial?.origin || '',
     allergies: initial?.allergies || '',
     antecedents: initial?.antecedents || '',
+    source: initial?.source || '',
   }));
   const [err, setErr] = useState('');
   const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
@@ -318,6 +321,7 @@ const PatientFormModal: React.FC<{
       origin: f.origin.trim(),
       allergies: f.allergies.trim(),
       antecedents: f.antecedents.trim(),
+      source: f.source || undefined,
       createdAt: base.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }, initial ? initial.id : null);
@@ -348,6 +352,12 @@ const PatientFormModal: React.FC<{
           <div className="sm:col-span-2"><label className={labelCls}>Procedencia / dirección</label><input className={inputCls} value={f.origin} onChange={e => set('origin', e.target.value)} /></div>
           <div className="sm:col-span-2"><label className={labelCls}>Alergias (separe con comas)</label><input className={inputCls} value={f.allergies} onChange={e => set('allergies', e.target.value)} placeholder="Ej.: Penicilina, Dipirona" /></div>
           <div className="sm:col-span-2"><label className={labelCls}>Antecedentes (texto libre)</label><textarea rows={3} className={inputCls} value={f.antecedents} onChange={e => set('antecedents', e.target.value)} /></div>
+          <div className="sm:col-span-2">
+            <span className={labelCls}>¿Cómo nos conoció?</span>
+            <div className="flex flex-wrap gap-1.5" data-testid="origen-paciente">
+              {PATIENT_SOURCES.map(s => <button key={s} type="button" onClick={() => set('source', f.source === s ? '' : s)} className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${f.source === s ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>{s}</button>)}
+            </div>
+          </div>
         </div>
         {err && <p className="px-4 text-sm text-red-600 font-semibold">{err}</p>}
         <div className="p-4 flex justify-end gap-2 border-t">
@@ -396,7 +406,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
   /** «Leer laboratorio de una foto o PDF»: desde la ficha (Laboratorio, Fotos) o desde la consulta. */
   const [labRead, setLabRead] = useState<{ attachments?: Attachment[]; attachDate?: string; toConsult?: boolean } | null>(null);
-  const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab }>({ open: false, consultation: null, tab: 'prescription' });
+  const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab; template?: string }>({ open: false, consultation: null, tab: 'prescription' });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ loading: false, analysis: null });
   const [learned, setLearned] = useState<Cie10Entry[]>(() => loadLearned());
@@ -757,6 +767,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, surgeries: list, updatedAt: new Date().toISOString() } : p)));
   };
+  const savePackages = (list: import('../types/packages').SessionPackage[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, packages: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveAesthetic = (list: AestheticRecord[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, aesthetic: list, updatedAt: new Date().toISOString() } : p)));
@@ -865,7 +879,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       patient={patient}
       consultation={printState.consultation}
       initialTab={printState.tab}
+      initialTemplate={printState.template}
       onOpenPapers={() => { setPrintState(s => ({ ...s, open: false })); setShowPapers(true); }}
+      onAttach={a => { if (patient) { saveAttachments([...(patient.attachments || []), a]); notify('Documento guardado en Fotos y estudios.', 'success'); } }}
     />
   );
   const labReadModal = labRead && patient && (
@@ -893,6 +909,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           </div>
           <button onClick={() => { const why = licenseGate(patients.length, true); if (why) { notify(why, 'error'); return; } setFormModal({ open: true, patient: null }); }} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 self-start shadow-md shadow-teal-600/25">
             <UserPlus size={18} /> Nuevo paciente
+          </button>
+          <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: {} }))} className="h-12 px-5 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold text-slate-700 flex items-center gap-2 sm:order-none" title="El paciente llena sus datos en su celular o en la tablet" data-testid="previa-nueva">
+            <ClipboardList size={18} /> Ficha previa
           </button>
         </div>
         <div className="relative mb-4">
@@ -953,12 +972,14 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
                   <span>{genderLabel(patient.gender)}</span>
                   {patient.phone && <span className="flex items-center gap-1"><Phone size={13} /> {patient.phone}</span>}
+                  {patient.source && <span>Llegó por: {patient.source}</span>}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
               <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución, derivación a nefrología"><FileText size={16} /> Papeles</button>
+              <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={17} /> Ficha previa</button>
               <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={17} /></button>
               <button onClick={() => setFormModal({ open: true, patient })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Editar datos" aria-label="Editar datos"><Pencil size={17} /></button>
               <button onClick={() => deletePatient(patient)} className="h-11 w-11 rounded-full ring-1 ring-red-100 hover:bg-red-50 text-red-500 flex items-center justify-center" title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={17} /></button>
@@ -980,6 +1001,15 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
           {tab === 'resumen' && (
             <div className="pt-1">
+          {(() => {
+            const fp = [...(patient.intakes || [])].filter(x => !(x as { deleted?: boolean }).deleted).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
+            return fp ? (
+              <details className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 text-sm" data-testid="previa-en-ficha">
+                <summary className="cursor-pointer font-bold text-teal-900 flex flex-wrap items-center gap-2"><ClipboardList size={15} /> Ficha previa que llenó el paciente · {new Date(fp.receivedAt).toLocaleDateString()}{fp.motive ? <span className="font-normal text-slate-700">— {fp.motive}</span> : null}</summary>
+                <div className="pt-2"><IntakeSummary a={fp} /></div>
+              </details>
+            ) : null;
+          })()}
           <PatientInsights patient={patient} notify={notify}
             onMarkDone={key => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, pendingDone: [...(p.pendingDone || []), key], updatedAt: new Date().toISOString() } : p)))} />
           {((patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length) > 0 && (
@@ -1062,7 +1092,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
         {tab === 'especialidad' && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
         {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" onReadLab={a => setLabRead({ attachments: [a] })} />}
-        {tab === 'estetica' && <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />}
+        {tab === 'estetica' && <AestheticPanel patient={patient} allPatients={patients} onSavePackages={savePackages} onOpenDoc={id => setPrintState({ open: true, consultation: null, tab: 'otros', template: id })} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />}
 
         {tab === 'consultas' && (<>
         {patient.history.length === 0 ? (

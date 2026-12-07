@@ -15,6 +15,7 @@ import { patientAgeLabel } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
 import { genderLabel, isoToDisplay, todayStr } from '../utils/format';
 import { isPt, tr, trLines } from '../i18n';
+import { formatGs, parseGs } from '../config/practice';
 
 export type DocSpecialty = 'todas' | 'clinica' | 'cirugia' | 'plastica' | 'obstetricia' | 'pediatria' | 'cardio' | 'gastro';
 
@@ -1006,6 +1007,97 @@ Al examen clínico no presenta patología que contraindique la realización de a
 
 ## Conclusión
 {{conclusion}}`,
+  },
+  {
+    id: 'presupuesto', title: 'Presupuesto', tag: 'Presupuesto', specialty: 'plastica', alsoFor: ['todas'], patientBox: true,
+    description: 'Procedimientos con su precio, total, qué incluye, forma de pago y validez. Para imprimir o mandar por WhatsApp.',
+    fields: [
+      { id: 'items', label: 'Procedimientos y precios (uno por renglón)', kind: 'textarea', placeholder: 'Toxina botulínica, 3 zonas: 1.500.000\nRelleno de labios 1 ml: 2.000.000' },
+      { id: 'descuento', label: 'Descuento (opcional)', kind: 'text', optional: true, placeholder: 'ej.: 200.000 o 10%' },
+      { id: 'incluye', label: 'Incluye (opcional)', kind: 'textarea', optional: true, placeholder: 'ej.: control a los 15 días y retoque si hace falta' },
+      { id: 'no_incluye', label: 'No incluye (opcional)', kind: 'textarea', optional: true, placeholder: 'ej.: análisis prequirúrgicos, prenda de compresión' },
+      { id: 'pago', label: 'Forma de pago (opcional)', kind: 'text', optional: true, placeholder: 'ej.: 50% al reservar y el resto el día del procedimiento' },
+      { id: 'validez', label: 'Válido por', kind: 'select', options: ['15 días', '30 días', '60 días', '90 días'] },
+    ],
+    derive: v => {
+      const rows = (v.items || '').split('\n').map(x => x.trim()).filter(Boolean);
+      const amount = (x: string) => { const m = /[:\-–]\s*([^:\-–]*\d[\d.,]*)\s*$/.exec(x) || /(\d[\d.,]{2,})\s*$/.exec(x); return m ? parseGs(m[1]) : 0; };
+      const sum = rows.reduce((a, x) => a + amount(x), 0);
+      const d = (v.descuento || '').trim();
+      const off = /%/.test(d) ? Math.round(sum * (parseFloat(d.replace(',', '.')) || 0) / 100) : parseGs(d);
+      return {
+        lista: rows.map(x => `• ${x}`).join('\n'),
+        subtotal_texto: off && sum ? `Subtotal: ${formatGs(sum)} · Descuento: ${formatGs(off)}` : '',
+        total_texto: sum ? `**TOTAL: ${formatGs(Math.max(0, sum - off))}**` : '',
+      };
+    },
+    body: `# PRESUPUESTO
+
+Para **{{paciente}}**, según lo conversado en la consulta.
+
+## Procedimientos
+{{lista}}
+
+{{subtotal_texto}}
+{{total_texto}}
+
+## Incluye
+{{incluye}}
+
+## No incluye
+{{no_incluye}}
+
+## Forma de pago
+{{pago}}
+
+Este presupuesto es válido por **{{validez}}** desde el {{fecha_larga}}. Los precios pueden cambiar si cambia el plan de tratamiento después de la evaluación.
+
+{{ciudad}}, {{fecha_larga}}.`,
+  },
+  {
+    id: 'cuidados-procedimiento', title: 'Cuidados después del procedimiento', tag: 'Cuidados en casa', specialty: 'plastica', patientBox: true,
+    description: 'Hoja corta para el paciente: qué hacer en casa, cuándo consultar de urgencia y el próximo control (inyectables y cirugías).',
+    fields: [
+      { id: 'proc', label: 'Procedimiento', kind: 'select', options: [...INJECTABLE_OPTIONS, ...PLASTIC_OPTIONS] },
+      { id: 'zona', label: 'Zona / detalle (opcional)', kind: 'text', optional: true },
+      { id: 'fecha_proc', label: 'Fecha del procedimiento', kind: 'date', initial: () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; } },
+      { id: 'control', label: 'Próximo control (opcional)', kind: 'text', optional: true, initial: c => c.proximo_control || '', placeholder: 'ej.: en 15 días' },
+      { id: 'extra', label: 'Indicaciones propias (opcional)', kind: 'textarea', optional: true, placeholder: 'ej.: paracetamol 1 g cada 8 h si hay dolor' },
+      { id: 'telefono', label: 'Teléfono para urgencias (opcional)', kind: 'text', optional: true },
+    ],
+    derive: v => {
+      const inj = INJECTABLES[injectableKey(v.proc)];
+      const sur = PLASTIC_SURGERIES[plasticKey(v.proc)];
+      const s = inj || sur || Object.values(INJECTABLES)[0];
+      const alarm = inj ? (Array.isArray(inj.alarm) ? bullets(inj.alarm) : inj.alarm) : bullets([
+        'Fiebre de 38 °C o más, o escalofríos.',
+        'Dolor que aumenta y no calma con los remedios indicados.',
+        'Sangrado que empapa el apósito, o hinchazón grande y dura de un solo lado.',
+        'Herida roja, caliente, con pus o mal olor, o que se abre.',
+        'Falta de aire, dolor en el pecho, o una pierna hinchada y dolorosa.',
+      ]);
+      return {
+        titulo: s.title.toUpperCase(), tratamiento: `${s.title}${v.zona?.trim() ? ` (${v.zona.trim()})` : ''}`,
+        fecha_texto: v.fecha_proc ? isoToDisplay(v.fecha_proc) : '', post_texto: s.post, alarma_texto: alarm,
+        tel_texto: v.telefono?.trim() ? ` al ${v.telefono.trim()}` : '',
+      };
+    },
+    body: `# CUIDADOS DESPUÉS DE: {{titulo}}
+
+**Procedimiento:** {{tratamiento}}
+**Fecha:** {{fecha_texto}}
+
+## Qué hacer en casa
+{{post_texto}}
+{{extra}}
+
+## Consulte de inmediato si
+{{alarma_texto}}
+
+## Próximo control
+{{control}}
+
+Ante cualquier duda, comuníquese con {{medico}}{{tel_texto}}.`,
   },
   ...CONSENT_TEMPLATES,
 ];

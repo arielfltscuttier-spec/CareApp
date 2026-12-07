@@ -156,7 +156,13 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
 
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px 16px', marginTop: 14, fontSize: '8.5pt' }}>
             <Field label={T.patientName} value={patient.fullName} /><Field label={T.idNumber} value={patient.id} />
-            <Field label={T.date} value="" /><Field label={T.signature} value="" />
+            <Field label={T.date} value={rec.signature ? new Date(rec.signature.at).toLocaleDateString(pt ? 'pt-BR' : 'es-PY') : ''} />
+            {rec.signature ? (
+              <div style={{ display: 'flex', alignItems: 'flex-end', ...line }}>
+                <span style={lab}>{T.signature}:</span>
+                <img src={rec.signature.img} alt="" style={{ maxHeight: 48, maxWidth: 170, marginBottom: -4 }} />
+              </div>
+            ) : <Field label={T.signature} value="" />}
           </div>
 
           <div style={{ marginTop: 12, borderTop: '1px dashed #999', paddingTop: 6 }}>

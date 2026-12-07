@@ -8,6 +8,10 @@ import {
 } from 'lucide-react';
 import { formatGs } from './config/practice';
 import { PhoneCapture } from './components/PhoneCapture';
+import { IntakeImportModal, IntakeSendModal, IntakeTabletOverlay } from './components/IntakeModals';
+import { arrivedIntake, clearArrivedIntake } from './services/intakeInbox';
+import { decodeData, emptyAnswers } from './data/intake';
+import type { IntakeAnswers, IntakeRecord } from './data/intake';
 import { QuickPatientPicker } from './components/QuickPatientPicker';
 import { ReactivateModal, reactivateList } from './components/ReactivateModal';
 import { photoTarget, setPhotoTarget } from './services/phonePhoto';
@@ -245,9 +249,11 @@ function DoctorApp() {
   useEffect(() => {
     const tpl = (e: Event) => persist({ settings: { ...settingsRef.current, docTemplates: (e as CustomEvent).detail } });
     const spec = (e: Event) => persist({ settings: { ...settingsRef.current, docSpecialty: (e as CustomEvent).detail } });
+    const lots = (e: Event) => persist({ settings: { ...settingsRef.current, lots: (e as CustomEvent).detail } });
+    window.addEventListener('careapp:lots', lots);
     window.addEventListener('careapp:doc-templates', tpl);
     window.addEventListener('careapp:doc-specialty', spec);
-    return () => { window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
+    return () => { window.removeEventListener('careapp:lots', lots); window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
   });
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
@@ -255,6 +261,21 @@ function DoctorApp() {
     return () => window.removeEventListener('careapp:open-settings', h);
   }, []);
   const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean; action?: 'dictate' | 'recipe' }>({ n: 0 });
+  // Ficha previa: mandarla, llenarla en este equipo o revisar la que llegó por WhatsApp.
+  const [intakeSend, setIntakeSend] = useState<{ name?: string; phone?: string; patientId?: string } | null>(null);
+  const [intakeTablet, setIntakeTablet] = useState<{ name?: string; phone?: string; patientId?: string } | null>(null);
+  const [intakeReview, setIntakeReview] = useState<{ a: IntakeAnswers; via: IntakeRecord['via']; patientId?: string } | null>(null);
+  useEffect(() => {
+    const check = () => {
+      const code = arrivedIntake();
+      if (code) decodeData<IntakeAnswers>(code).then(a => setIntakeReview({ a: emptyAnswers(a), via: 'whatsapp' })).catch(() => { clearArrivedIntake(); });
+    };
+    check();
+    const h = (e: Event) => setIntakeSend((e as CustomEvent).detail || {});
+    window.addEventListener('careapp:intake', h);
+    window.addEventListener('careapp:intake-arrived', check);
+    return () => { window.removeEventListener('careapp:intake', h); window.removeEventListener('careapp:intake-arrived', check); };
+  }, []);
   /** Celular: botón grande tocado (Paciente, Foto, Dictar, Receta) que espera elegir paciente. */
   const [showReactivate, setShowReactivate] = useState(false);
   const [quick, setQuick] = useState<null | 'paciente' | 'foto' | 'dictar' | 'receta'>(null);
@@ -1120,6 +1141,27 @@ function DoctorApp() {
 
         <CalculatorsPanel onSaveProfile={p => persist({ settings: p })} />
         <GlobalDictation notify={notify} />
+        {intakeSend ? (
+          <IntakeSendModal name={intakeSend.name} phone={intakeSend.phone} notify={notify} onClose={() => setIntakeSend(null)}
+            onFillHere={() => { setIntakeTablet(intakeSend); setIntakeSend(null); }} />
+        ) : null}
+        {intakeTablet ? (
+          <IntakeTabletOverlay name={intakeTablet.name} phone={intakeTablet.phone} onClose={() => setIntakeTablet(null)}
+            onDone={a => { setIntakeReview({ a, via: 'tablet', patientId: intakeTablet.patientId }); setIntakeTablet(null); }} />
+        ) : null}
+        {intakeReview && loadState === 'ready' ? (
+          <IntakeImportModal answers={intakeReview.a} via={intakeReview.via} preferId={intakeReview.patientId} patients={patients}
+            onClose={() => { clearArrivedIntake(); setIntakeReview(null); }}
+            onApply={(p, isNew, changes) => {
+              const list = latest.current.patients;
+              handleSavePatients(isNew ? [p, ...list] : list.map(x => (x.id === p.id ? p : x)));
+              clearArrivedIntake();
+              setIntakeReview(null);
+              notify(isNew ? `Ficha de ${p.fullName} creada con la ficha previa.` : `Ficha previa cargada en ${p.fullName}${changes.length ? ` (${changes.join(', ')})` : ''}.`, 'success');
+              setClinicalFocus(f => ({ n: f.n + 1, id: p.id }));
+              setActiveModule('clinical');
+            }} />
+        ) : null}
         <ToastStack toasts={toasts} />
       </div>
     </DoctorContext.Provider>

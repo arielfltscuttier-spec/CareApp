@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Link2, Loader2, MessageCircle, Paperclip, Printer, X } from 'lucide-react';
+import { Download, FolderDown, Link2, Loader2, MessageCircle, Paperclip, Printer, X } from 'lucide-react';
 import { copyText, downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp, SENT_FOLDER_NAME, textWithLink, uploadPdfLink, waLink } from '../services/pdfShare';
 import { hasValidToken, usesRedirectLogin } from '../services/googleAuth';
 import { tr } from '../i18n';
@@ -34,6 +34,8 @@ interface DocumentModalProps {
   sidePanel?: React.ReactNode;
   /** Paciente a quien enviar el documento por WhatsApp (activa el botón "Enviar por WhatsApp"). */
   sendTo?: { name: string; phone?: string; text?: string; what?: string };
+  /** Guarda el PDF en la ficha del paciente (adjuntos), por ejemplo un consentimiento firmado en pantalla. */
+  onSaveToChart?: (blob: Blob, fileName: string) => Promise<void>;
 }
 
 export const DocumentModal: React.FC<DocumentModalProps> = ({
@@ -51,6 +53,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   defaultLetterhead,
   sidePanel,
   sendTo,
+  onSaveToChart,
 }) => {
   const profile = useDoctor();
   const [lhId, setLhId] = useState<string>(() => {
@@ -65,7 +68,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   };
   const previewRef = useRef<HTMLDivElement>(null);
   const [send, setSend] = useState<{ phone: string; text: string } | null>(null);
-  const [busy, setBusy] = useState<'' | 'pdf' | 'wa' | 'file'>('');
+  const [busy, setBusy] = useState<'' | 'pdf' | 'wa' | 'file' | 'chart'>('');
   /** Celular: el enlace ya está listo; falta tocar "Abrir el chat" (el teléfono solo abre WhatsApp desde un toque). */
   const [chatUrl, setChatUrl] = useState('');
   const [sendMsg, setSendMsg] = useState('');
@@ -84,6 +87,13 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     setBusy('pdf'); setSendMsg('');
     try { downloadBlob(await makePdf(), pdfName); setSendMsg('PDF descargado.'); logAccess('Descargó PDF', { patient: sendTo?.name, detail: fileTitle }); }
     catch (e) { setSendMsg('No se pudo armar el PDF: ' + ((e as Error)?.message || e)); }
+    finally { setBusy(''); }
+  };
+  const saveChart = async () => {
+    if (!onSaveToChart) return;
+    setBusy('chart'); setSendMsg('');
+    try { await onSaveToChart(await makePdf(), pdfName); setSendMsg('Guardado en la ficha del paciente (Fotos y estudios).'); }
+    catch (e) { setSendMsg('No se pudo guardar: ' + ((e as Error)?.message || e)); }
     finally { setBusy(''); }
   };
   /** Forma recomendada: PDF con enlace en el Drive del médico + chat del paciente con el mensaje ya escrito. */
@@ -239,6 +249,11 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
             ) : null}
             {extraActions}
+            {onSaveToChart ? (
+              <button onClick={() => void saveChart()} disabled={!!busy} className="bg-teal-50 hover:bg-teal-100 disabled:opacity-60 text-teal-800 border border-teal-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Guarda este documento en PDF dentro de la ficha del paciente" data-testid="guardar-en-ficha">
+                {busy === 'chart' ? <Loader2 size={15} className="animate-spin" /> : <FolderDown size={15} />} Guardar en la ficha
+              </button>
+            ) : null}
             <button onClick={downloadPdf} disabled={!!busy} className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Descarga el documento como archivo PDF">
               {busy === 'pdf' ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Descargar PDF
             </button>

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2, Undo2 } from 'lucide-react';
 import type { FacePoint, FacePointKind } from '../types/aesthetic';
+import { useDoctor } from '../config/doctor';
+import { daysToExpiry } from '../types/packages';
 import { FACE_GUIDE, hasGuide, BODY_GUIDE, BODY_MODE_KIND, BODY_MODE_COLOR, bodyProduct, type BodyMode } from '../data/faceGuide';
 
 export type GuidePoint = { x: number; y: number; zone: string; kind: FacePointKind; rx?: number; ry?: number; color?: string; product?: string };
@@ -103,6 +105,12 @@ export const FaceMap: React.FC<{
   const [bodyMode, setBodyMode] = useState<BodyMode | 'no'>('extraer');
   const selected = points.find(p => p.id === sel) || null;
   const edit = selected || brush;
+  const profile = useDoctor();
+  const allLots = (profile.lots || []).filter(l => !l.deleted);
+  const lotOptions = allLots.filter(l => !edit.product.trim() || l.product.toLowerCase().includes(edit.product.trim().toLowerCase()) || edit.product.trim().toLowerCase().includes(l.product.toLowerCase()));
+  const lotMatch = edit.lot.trim() ? allLots.find(l => l.lot.trim().toLowerCase() === edit.lot.trim().toLowerCase()) : undefined;
+  const lotDays = lotMatch ? daysToExpiry(lotMatch.expiry) : null;
+  const lotWarn = lotDays !== null && lotDays < 0 ? `Atención: el lote ${lotMatch!.lot} está vencido.` : lotDays !== null && lotDays <= 30 ? `El lote ${lotMatch!.lot} vence en ${lotDays} días.` : '';
   const totals = useMemo(() => pointTotals(points), [points]);
   const countIn = (pred: (v: string) => boolean) => points.filter(p => pred(viewOf(p))).length;
   const isBody = view.startsWith('cuerpo');
@@ -197,8 +205,10 @@ export const FaceMap: React.FC<{
             <div className="grid grid-cols-[1fr_90px] gap-2">
               <input className={inp} list="face-products" placeholder="Producto o marca" value={edit.product} onChange={e => patch({ product: e.target.value })} aria-label="Producto" />
               <input className={inp} inputMode="decimal" placeholder={UNIT[edit.kind] || 'dosis'} value={edit.dose} onChange={e => patch({ dose: e.target.value })} aria-label="Dosis" />
-              <input className={`${inp} col-span-2`} placeholder="Lote" value={edit.lot} onChange={e => patch({ lot: e.target.value })} aria-label="Lote" />
+              <input className={`${inp} col-span-2`} list="face-lots" placeholder="Lote" value={edit.lot} onChange={e => patch({ lot: e.target.value })} aria-label="Lote" />
             </div>
+            <datalist id="face-lots">{lotOptions.map(l => <option key={l.id} value={l.lot}>{`${l.product}${l.expiry ? ` · vence ${l.expiry.split('-').reverse().join('/')}` : ''}`}</option>)}</datalist>
+            {lotWarn ? <p className="text-xs font-bold text-red-700 mt-1" data-testid="lote-vencido">{lotWarn}</p> : null}
             <datalist id="face-products">{products.map(p => <option key={p} value={p} />)}</datalist>
             {selected && (
               <div className="flex gap-2 mt-2">

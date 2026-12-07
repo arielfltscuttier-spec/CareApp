@@ -52,6 +52,7 @@ export interface AestheticRecord {
   points?: FacePoint[];          // marcas hechas en pantalla sobre la cara
   anamnesis: Record<string, { a: YesNo; d: string }>;
   notes?: string;
+  signature?: { img: string; at: string }; // firma del paciente hecha en pantalla (consentimiento)
   createdAt: string;
   editedAt: string;
   deleted?: boolean;

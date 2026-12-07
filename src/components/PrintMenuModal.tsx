@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Smartphone } from 'lucide-react';
+import { Check, PenLine, Smartphone } from 'lucide-react';
+import { SignaturePad } from './SignaturePad';
+import { attachFile } from '../services/attachments';
+import type { Attachment } from '../types/clinical';
 import type { Patient, ConsultationRecord } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { useDoctor, licenseText } from '../config/doctor';
@@ -29,21 +32,26 @@ interface PrintMenuModalProps {
   placeOverride?: string;
   /** Abre "Papeles para el paciente" (metas, presión en casa, vacunas…). */
   onOpenPapers?: () => void;
+  /** Guarda un documento (PDF) en los adjuntos del paciente. */
+  onAttach?: (a: Attachment) => void;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride, onOpenPapers }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride, onOpenPapers, onAttach }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
   const [tplId, setTplId] = useState(initialTemplate || 'reposo');
   const [tplVals, setTplVals] = useState<Record<string, Record<string, string>>>({});
   const [editBody, setEditBody] = useState<string | null>(null);
+  const [signs, setSigns] = useState<Record<string, { patient?: string; witness?: string }>>({});
+  const [signing, setSigning] = useState<'' | 'patient' | 'witness'>('');
   const mineDocs = Array.from(new Set(doctorSpecialties(profile).map(id => specialtyInfo(id)?.doc).filter((d): d is DocSpecialty => !!d && d !== 'todas')));
   const [docSpec, setDocSpec] = useState<DocSpecialty | 'all' | 'mine'>(() => (mineDocs.length > 1 ? 'mine' : profile.docSpecialty && profile.docSpecialty !== 'todas' ? profile.docSpecialty as DocSpecialty : 'all'));
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
-  }, [isOpen, initialTab]);
+    if (isOpen && initialTemplate) { setTplId(initialTemplate); setEditBody(null); }
+  }, [isOpen, initialTab, initialTemplate]);
 
   if (!isOpen || !patient) return null;
 
@@ -77,7 +85,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
 
   const doc =
     activeTab === 'otros' ? (
-      <TemplateDocument patient={patient} profile={profile} tag={tpl.tag} date={data.date || todayStr()} lines={renderTemplate(tpl, ctx, tplValues)} patientBox={tpl.patientBox} />
+      <TemplateDocument patient={patient} profile={profile} tag={tpl.tag} date={data.date || todayStr()} lines={renderTemplate(tpl, ctx, tplValues)} patientBox={tpl.patientBox} signs={signs[tpl.id]} />
     ) : activeTab === 'history' ? (
       <HistoryDocument patient={patient} profile={profile} />
     ) : (
@@ -132,7 +140,26 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       document={doc}
       fileTitle={fileTitle}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', rx: 'su receta', indications: 'sus indicaciones', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
+      onSaveToChart={onAttach ? async (blob, fileName) => {
+        const f = new File([blob], fileName, { type: 'application/pdf' });
+        const a = await attachFile(f, patient.id, todayStr(), { note: activeTab === 'otros' ? `${tpl.title}${signs[tpl.id]?.patient ? ' (firmado)' : ''}` : label.replace(/_/g, ' ') });
+        onAttach({ ...a, kind: 'documento' });
+      } : undefined}
       sidePanel={activeTab === 'otros' ? (
+        <>
+        {tpl.body.includes('[[firmas]]') ? (
+          <div className="mb-3 rounded-xl border border-teal-200 bg-teal-50/60 p-2.5 text-xs space-y-2" data-testid="firmar-documento">
+            <div className="font-bold text-teal-900 flex items-center gap-1.5"><PenLine size={14} /> Firmar en pantalla</div>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => setSigning('patient')} className="px-3 py-1.5 rounded-full bg-teal-700 text-white font-bold">{signs[tpl.id]?.patient ? 'Paciente ✓ (de nuevo)' : 'Firma del paciente'}</button>
+              <button type="button" onClick={() => setSigning('witness')} className="px-3 py-1.5 rounded-full ring-1 ring-teal-300 bg-white text-teal-800 font-bold">{signs[tpl.id]?.witness ? 'Testigo ✓' : 'Firma del testigo'}</button>
+              {signs[tpl.id] ? <button type="button" onClick={() => setSigns(s => ({ ...s, [tpl.id]: {} }))} className="px-2 py-1.5 text-red-600 font-bold">Quitar</button> : null}
+            </div>
+            {onAttach ? <p className="text-[11px] text-teal-900/70">Después toque «Guardar en la ficha» para que quede el PDF firmado en Fotos y estudios.</p> : null}
+          </div>
+        ) : null}
+        {signing ? <SignaturePad title={signing === 'patient' ? 'Firma del paciente' : 'Firma del testigo'} who={signing === 'patient' ? (tplValues.firmante || patient.fullName) : undefined}
+          onClose={() => setSigning('')} onDone={img => { setSigns(s => ({ ...s, [tpl.id]: { ...(s[tpl.id] || {}), [signing]: img } })); setSigning(''); }} /> : null}
         <DocGeneratorPanel
           specialty={docSpec}
           mine={mineDocs}
@@ -159,6 +186,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
           onDeleteCustom={id => { saveTemplates(custom.filter(c => c.id !== id)); setTplId('reposo'); setEditBody(null); }}
           ctx={ctx}
         />
+        </>
       ) : undefined}
       extraActions={
         activeTab !== 'history' && activeTab !== 'otros' ? (

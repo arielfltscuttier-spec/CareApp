@@ -65,6 +65,14 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
         if (pg.date && amt) get(pg.date.slice(0, 7)).aesthetic += amt;
       }
     }
+    // Paquetes de sesiones (también van como estética).
+    if (inPlace(PERSONAL_PLACE)) for (const p of patients) for (const k of p.packages || []) {
+      if (k.deleted) continue;
+      for (const pg of k.payments || []) {
+        const amt = parseGs(pg.amount);
+        if (pg.date && amt) get(pg.date.slice(0, 7)).aesthetic += amt;
+      }
+    }
     for (const e of moves) {
       if (!movePlaceOk(e)) continue;
       const t = get(e.date.slice(0, 7));
@@ -139,7 +147,9 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
     XLSX.utils.book_append_sheet(wb, ws2, 'Consultas');
     const aes = patients.flatMap(p => (p.aesthetic || []).filter(r => !r.deleted).flatMap(r => (r.payments || []).filter(pg => pg.date?.startsWith(month) && parseGs(pg.amount)).map(pg => ({
       Fecha: ddmm(pg.date), Paciente: p.fullName, Procedimientos: r.plan.join(', '), 'Forma de pago': pg.method, 'Recibido por': pg.receivedBy, 'Monto (Gs.)': parseGs(pg.amount),
-    })))).sort((a, b) => a.Fecha.split('/').reverse().join('').localeCompare(b.Fecha.split('/').reverse().join('')));
+    })))).concat(patients.flatMap(p => (p.packages || []).filter(k => !k.deleted).flatMap(k => (k.payments || []).filter(pg => pg.date?.startsWith(month) && parseGs(pg.amount)).map(pg => ({
+      Fecha: ddmm(pg.date), Paciente: p.fullName, Procedimientos: `Paquete: ${k.name} (${k.sessions} sesiones)`, 'Forma de pago': pg.method, 'Recibido por': pg.receivedBy, 'Monto (Gs.)': parseGs(pg.amount),
+    }))))).sort((a, b) => a.Fecha.split('/').reverse().join('').localeCompare(b.Fecha.split('/').reverse().join('')));
     if (aes.length) { const wsA = XLSX.utils.json_to_sheet(aes); wsA['!cols'] = [{ wch: 11 }, { wch: 30 }, { wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 14 }]; XLSX.utils.book_append_sheet(wb, wsA, 'Estética'); }
     const ws3 = XLSX.utils.json_to_sheet(monthMoves.map(e => ({ Fecha: ddmm(e.date), Tipo: e.kind === 'ingreso' ? 'Ingreso' : 'Gasto', Categoría: e.category, Detalle: e.description, Lugar: e.placeId ? placeName(profile, e.placeId) : 'General', 'Monto (Gs.)': e.amount })));
     ws3['!cols'] = [{ wch: 11 }, { wch: 8 }, { wch: 30 }, { wch: 34 }, { wch: 24 }, { wch: 14 }];

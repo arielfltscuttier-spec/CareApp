@@ -7,7 +7,7 @@ import type { RenderedLine } from '../../data/docTemplates';
 /** **negrita** dentro de un texto. */
 const rich = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith('**') && part.endsWith('**') ? <b key={i}>{part.slice(2, -2)}</b> : <React.Fragment key={i}>{part}</React.Fragment>));
 
-export const TemplateDocument: React.FC<{ patient: Patient; profile: DoctorProfile; tag: string; date: string; lines: RenderedLine[]; patientBox?: boolean }> = ({ patient, profile, tag, date, lines, patientBox }) => (
+export const TemplateDocument: React.FC<{ patient: Patient; profile: DoctorProfile; tag: string; date: string; lines: RenderedLine[]; patientBox?: boolean; signs?: { patient?: string; witness?: string } }> = ({ patient, profile, tag, date, lines, patientBox, signs }) => (
   <div className="doc-sheet">
     <div className="doc-body">
       <DocHeader profile={profile} tag={tag} date={date} />
@@ -17,7 +17,8 @@ export const TemplateDocument: React.FC<{ patient: Patient; profile: DoctorProfi
         : l.kind === 'signs' ? (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 50, fontSize: '9pt' }}>
             {['Firma del paciente o representante legal', 'Firma del testigo'].map(t => (
-              <div key={t}>
+              <div key={t} style={{ position: 'relative' }}>
+                {(t.startsWith('Firma del paciente') ? signs?.patient : signs?.witness) ? <img src={(t.startsWith('Firma del paciente') ? signs?.patient : signs?.witness) as string} alt="" style={{ position: 'absolute', bottom: '100%', left: 8, maxHeight: 60, maxWidth: '85%' }} /> : null}
                 <div style={{ borderTop: '1px solid #000', paddingTop: 4, fontWeight: 700 }}>{t}</div>
                 <div style={{ marginTop: 6 }}>Aclaración: {t.startsWith('Firma del paciente') ? l.text.split('|')[0] : '______________________'}</div>
                 <div style={{ marginTop: 4 }}>C.I. N°: {t.startsWith('Firma del paciente') && l.text.split('|')[1] ? l.text.split('|')[1] : '______________________'}</div>

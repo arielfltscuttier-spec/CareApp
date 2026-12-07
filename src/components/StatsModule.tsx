@@ -315,6 +315,20 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
                 <h2 className="text-base font-bold text-night-900 mb-3">Consultas por mes</h2>
                 <LineTrend ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${monthsShort()[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} values={perMonth} format={n => `${n} consulta(s)`} height={140} maxLabels={6} />
               </section>
+              {(() => {
+                const m = new Map<string, number>();
+                for (const p of patients) if (p.source) m.set(p.source, (m.get(p.source) || 0) + 1);
+                const rows = [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
+                const total = rows.reduce((a, r) => a + r.value, 0);
+                return (
+                  <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0" data-testid="origen-stats">
+                    <h2 className="text-base font-bold text-night-900 mb-3">¿Cómo lo conocieron?</h2>
+                    {rows.length ? <RankBars rows={rows} total={total} format={n => `${n} pac. (${pct(n, total)})`} color={SERIES[2]} />
+                      : <p className="text-xs text-slate-500">Todavía no hay datos. Márquelo en «Editar datos» del paciente o en la ficha previa.</p>}
+                    {rows.length ? <p className="text-[11px] text-slate-500 mt-2">{total} de {patients.length} pacientes tienen este dato.</p> : null}
+                  </section>
+                );
+              })()}
             </div>
           </div>
 
