@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2, Undo2 } from 'lucide-react';
 import type { FacePoint, FacePointKind } from '../types/aesthetic';
-import { FACE_GUIDE, hasGuide, BODY_GUIDE, BODY_MODE_KIND, type BodyMode } from '../data/faceGuide';
+import { FACE_GUIDE, hasGuide, BODY_GUIDE, BODY_MODE_KIND, BODY_MODE_COLOR, bodyProduct, type BodyMode } from '../data/faceGuide';
 
-export type GuidePoint = { x: number; y: number; zone: string; kind: FacePointKind; rx?: number; ry?: number };
+export type GuidePoint = { x: number; y: number; zone: string; kind: FacePointKind; rx?: number; ry?: number; color?: string; product?: string };
 
 export const KIND_COLOR: Record<FacePointKind, string> = { toxina: '#7c3aed', relleno: '#db2777', otro: '#d97706' };
 const KIND_LABEL: Record<FacePointKind, string> = { toxina: 'Toxina', relleno: 'Relleno', otro: 'Otro' };
@@ -47,7 +47,7 @@ export const AnatomyView: React.FC<{
     {guide?.map((g, i) => g.rx ? (
       <span key={`g${i}`} title={g.zone} data-guide={g.zone}
         style={{ position: 'absolute', left: `${g.x - g.rx}%`, top: `${g.y - (g.ry || g.rx)}%`, width: `${g.rx * 2}%`, height: `${(g.ry || g.rx) * 2}%`, borderRadius: '50%',
-          background: KIND_COLOR[g.kind], opacity: 0.28, cursor: onGuide ? 'pointer' : undefined }} />
+          background: g.color || KIND_COLOR[g.kind], opacity: 0.28, cursor: onGuide ? 'pointer' : undefined }} />
     ) : (
       <span key={`g${i}`} title={g.zone} data-guide={g.zone} onClick={e => { if (onGuide) { e.stopPropagation(); onGuide(g); } }}
         style={{ position: 'absolute', left: `${g.x}%`, top: `${g.y}%`, transform: 'translate(-50%,-50%)', cursor: onGuide ? 'pointer' : undefined, padding: 7 }}>
@@ -114,7 +114,7 @@ export const FaceMap: React.FC<{
   };
   const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) < 1.8;
   const guide: GuidePoint[] = isBody
-    ? (bodyMode !== 'no' ? (BODY_GUIDE[bodyMode][view] || []).flatMap(z => z.areas.map(([x, y, rx, ry]) => ({ x, y, rx, ry, zone: z.zone, kind: BODY_MODE_KIND[bodyMode] }))) : [])
+    ? (bodyMode !== 'no' ? (BODY_GUIDE[bodyMode][view] || []).flatMap(z => z.areas.map(([x, y, rx, ry]) => ({ x, y, rx, ry, zone: z.zone, kind: BODY_MODE_KIND[bodyMode], color: BODY_MODE_COLOR[bodyMode], product: bodyProduct(bodyMode, z.zone) }))) : [])
     : guideKind !== 'no' && hasGuide(view)
       ? FACE_GUIDE[guideKind].flatMap(z => z.pts.map(([x, y]) => ({ x, y, zone: z.zone, kind: guideKind as FacePointKind })))
           .filter(g => !points.some(p => viewOf(p) === view && near(p, g)))
@@ -124,8 +124,8 @@ export const FaceMap: React.FC<{
   const addAt = (g: GuidePoint, x: number, y: number) => {
     setSel(null);
     const region = (v: string) => v.startsWith('cuerpo');
-    const same = [...points].reverse().find(p => p.kind === g.kind && region(viewOf(p)) === isBody);
-    const kind = same ? { kind: g.kind, product: same.product, dose: same.dose, lot: same.lot } : { kind: g.kind, product: isBody ? (g.kind === 'otro' ? 'Liposucción' : 'Injerto de grasa') : '', dose: '', lot: '' };
+    const same = [...points].reverse().find(p => p.kind === g.kind && region(viewOf(p)) === isBody && (!g.product || p.product === g.product));
+    const kind = same ? { kind: g.kind, product: same.product, dose: same.dose, lot: same.lot } : { kind: g.kind, product: g.product || '', dose: '', lot: '' };
     setBrush(kind);
     onChange([...points, { id: pid(), x, y, view, ...kind, zone: g.zone }]);
   };
@@ -159,10 +159,10 @@ export const FaceMap: React.FC<{
       {isBody && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-bold text-slate-500 mr-1">Áreas:</span>
-          {([['extraer', 'Extraer grasa'], ['injertar', 'Injertar grasa'], ['no', 'Ocultar']] as const).map(([k, l]) => (
+          {([['extraer', 'Extraer grasa'], ['injertar', 'Injertar grasa'], ['implante', 'Implantes'], ['no', 'Ocultar']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => setBodyMode(k)}
               className={`h-9 px-3 rounded-full text-xs font-bold ring-1 ${bodyMode === k ? 'text-white ring-transparent' : 'bg-white text-slate-700 ring-slate-200'}`}
-              style={bodyMode === k ? { background: k === 'no' ? '#0f2347' : KIND_COLOR[BODY_MODE_KIND[k]] } : undefined}>{l}</button>
+              style={bodyMode === k ? { background: k === 'no' ? '#0f2347' : BODY_MODE_COLOR[k] } : undefined}>{l}</button>
           ))}
         </div>
       )}

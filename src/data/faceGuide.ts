@@ -39,8 +39,12 @@ export const hasGuide = (view: string) => view.endsWith('-frente') && !view.star
 
 /** Áreas del cuerpo (elipses: centro x, y y radios en % de la imagen /anatomia/cuerpo-*.jpg). */
 export type BodyArea = { zone: string; areas: [number, number, number, number][] };
-export type BodyMode = 'extraer' | 'injertar';
-export const BODY_MODE_KIND: Record<BodyMode, FacePointKind> = { extraer: 'otro', injertar: 'relleno' };
+export type BodyMode = 'extraer' | 'injertar' | 'implante';
+export const BODY_MODE_KIND: Record<BodyMode, FacePointKind> = { extraer: 'otro', injertar: 'relleno', implante: 'otro' };
+export const BODY_MODE_COLOR: Record<BodyMode, string> = { extraer: '#d97706', injertar: '#db2777', implante: '#2563eb' };
+/** Producto que se propone al marcar la primera vez en cada modo/zona. */
+export const bodyProduct = (mode: BodyMode, zone: string) =>
+  mode === 'extraer' ? 'Liposucción' : mode === 'injertar' ? 'Injerto de grasa' : zone === 'Mamas' ? 'Implante mamario' : 'Implante de glúteo';
 
 export const BODY_GUIDE: Record<BodyMode, Record<string, BodyArea[]>> = {
   extraer: {
@@ -77,6 +81,14 @@ export const BODY_GUIDE: Record<BodyMode, Record<string, BodyArea[]>> = {
     'cuerpo-espalda': [
       { zone: 'Glúteos', areas: [[41.5, 51.5, 7.5, 5], [58.5, 51.5, 7.5, 5]] },
       { zone: 'Pantorrillas', areas: [[40, 80, 3.4, 6], [60, 80, 3.4, 6]] },
+    ],
+  },
+  implante: {
+    'cuerpo-frente': [
+      { zone: 'Mamas', areas: [[40.5, 30, 5.5, 3.6], [59.5, 30, 5.5, 3.6]] },
+    ],
+    'cuerpo-espalda': [
+      { zone: 'Glúteos', areas: [[41.5, 51.5, 7.5, 5], [58.5, 51.5, 7.5, 5]] },
     ],
   },
 };
