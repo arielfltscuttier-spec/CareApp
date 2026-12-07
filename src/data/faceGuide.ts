@@ -36,3 +36,47 @@ export const FACE_GUIDE: Record<Exclude<FacePointKind, 'otro'>, GuideZone[]> = {
 
 /** La guía se muestra en las vistas de frente (reposo, sonrisa, fruncido). */
 export const hasGuide = (view: string) => view.endsWith('-frente') && !view.startsWith('cuerpo');
+
+/** Áreas del cuerpo (elipses: centro x, y y radios en % de la imagen /anatomia/cuerpo-*.jpg). */
+export type BodyArea = { zone: string; areas: [number, number, number, number][] };
+export type BodyMode = 'extraer' | 'injertar';
+export const BODY_MODE_KIND: Record<BodyMode, FacePointKind> = { extraer: 'otro', injertar: 'relleno' };
+
+export const BODY_GUIDE: Record<BodyMode, Record<string, BodyArea[]>> = {
+  extraer: {
+    'cuerpo-frente': [
+      { zone: 'Papada', areas: [[50, 15.3, 4.5, 1.3]] },
+      { zone: 'Brazos', areas: [[26.5, 31, 3.5, 6], [73.5, 31, 3.5, 6]] },
+      { zone: 'Abdomen', areas: [[50, 44, 9, 5.5]] },
+      { zone: 'Cintura', areas: [[34, 42, 2.8, 4], [66, 42, 2.8, 4]] },
+      { zone: 'Caderas', areas: [[32.5, 53.5, 3, 4.5], [67.5, 53.5, 3, 4.5]] },
+      { zone: 'Muslos', areas: [[38.5, 61, 4.5, 6.5], [61.5, 61, 4.5, 6.5]] },
+      { zone: 'Cara interna del muslo', areas: [[46.5, 57.5, 2.3, 4], [53.5, 57.5, 2.3, 4]] },
+      { zone: 'Rodillas', areas: [[40.5, 70.5, 3.5, 2.3], [59.5, 70.5, 3.5, 2.3]] },
+      { zone: 'Piernas', areas: [[40, 82, 3.3, 6], [60, 82, 3.3, 6]] },
+      { zone: 'Tobillos', areas: [[41.5, 92.5, 2.5, 1.4], [58.5, 92.5, 2.5, 1.4]] },
+    ],
+    'cuerpo-espalda': [
+      { zone: 'Espalda', areas: [[50, 28.5, 11, 5]] },
+      { zone: 'Brazos', areas: [[25.5, 31, 3.5, 6], [74.5, 31, 3.5, 6]] },
+      { zone: 'Flancos', areas: [[35.5, 43, 4, 3.5], [64.5, 43, 4, 3.5]] },
+      { zone: 'Caderas', areas: [[33, 52, 2.8, 4.5], [67, 52, 2.8, 4.5]] },
+      { zone: 'Debajo del glúteo', areas: [[41.5, 57.5, 6, 1.4], [58.5, 57.5, 6, 1.4]] },
+      { zone: 'Muslos', areas: [[40.5, 64, 4.8, 6], [59.5, 64, 4.8, 6]] },
+      { zone: 'Pantorrillas', areas: [[40, 80, 3.4, 6], [60, 80, 3.4, 6]] },
+    ],
+  },
+  injertar: {
+    'cuerpo-frente': [
+      { zone: 'Pómulos', areas: [[46.5, 9.8, 1.4, 1], [53.5, 9.8, 1.4, 1]] },
+      { zone: 'Labios', areas: [[50, 12.6, 1.8, 0.6]] },
+      { zone: 'Mentón', areas: [[50, 14.1, 1.4, 0.6]] },
+      { zone: 'Pecho', areas: [[40.5, 30, 5.5, 3.6], [59.5, 30, 5.5, 3.6]] },
+      { zone: 'Pubis', areas: [[50, 51.5, 3.8, 1.8]] },
+    ],
+    'cuerpo-espalda': [
+      { zone: 'Glúteos', areas: [[41.5, 51.5, 7.5, 5], [58.5, 51.5, 7.5, 5]] },
+      { zone: 'Pantorrillas', areas: [[40, 80, 3.4, 6], [60, 80, 3.4, 6]] },
+    ],
+  },
+};

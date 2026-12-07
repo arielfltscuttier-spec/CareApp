@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2, Undo2 } from 'lucide-react';
 import type { FacePoint, FacePointKind } from '../types/aesthetic';
-import { FACE_GUIDE, hasGuide } from '../data/faceGuide';
+import { FACE_GUIDE, hasGuide, BODY_GUIDE, BODY_MODE_KIND, type BodyMode } from '../data/faceGuide';
 
-export type GuidePoint = { x: number; y: number; zone: string; kind: FacePointKind };
+export type GuidePoint = { x: number; y: number; zone: string; kind: FacePointKind; rx?: number; ry?: number };
 
 export const KIND_COLOR: Record<FacePointKind, string> = { toxina: '#7c3aed', relleno: '#db2777', otro: '#d97706' };
 const KIND_LABEL: Record<FacePointKind, string> = { toxina: 'Toxina', relleno: 'Relleno', otro: 'Otro' };
@@ -44,7 +44,11 @@ export const AnatomyView: React.FC<{
     } : undefined}
   >
     <img src={viewSrc(view)} alt={VIEW_LABEL[view] || view} className="block w-full h-auto select-none pointer-events-none" draggable={false} />
-    {guide?.map((g, i) => (
+    {guide?.map((g, i) => g.rx ? (
+      <span key={`g${i}`} title={g.zone} data-guide={g.zone}
+        style={{ position: 'absolute', left: `${g.x - g.rx}%`, top: `${g.y - (g.ry || g.rx)}%`, width: `${g.rx * 2}%`, height: `${(g.ry || g.rx) * 2}%`, borderRadius: '50%',
+          background: KIND_COLOR[g.kind], opacity: 0.28, cursor: onGuide ? 'pointer' : undefined }} />
+    ) : (
       <span key={`g${i}`} title={g.zone} data-guide={g.zone} onClick={e => { if (onGuide) { e.stopPropagation(); onGuide(g); } }}
         style={{ position: 'absolute', left: `${g.x}%`, top: `${g.y}%`, transform: 'translate(-50%,-50%)', cursor: onGuide ? 'pointer' : undefined, padding: 7 }}>
         <span style={{ display: 'block', width: dot * 0.8, height: dot * 0.8, borderRadius: '50%', border: `2px solid ${KIND_COLOR[g.kind]}`, background: 'rgba(255,255,255,.7)', opacity: 0.75 }} />
@@ -96,6 +100,7 @@ export const FaceMap: React.FC<{
   });
   const [sel, setSel] = useState<string | null>(null);
   const [guideKind, setGuideKind] = useState<'toxina' | 'relleno' | 'no'>('toxina');
+  const [bodyMode, setBodyMode] = useState<BodyMode | 'no'>('extraer');
   const selected = points.find(p => p.id === sel) || null;
   const edit = selected || brush;
   const totals = useMemo(() => pointTotals(points), [points]);
@@ -108,19 +113,26 @@ export const FaceMap: React.FC<{
     setBrush(b => ({ ...b, ...ch }));
   };
   const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) < 1.8;
-  const guide: GuidePoint[] = guideKind !== 'no' && hasGuide(view)
-    ? FACE_GUIDE[guideKind].flatMap(z => z.pts.map(([x, y]) => ({ x, y, zone: z.zone, kind: guideKind as FacePointKind })))
-        .filter(g => !points.some(p => viewOf(p) === view && near(p, g)))
-    : [];
-  const fromGuide = (g: GuidePoint) => {
+  const guide: GuidePoint[] = isBody
+    ? (bodyMode !== 'no' ? (BODY_GUIDE[bodyMode][view] || []).flatMap(z => z.areas.map(([x, y, rx, ry]) => ({ x, y, rx, ry, zone: z.zone, kind: BODY_MODE_KIND[bodyMode] }))) : [])
+    : guideKind !== 'no' && hasGuide(view)
+      ? FACE_GUIDE[guideKind].flatMap(z => z.pts.map(([x, y]) => ({ x, y, zone: z.zone, kind: guideKind as FacePointKind })))
+          .filter(g => !points.some(p => viewOf(p) === view && near(p, g)))
+      : [];
+  const inArea = (x: number, y: number) => guide.find(g => g.rx && ((x - g.x) / g.rx) ** 2 + ((y - g.y) / (g.ry || g.rx)) ** 2 <= 1);
+  const fromGuide = (g: GuidePoint) => addAt(g, g.x, g.y);
+  const addAt = (g: GuidePoint, x: number, y: number) => {
     setSel(null);
-    const same = [...points].reverse().find(p => p.kind === g.kind);
-    const kind = brush.kind === g.kind ? brush : same ? { kind: g.kind, product: same.product, dose: same.dose, lot: same.lot } : { kind: g.kind, product: '', dose: '', lot: '' };
+    const region = (v: string) => v.startsWith('cuerpo');
+    const same = [...points].reverse().find(p => p.kind === g.kind && region(viewOf(p)) === isBody);
+    const kind = same ? { kind: g.kind, product: same.product, dose: same.dose, lot: same.lot } : { kind: g.kind, product: isBody ? (g.kind === 'otro' ? 'Liposucción' : 'Injerto de grasa') : '', dose: '', lot: '' };
     setBrush(kind);
-    onChange([...points, { id: pid(), x: g.x, y: g.y, view, ...kind, zone: g.zone }]);
+    onChange([...points, { id: pid(), x, y, view, ...kind, zone: g.zone }]);
   };
   const place = (x: number, y: number) => {
     if (sel) { setSel(null); return; }
+    const a = isBody ? inArea(x, y) : undefined;
+    if (a) { addAt(a, x, y); return; }
     onChange([...points, { id: pid(), x, y, view, ...brush }]);
   };
   const pill = (on: boolean) => `h-10 px-3.5 rounded-full text-sm font-bold ring-1 whitespace-nowrap ${on ? 'bg-night-900 text-white ring-night-900' : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'}`;
@@ -144,6 +156,16 @@ export const FaceMap: React.FC<{
         </div>
       )}
 
+      {isBody && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-bold text-slate-500 mr-1">Áreas:</span>
+          {([['extraer', 'Extraer grasa'], ['injertar', 'Injertar grasa'], ['no', 'Ocultar']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setBodyMode(k)}
+              className={`h-9 px-3 rounded-full text-xs font-bold ring-1 ${bodyMode === k ? 'text-white ring-transparent' : 'bg-white text-slate-700 ring-slate-200'}`}
+              style={bodyMode === k ? { background: k === 'no' ? '#0f2347' : KIND_COLOR[BODY_MODE_KIND[k]] } : undefined}>{l}</button>
+          ))}
+        </div>
+      )}
       {hasGuide(view) && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-bold text-slate-500 mr-1">Puntos guía:</span>
@@ -159,7 +181,7 @@ export const FaceMap: React.FC<{
         <div className="relative rounded-2xl bg-white ring-1 ring-slate-200 p-2 select-none" data-testid="face-map">
           <AnatomyView view={view} points={points} selected={sel} onPick={id => setSel(s => (s === id ? null : id))} onPlace={place}
             className={isBody ? 'mx-auto max-w-[260px]' : 'mx-auto max-w-[340px]'} dot={isBody ? 10 : 13} guide={guide} onGuide={fromGuide} />
-          {countIn(v => v === view) === 0 && <div className="absolute inset-x-0 bottom-3 text-center text-xs font-semibold text-slate-500 pointer-events-none">{guide.length ? 'Tocá un punto guía o donde aplicaste' : 'Tocá donde aplicaste'}</div>}
+          {countIn(v => v === view) === 0 && <div className="absolute inset-x-0 bottom-3 text-center text-xs font-semibold text-slate-500 pointer-events-none">{!guide.length ? 'Tocá donde aplicaste' : isBody ? 'Tocá dentro del área tratada' : 'Tocá un punto guía o donde aplicaste'}</div>}
         </div>
 
         <div className="space-y-3">
