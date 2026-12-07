@@ -3,8 +3,9 @@ import { LogoMark } from './components/Logo';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
-  Wallet, BarChart3, House, Ellipsis, X as XIcon,
+  Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
 } from 'lucide-react';
+import { formatGs } from './config/practice';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
 import { ClinicalApp } from './components/ClinicalApp';
@@ -125,6 +126,17 @@ function doctorShortName(full: string): string {
   return title ? `${title} ${last}` : parts[0];
 }
 
+const MODULE_TITLES: Record<string, string> = {
+  home: 'Inicio', clinical: 'Pacientes', agenda: 'Agenda', hospital: 'Internación', occupational: 'Salud laboral',
+  billing: 'Cobros de seguros', cash: 'Caja', stats: 'Estadísticas',
+};
+
+/** "Dra. Laura Benítez" -> "LB". */
+function initials(full: string): string {
+  const parts = String(full || '').replace(/^(dr|dra)\.?\s+/i, '').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || 'Dr';
+}
+
 function ddmmyyyy(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
@@ -132,17 +144,39 @@ function ddmmyyyy(d = new Date()): string {
 
 function homeStats(patients: Patient[]) {
   const today = ddmmyyyy();
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const yesterday = ddmmyyyy(y);
   const monthSuffix = today.slice(2); // "/mm/aaaa"
-  let consultsToday = 0;
+  let consultsToday = 0, consultsYesterday = 0, paidToday = 0, paidYesterday = 0;
   let activeAdmissions = 0;
   let occupationalMonth = 0;
   for (const p of patients) {
-    for (const c of p.history || []) if (c.date === today) consultsToday++;
+    for (const c of p.history || []) {
+      const cobrado = c.paysLater ? 0 : Number(c.costTotal) || 0;
+      if (c.date === today) { consultsToday++; paidToday += cobrado; }
+      else if (c.date === yesterday) { consultsYesterday++; paidYesterday += cobrado; }
+    }
     for (const a of p.admissions || []) if (a.status === 'active') activeAdmissions++;
     for (const o of p.occupationalHistory || []) if (String(o.date || '').endsWith(monthSuffix)) occupationalMonth++;
   }
-  return { consultsToday, activeAdmissions, occupationalMonth };
+  return { consultsToday, consultsYesterday, paidToday, paidYesterday, activeAdmissions, occupationalMonth };
 }
+
+/** Cambio frente a ayer, para las tarjetas de números: "+20% vs. ayer". */
+function delta(now: number, before: number): { text: string; up: boolean } | null {
+  if (!before && !now) return null;
+  if (!before) return { text: 'nuevo hoy', up: true };
+  const pct = Math.round(((now - before) / before) * 100);
+  return { text: `${pct > 0 ? '+' : ''}${pct}% vs. ayer`, up: pct >= 0 };
+}
+
+const APPT_STATUS: Record<string, { label: string; cls: string }> = {
+  pendiente: { label: 'Pendiente', cls: 'bg-amber-50 text-amber-700' },
+  confirmado: { label: 'Confirmado', cls: 'bg-emerald-50 text-emerald-700' },
+  atendido: { label: 'Atendido', cls: 'bg-teal-50 text-teal-800' },
+  'no-vino': { label: 'No vino', cls: 'bg-red-50 text-red-700' },
+  cancelado: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-500' },
+};
 
 /** Si este equipo es de la secretaria, abre su versión (agenda, pacientes y cobros); si no, la del médico. */
 export default function App() {
@@ -214,7 +248,7 @@ function DoctorApp() {
     window.addEventListener('careapp:open-settings', h);
     return () => window.removeEventListener('careapp:open-settings', h);
   }, []);
-  const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number }>({ n: 0 });
+  const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean }>({ n: 0 });
   const [hospitalFocus, setHospitalFocus] = useState<HospitalFocus | null>(null);
   const [hospitalKey, setHospitalKey] = useState(0);
   const openHospital = useCallback((f?: HospitalFocus) => {
@@ -634,28 +668,27 @@ function DoctorApp() {
 
   const stats = homeStats(patients);
   const todayIso = isoDay();
-  const apptsToday = appointments.filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado').length;
+  const todayAppts = appointments
+    .filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado')
+    .sort((x, y) => (x.time || '99').localeCompare(y.time || '99') || (x.order || 0) - (y.order || 0));
+  const apptsToday = todayAppts.length;
 
   return (
     <DoctorContext.Provider value={settings}>
-      <div className="min-h-screen bg-[#f4f6f8] flex flex-col font-sans">
-        <header className="bg-white/95 backdrop-blur text-slate-900 border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2">
-          <button onClick={() => setActiveModule('home')} className="flex items-center gap-2.5 text-left">
-            <LogoMark size={36} />
-            <div>
-              <span className="font-display font-extrabold text-[15px] block leading-none">CareApp</span>
-              <span className="text-[11px] text-slate-500">
-                {settings.name}{settings.license ? ` · ${licenseText(settings.license, true)}` : ''}
-              </span>
-            </div>
+      <div className="min-h-screen bg-[#f5f7fb] flex flex-col font-sans sm:pl-[76px] lg:pl-60">
+        {/* Tablet y PC: menú lateral azul noche (en tablet solo íconos). En el celular, barra de abajo. */}
+        <aside className="hidden sm:flex fixed inset-y-0 left-0 z-40 w-[76px] lg:w-60 bg-night-900 text-white flex-col print:hidden" aria-label="Menú">
+          <button onClick={() => setActiveModule('home')} className="flex items-center gap-3 px-4 lg:px-5 h-[72px] shrink-0 text-left">
+            <span className="h-11 w-11 shrink-0 rounded-2xl bg-white flex items-center justify-center shadow-sm"><LogoMark size={32} /></span>
+            <span className="hidden lg:block font-display font-extrabold text-lg tracking-tight">CareApp</span>
           </button>
-
-          <nav className="hidden sm:flex items-center gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto">
+          <nav className="flex-1 overflow-y-auto px-3 lg:px-3.5 py-2 flex flex-col gap-1">
             {([
-              ['clinical', 'Consultorio', Stethoscope],
+              ['home', 'Inicio', House],
+              ['clinical', 'Pacientes', Stethoscope],
               ['agenda', 'Agenda', CalendarDays],
-              ['occupational', 'Salud laboral', HardHat],
               ['hospital', 'Internación', BedDouble],
+              ['occupational', 'Salud laboral', HardHat],
               ['billing', 'Cobros', Receipt],
               ['cash', 'Caja', Wallet],
               ['stats', 'Estadísticas', BarChart3],
@@ -663,29 +696,49 @@ function DoctorApp() {
               <button
                 key={key}
                 onClick={() => (key === 'hospital' ? openHospital() : setActiveModule(key))}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition ${activeModule === key ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                title={label}
+                className={`h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold transition ${activeModule === key ? 'bg-teal-600 text-white shadow-lg shadow-black/20' : 'text-slate-300 hover:bg-white/10 hover:text-white'}`}
               >
-                <Icon size={14} /> {label}
+                <Icon size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">{label}</span>
               </button>
             ))}
           </nav>
+          <div className="px-3 lg:px-3.5 pb-4 pt-2 border-t border-white/10 flex flex-col gap-1">
+            <button onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }} title="Configuración" className="h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
+              <Settings size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Configuración</span>
+            </button>
+            <div className="flex items-center gap-3 px-1 lg:px-2 pt-2" title={settings.name}>
+              <span className="h-10 w-10 mx-auto lg:mx-0 shrink-0 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold">{initials(settings.name)}</span>
+              <span className="hidden lg:block min-w-0">
+                <span className="block text-sm font-semibold truncate">{doctorShortName(settings.name) || 'Mi consultorio'}</span>
+                <span className="block text-[11px] text-slate-400 truncate">{settings.specialty || workplaceName}</span>
+              </span>
+            </div>
+          </div>
+        </aside>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium max-w-full">
+        <header className="bg-white/95 backdrop-blur text-slate-900 border-b border-slate-200/80 px-3.5 sm:px-6 py-2.5 sticky top-0 z-30 flex items-center justify-between gap-2">
+          <button onClick={() => setActiveModule('home')} className="sm:hidden flex items-center gap-2.5 text-left min-w-0">
+            <LogoMark size={34} />
+            <span className="font-display font-extrabold text-[16px] leading-none">CareApp</span>
+          </button>
+          <span className="hidden sm:block font-display font-bold text-slate-900 text-[15px]">{MODULE_TITLES[activeModule]}</span>
+
+          <div className="flex items-center gap-x-3 gap-y-1.5 text-xs font-medium min-w-0">
+            <span className="hidden md:contents">{saveBadge}{syncBadge}</span>
             <button
               onClick={() => setEntry('workplace')}
-              className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 max-w-[120px] sm:max-w-[200px]"
+              className="bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-2 rounded-full font-semibold flex items-center gap-1.5 max-w-[150px] sm:max-w-[220px]"
               title="Cambiar el lugar de trabajo de hoy (membrete y firma)"
             >
               <MapPin size={14} className="shrink-0" /> <span className="truncate">{workplaceName}</span>
             </button>
-            <span className="hidden sm:contents">{saveBadge}{syncBadge}</span>
             <button
               onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }}
-              className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5"
-              title="Datos del médico, logo, firma y respaldos"
+              className="sm:hidden bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 w-9 rounded-full flex items-center justify-center"
               aria-label="Configuración"
             >
-              <Settings size={14} /> <span className="hidden sm:inline">Configuración</span>
+              <Settings size={16} />
             </button>
           </div>
         </header>
@@ -718,11 +771,11 @@ function DoctorApp() {
 
         <main className="flex-1 pb-20 sm:pb-0">
           {activeModule === 'home' && (
-            <div className="max-w-5xl mx-auto w-full px-4 py-8 md:py-12 flex flex-col gap-6">
+            <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 md:py-10 flex flex-col gap-6">
               <div>
-                <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900">{greeting()}{doctorShortName(settings.name) ? `, ${doctorShortName(settings.name)}` : ''}</h1>
-                <p className="text-sm text-slate-500 mt-1 first-letter:uppercase">
-                  {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'} · {syncStatus.state === 'ok' || syncStatus.state === 'syncing' || syncStatus.state === 'offline' ? `sincronizado con Google Drive` : 'guardado en este equipo'}
+                <h1 className="text-3xl md:text-4xl font-extrabold text-night-900">{greeting()}{doctorShortName(settings.name) ? `, ${doctorShortName(settings.name)}` : ''}</h1>
+                <p className="text-sm md:text-base text-slate-500 mt-1.5 first-letter:uppercase">
+                  {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'}
                 </p>
               </div>
 
@@ -737,16 +790,24 @@ function DoctorApp() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
                 {[
-                  { n: apptsToday, label: apptsToday === 1 ? 'turno hoy' : 'turnos hoy', go: () => setActiveModule('agenda') },
-                  { n: stats.consultsToday, label: 'consultas hoy', go: () => setActiveModule('clinical') },
-                  { n: stats.activeAdmissions, label: stats.activeAdmissions === 1 ? 'internado' : 'internados', go: () => openHospital() },
-                  { n: stats.occupationalMonth, label: 'laborales este mes', go: () => setActiveModule('occupational') },
+                  { n: String(apptsToday), label: 'Turnos hoy', Icon: CalendarDays, d: null, go: () => setActiveModule('agenda') },
+                  { n: String(stats.consultsToday), label: 'Atendidos hoy', Icon: Stethoscope, d: delta(stats.consultsToday, stats.consultsYesterday), go: () => setActiveModule('clinical') },
+                  { n: String(stats.activeAdmissions), label: 'Internados', Icon: BedDouble, d: null, go: () => openHospital() },
+                  { n: formatGs(stats.paidToday), label: 'Cobrado hoy', Icon: Wallet, d: delta(stats.paidToday, stats.paidYesterday), go: () => setActiveModule('cash') },
                 ].map(s => (
-                  <button key={s.label} onClick={s.go} className="text-left bg-teal-50 hover:bg-teal-100/70 rounded-2xl px-4 py-3 transition">
-                    <b className="block font-display text-2xl md:text-3xl font-extrabold text-teal-700 tabular-nums">{s.n}</b>
-                    <span className="text-xs text-slate-600">{s.label}</span>
+                  <button key={s.label} onClick={s.go} className="text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-300 transition flex flex-col gap-2 min-w-0">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs md:text-[13px] font-semibold text-slate-500">{s.label}</span>
+                      <span className="h-8 w-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0"><s.Icon size={17} /></span>
+                    </span>
+                    <b className="block font-display text-xl sm:text-2xl md:text-[28px] leading-tight font-extrabold text-night-900 tabular-nums truncate">{s.n}</b>
+                    {s.d ? (
+                      <span className={`text-[11px] md:text-xs font-semibold flex items-center gap-1 ${s.d.up ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {s.d.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />} {s.d.text}
+                      </span>
+                    ) : <span className="text-[11px] md:text-xs text-slate-400">Ver</span>}
                   </button>
                 ))}
               </div>
@@ -774,30 +835,80 @@ function DoctorApp() {
                 </div>
               )}
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid lg:grid-cols-[1.6fr_1fr] gap-4 md:gap-5">
+                <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0">
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-lg font-bold text-night-900">Agenda de hoy</h2>
+                    <button onClick={() => setActiveModule('agenda')} className="text-sm font-semibold text-teal-700 flex items-center gap-1">Ver agenda <ArrowRight size={15} /></button>
+                  </div>
+                  {todayAppts.length === 0 ? (
+                    <div className="py-8 text-center text-sm text-slate-500 flex flex-col items-center gap-3">
+                      <CalendarDays size={30} className="text-slate-300" />
+                      No hay turnos para hoy.
+                      <button onClick={() => setActiveModule('agenda')} className="bg-teal-600 hover:bg-teal-800 text-white text-sm font-bold rounded-full px-5 py-2.5 flex items-center gap-2"><CalendarPlus size={16} /> Dar un turno</button>
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-slate-100">
+                      {todayAppts.slice(0, 7).map(a => (
+                        <li key={a.id}>
+                          <button
+                            onClick={() => (a.patientId ? (setClinicalFocus(f => ({ id: a.patientId, n: f.n + 1 })), setActiveModule('clinical')) : setActiveModule('agenda'))}
+                            className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-slate-50 rounded-xl px-1.5"
+                          >
+                            <span className="w-12 shrink-0 text-sm font-bold text-slate-700 tabular-nums">{a.time || `#${a.order ?? ''}`}</span>
+                            <span className="h-9 w-9 shrink-0 rounded-full bg-teal-50 text-teal-800 text-xs font-bold flex items-center justify-center">{initials(a.name)}</span>
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-sm font-semibold text-slate-900 truncate">{a.name}</span>
+                              <span className="block text-xs text-slate-500">{a.visitType === 'control' ? 'Control' : 'Consulta'}</span>
+                            </span>
+                            <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 ${APPT_STATUS[a.status]?.cls || ''}`}>{APPT_STATUS[a.status]?.label || a.status}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70">
+                  <h2 className="text-lg font-bold text-night-900 mb-3">Accesos rápidos</h2>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { label: 'Nuevo paciente', Icon: UserPlus, go: () => { setClinicalFocus(f => ({ n: f.n + 1, create: true })); setActiveModule('clinical'); } },
+                      { label: 'Dar turno', Icon: CalendarPlus, go: () => setActiveModule('agenda') },
+                      { label: 'Buscar paciente', Icon: Search, go: () => { setClinicalFocus(f => ({ n: f.n + 1 })); setActiveModule('clinical'); } },
+                      { label: 'Internados', Icon: BedDouble, go: () => openHospital() },
+                    ].map(q => (
+                      <button key={q.label} onClick={q.go} className="h-28 md:h-32 rounded-2xl ring-1 ring-slate-200 hover:ring-teal-500 hover:bg-teal-50/60 transition flex flex-col items-center justify-center gap-2 text-center px-2">
+                        <span className="h-11 w-11 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-600/25"><q.Icon size={21} /></span>
+                        <span className="text-[13px] font-semibold text-slate-800 leading-tight">{q.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
                 {[
-                  { title: 'Consultorio', desc: 'Fichas, consulta con signos vitales y CIE-10, recetas, estudios e historia clínica.', Icon: HeartPulse, go: () => setActiveModule('clinical') },
-                  { title: 'Salud laboral', desc: 'Evaluaciones por empresa, nómina desde Excel y certificado de aptitud.', Icon: HardHat, go: () => setActiveModule('occupational') },
-                  { title: 'Internación', desc: 'Evolución diaria, indicaciones, alta, epicrisis y pre-quirúrgico.', Icon: BedDouble, go: () => openHospital() },
-                  { title: 'Agenda', desc: 'Turnos con hora o por orden de llegada, horarios por lugar y recordatorio por WhatsApp.', Icon: CalendarDays, go: () => setActiveModule('agenda') },
-                  { title: 'Cobros de seguros', desc: 'Planillas por seguro y lugar: lo pendiente y lo cobrado, en Excel o impreso.', Icon: Receipt, go: () => setActiveModule('billing') },
-                  { title: 'Estudios científicos', desc: settings.researchMode ? 'Su estudio: pregunta, quiénes entran, qué datos junta y ética. Base anónima en Excel (PAC-001).' : 'Desactivado. Tóquelo si quiere hacer estudios con sus pacientes.', Icon: FlaskConical, go: () => (settings.researchMode ? setShowPlan(true) : setAskResearch(true)) },
+                  { title: 'Consultorio', desc: 'Fichas, consultas y recetas', Icon: HeartPulse, go: () => setActiveModule('clinical') },
+                  { title: 'Agenda', desc: 'Turnos y recordatorios', Icon: CalendarDays, go: () => setActiveModule('agenda') },
+                  { title: 'Internación', desc: 'Evolución, alta y pre-quirúrgico', Icon: BedDouble, go: () => openHospital() },
+                  { title: 'Salud laboral', desc: 'Empresas y aptitud', Icon: HardHat, go: () => setActiveModule('occupational') },
+                  { title: 'Cobros de seguros', desc: 'Pendiente y cobrado', Icon: Receipt, go: () => setActiveModule('billing') },
+                  { title: 'Estudios científicos', desc: settings.researchMode ? 'Su estudio y base anónima' : 'Desactivado', Icon: FlaskConical, go: () => (settings.researchMode ? setShowPlan(true) : setAskResearch(true)) },
                 ].map(m => (
                   <button
                     key={m.title}
                     onClick={m.go}
-                    className="text-left bg-white border border-slate-200 hover:border-teal-600 hover:shadow-md rounded-2xl p-5 transition flex flex-col gap-3 group"
+                    className="text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-500 transition flex items-center gap-3 md:gap-4 group min-w-0"
                   >
-                    <div className="h-11 w-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center group-hover:bg-teal-700 group-hover:text-white transition">
-                      <m.Icon size={24} />
-                    </div>
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-900">{m.title}</h2>
-                      <p className="text-[13px] text-slate-600 leading-relaxed mt-1">{m.desc}</p>
-                    </div>
-                    <span className="mt-auto pt-2 flex items-center gap-1.5 text-sm font-semibold text-teal-700">
-                      Entrar <ArrowRight size={16} />
+                    <span className="h-11 w-11 md:h-12 md:w-12 shrink-0 bg-teal-50 text-teal-700 rounded-2xl flex items-center justify-center group-hover:bg-teal-600 group-hover:text-white transition">
+                      <m.Icon size={22} />
                     </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] md:text-base font-bold text-night-900 leading-tight">{m.title}</span>
+                      <span className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">{m.desc}</span>
+                    </span>
+                    <ArrowRight size={18} className="hidden md:block text-slate-300 group-hover:text-teal-600 shrink-0" />
                   </button>
                 ))}
               </div>
@@ -805,7 +916,7 @@ function DoctorApp() {
           )}
 
           {activeModule === 'clinical' && (
-            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
+            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} initialNewPatient={clinicalFocus.create} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
           )}
 
           {activeModule === 'agenda' && (
@@ -925,7 +1036,7 @@ function ToastStack({ toasts }: { toasts: Array<{ id: number; message: string; t
         <div
           key={t.id}
           className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg shadow-xl text-white font-medium text-xs max-w-sm ${
-            t.type === 'error' ? 'bg-red-600' : t.type === 'success' ? 'bg-teal-600' : 'bg-slate-800'
+            t.type === 'error' ? 'bg-red-600' : t.type === 'success' ? 'bg-emerald-600' : 'bg-slate-800'
           }`}
         >
           {t.type === 'success' ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Brain, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -56,6 +56,7 @@ interface Props {
   notify: Notify;
   onOpenHospital?: (f?: HospitalFocus) => void;
   initialPatientId?: string; // abrir directamente la ficha (desde la agenda)
+  initialNewPatient?: boolean; // abrir directamente el formulario de paciente nuevo (desde el inicio)
 }
 
 // ---------------------------------------------------------------
@@ -353,13 +354,36 @@ const PatientFormModal: React.FC<{
 // Componente principal
 // ---------------------------------------------------------------
 
-export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId }) => {
+type PatientTabId = 'resumen' | 'consultas' | 'laboratorio' | 'seguimiento' | 'especialidad' | 'fotos' | 'estetica';
+
+/** "María Elena Benítez" -> "MB". */
+const patientInitials = (n: string) => {
+  const p = String(n || '').trim().split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+};
+
+export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId, initialNewPatient }) => {
   const profile = useDoctor();
+  /** Pestañas de la ficha: solo las que sirven para la especialidad del médico (o que ya tienen datos). */
+  const patientTabs = (pt: Patient) => {
+    const alive = <T extends { deleted?: boolean }>(l?: T[]) => (l || []).filter(x => !x.deleted).length;
+    const out: Array<{ id: PatientTabId; label: string; Icon: typeof History; count?: number }> = [
+      { id: 'resumen', label: 'Resumen', Icon: ClipboardList },
+      { id: 'consultas', label: 'Consultas', Icon: History, count: pt.history.length },
+    ];
+    if (showsPanel(profile, 'labs') || (pt.labResults || []).length > 0) out.push({ id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, count: (pt.labResults || []).length });
+    if (showsPanel(profile, 'programs') || (pt.followups || []).length > 0) out.push({ id: 'seguimiento', label: 'Seguimiento', Icon: Activity });
+    if (showsPanel(profile, 'spec') || alive(pt.specForms) > 0) out.push({ id: 'especialidad', label: 'Especialidad', Icon: Stethoscope, count: alive(pt.specForms) });
+    out.push({ id: 'fotos', label: 'Fotos y estudios', Icon: Camera, count: alive(pt.attachments) });
+    if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
+    return out;
+  };
   const [showPapers, setShowPapers] = useState(false);
   const [view, setView] = useState<'home' | 'patient' | 'consult'>(initialPatientId ? 'patient' : 'home');
+  const [patientTab, setPatientTab] = useState<PatientTabId>('resumen');
   const [selectedId, setSelectedId] = useState<string | null>(initialPatientId || null);
   const [search, setSearch] = useState('');
-  const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: false, patient: null });
+  const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: !!initialNewPatient && !licenseGate(patients.length, true), patient: null });
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
   const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab }>({ open: false, consultation: null, tab: 'prescription' });
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -789,10 +813,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <div className="max-w-5xl mx-auto p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between mb-5">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Stethoscope className="text-teal-600" size={22} /> Pacientes del consultorio</h2>
-            <p className="text-xs text-slate-500">{patients.length} paciente(s) registrados</p>
+            <h1 className="text-3xl font-extrabold text-night-900">Pacientes</h1>
+            <p className="text-sm text-slate-500 mt-1">{patients.length} paciente(s) registrados</p>
           </div>
-          <button onClick={() => { const why = licenseGate(patients.length, true); if (why) { notify(why, 'error'); return; } setFormModal({ open: true, patient: null }); }} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 self-start">
+          <button onClick={() => { const why = licenseGate(patients.length, true); if (why) { notify(why, 'error'); return; } setFormModal({ open: true, patient: null }); }} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 self-start shadow-md shadow-teal-600/25">
             <UserPlus size={18} /> Nuevo paciente
           </button>
         </div>
@@ -807,10 +831,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             <p className="text-sm">{patients.length === 0 ? 'Pulse "Nuevo paciente" para registrar el primero.' : 'Pruebe con otro nombre o C.I.'}</p>
           </div>
         ) : (
-          <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+          <div className="bg-white rounded-2xl shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 divide-y divide-slate-100 overflow-hidden">
             {filtered.map(p => (
-              <button key={p.id} onClick={() => { setSelectedId(p.id); setView('patient'); }} className="w-full text-left px-4 py-3 flex items-center justify-between hover:bg-teal-50/60 transition">
-                <div>
+              <button key={p.id} onClick={() => { setSelectedId(p.id); setPatientTab('resumen'); setView('patient'); }} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-teal-50/60 transition">
+                <span className="h-10 w-10 shrink-0 rounded-full bg-teal-50 text-teal-800 text-xs font-bold flex items-center justify-center">{patientInitials(p.fullName)}</span>
+                <div className="flex-1 min-w-0">
                   <div className="font-bold text-slate-900">{p.fullName}</div>
                   <div className="text-xs text-slate-500">
                     C.I. {p.id}{patientAgeLabel(p) ? ` · ${patientAgeLabel(p)} años` : ''} · {genderLabel(p.gender)}{p.phone ? ` · ${p.phone}` : ''}
@@ -834,32 +859,52 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
   // ---------- PERFIL DEL PACIENTE ----------
   if (view === 'patient') {
+    const tabs = patientTabs(patient);
+    const tab = tabs.some(t => t.id === patientTab) ? patientTab : 'resumen';
+    const last = patient.history[0];
+    const card = 'bg-white rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70';
     return (
-      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
-        <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Volver a pacientes</button>
+      <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
+        <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Pacientes</button>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900">{patient.fullName}</h2>
-              <p className="text-sm text-slate-600">
-                C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}
-                {patient.birthDate ? ` · Nac. ${isoToDisplay(patient.birthDate)}` : ''}
-              </p>
-              {patient.phone && <p className="text-sm text-slate-600 flex items-center gap-1 mt-1"><Phone size={13} /> {patient.phone}</p>}
-              {patient.origin && <p className="text-sm text-slate-600">{patient.origin}</p>}
+        <div className={card}>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <span className="h-14 w-14 shrink-0 rounded-2xl bg-teal-50 text-teal-800 font-display font-extrabold text-lg flex items-center justify-center">{patientInitials(patient.fullName)}</span>
+              <div className="min-w-0">
+                <h1 className="text-2xl sm:text-[28px] leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
+                <p className="text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+                  <span>C.I. {patient.id}</span>
+                  {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
+                  <span>{genderLabel(patient.gender)}</span>
+                  {patient.phone && <span className="flex items-center gap-1"><Phone size={13} /> {patient.phone}</span>}
+                </p>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button onClick={() => setFormModal({ open: true, patient })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
-              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Imprimir historia clínica</button>
-              <button onClick={() => setShowPapers(true)} className="px-3 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1" title="Mi plan de salud, metas y remedios, evolución, derivación a nefrología"><Printer size={14} /> Papeles para el paciente</button>
-              <button onClick={() => deletePatient(patient)} className="px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-bold flex items-center gap-1 hover:bg-red-50"><Trash2 size={14} /> Eliminar</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
+              <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución, derivación a nefrología"><FileText size={16} /> Papeles</button>
+              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={17} /></button>
+              <button onClick={() => setFormModal({ open: true, patient })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Editar datos" aria-label="Editar datos"><Pencil size={17} /></button>
+              <button onClick={() => deletePatient(patient)} className="h-11 w-11 rounded-full ring-1 ring-red-100 hover:bg-red-50 text-red-500 flex items-center justify-center" title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={17} /></button>
             </div>
           </div>
           {patient.allergies && (
-            <div className="mt-3 bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
+            <div className="mt-4 bg-red-50 text-red-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
           )}
 
+
+          <div className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 border-b border-slate-100 flex gap-1 overflow-x-auto" role="tablist">
+            {tabs.map(t => (
+              <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setPatientTab(t.id)}
+                className={`shrink-0 px-3.5 py-2.5 text-sm font-semibold border-b-2 -mb-px transition flex items-center gap-1.5 ${tab === t.id ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
+                <t.Icon size={16} /> {t.label}{t.count ? <span className={`text-[11px] rounded-full px-1.5 ${tab === t.id ? 'bg-teal-50' : 'bg-slate-100'}`}>{t.count}</span> : null}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'resumen' && (
+            <div className="pt-1">
           {((patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length) > 0 && (
             <div className="mt-3 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs text-indigo-950 space-y-1">
               <div className="font-bold">Internaciones, urgencias y pre-quirúrgicos</div>
@@ -901,30 +946,46 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               </ul>
             </div>
           )}
+              {!patient.allergies && !patient.antecedents && patient.structuredAntecedents.length === 0 && (patient.admissions || []).length === 0 && (
+                <p className="mt-4 text-sm text-slate-500">Sin alergias ni antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
+              )}
+            </div>
+          )}
         </div>
 
-        {(showsPanel(profile, 'labs') || (patient.labResults || []).length > 0) && (
-          <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />
+        {tab === 'resumen' && (
+          <div className={card}>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-lg font-bold text-night-900">Última consulta</h2>
+              {patient.history.length > 1 && <button onClick={() => setPatientTab('consultas')} className="text-sm font-semibold text-teal-700 flex items-center gap-1">Ver todas ({patient.history.length}) <ChevronRight size={16} /></button>}
+            </div>
+            {last ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="bg-night-900 text-white font-mono text-xs font-bold px-2.5 py-1 rounded-full">{last.date}</span>
+                  <div className="flex gap-2">
+                    <button onClick={() => setPrintState({ open: true, consultation: last, tab: 'prescription' })} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Receta</button>
+                    <button onClick={() => startConsult(last)} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
+                  </div>
+                </div>
+                <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} /></div>
+              </>
+            ) : (
+              <div className="text-center py-8 text-slate-500 text-sm flex flex-col items-center gap-3">
+                Sin consultas registradas.
+                <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-2.5 rounded-full text-sm font-bold flex items-center gap-2"><Plus size={16} /> Primera consulta</button>
+              </div>
+            )}
+          </div>
         )}
 
-        {(showsPanel(profile, 'programs') || (patient.followups || []).length > 0) && (
-          <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />
-        )}
+        {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />}
+        {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
+        {tab === 'especialidad' && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
+        {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />}
+        {tab === 'estetica' && <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />}
 
-        {showsPanel(profile, 'spec') && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
-        {!showsPanel(profile, 'spec') && (patient.specForms || []).some(r => !r.deleted) && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
-
-        <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />
-
-        {(showsPanel(profile, 'aesthetic') || (patient.aesthetic || []).some(r => !r.deleted)) && (
-          <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />
-        )}
-
-        <div className="flex justify-between items-center">
-          <h3 className="font-bold text-slate-900 flex items-center gap-2"><History size={18} className="text-teal-600" /> Consultas ({patient.history.length})</h3>
-          <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2"><Plus size={18} /> Nueva consulta</button>
-        </div>
-
+        {tab === 'consultas' && (<>
         {patient.history.length === 0 ? (
           <div className="text-center py-10 bg-white rounded-xl border border-dashed border-slate-300 text-slate-500 text-sm">Sin consultas registradas.</div>
         ) : (
@@ -946,6 +1007,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             ))}
           </div>
         )}
+        </>)}
         {patientForm}
         {printModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}

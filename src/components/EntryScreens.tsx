@@ -24,7 +24,7 @@ export const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
 );
 
 export const Screen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="min-h-screen bg-[#f4f6f8] flex items-center justify-center px-4 py-10">
+  <div className="min-h-screen bg-[#f5f7fb] flex items-center justify-center px-4 py-10">
     <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-sm p-7 flex flex-col gap-6">{children}</div>
   </div>
 );
@@ -410,7 +410,7 @@ export const WorkplaceScreen: React.FC<{
   const today = new Date().toLocaleDateString(appLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    <div className="min-h-screen bg-[#f4f6f8]">
+    <div className="min-h-screen bg-[#f5f7fb]">
       <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3">
         <Brand />
         <button onClick={onSignOut} className="text-xs font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1.5">
