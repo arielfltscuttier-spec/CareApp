@@ -5,11 +5,12 @@ import type { DoctorProfile } from '../../config/doctor';
 import { AESTHETIC_CONSENT, AESTHETIC_QUESTIONS, AESTHETIC_TEXT, AestheticRecord, FILLER_REGIONS, TOXIN_REGIONS } from '../../types/aesthetic';
 import { DocFooter, DocHeader } from './DocParts';
 import { isoToDisplay } from '../../utils/format';
+import { FacePoints, KIND_COLOR, pointTotals } from '../FaceMap';
 
 const stroke = { fill: 'none', stroke: '#222', strokeWidth: 1.3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
 
 /** Cara femenina de frente, en línea, para marcar a mano (dibujo propio). */
-export const FaceFemale: React.FC<{ className?: string }> = ({ className }) => (
+export const FaceFemale: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => (
   <svg viewBox="0 0 200 240" className={className} aria-label="Rostro femenino">
     <g {...stroke}>
       <path d="M100 30 C60 30 45 70 47 110 C49 150 65 185 100 205 C135 185 151 150 153 110 C155 70 140 30 100 30 Z" />
@@ -32,11 +33,12 @@ export const FaceFemale: React.FC<{ className?: string }> = ({ className }) => (
       <path d="M80 196 L77 236" />
       <path d="M120 196 L123 236" />
     </g>
+    {children}
   </svg>
 );
 
 /** Cara masculina de frente, en línea, para marcar a mano (dibujo propio). */
-export const FaceMale: React.FC<{ className?: string }> = ({ className }) => (
+export const FaceMale: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => (
   <svg viewBox="0 0 200 240" className={className} aria-label="Rostro masculino">
     <g {...stroke}>
       <path d="M100 32 C62 32 50 65 50 105 C50 140 56 170 70 188 C80 200 90 206 100 206 C110 206 120 200 130 188 C144 170 150 140 150 105 C150 65 138 32 100 32 Z" />
@@ -57,6 +59,7 @@ export const FaceMale: React.FC<{ className?: string }> = ({ className }) => (
       <path d="M76 192 L72 236" />
       <path d="M124 192 L128 236" />
     </g>
+    {children}
   </svg>
 );
 
@@ -116,10 +119,30 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
 
           <div style={{ border: '1px solid #444', marginTop: 8, padding: '4px 6px', breakInside: 'avoid' }}>
             <div style={{ fontWeight: 800, fontSize: '8.5pt' }}>{T.clinical}</div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 30 }}>
-              <FaceFemale className="aes-face" />
-              <FaceMale className="aes-face" />
-            </div>
+            {(rec.points || []).length ? (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 24 }}>
+                {patient.gender === 'M'
+                  ? <FaceMale className="aes-face"><FacePoints points={rec.points || []} /></FaceMale>
+                  : <FaceFemale className="aes-face"><FacePoints points={rec.points || []} /></FaceFemale>}
+                <table style={{ borderCollapse: 'collapse', fontSize: '8pt' }}>
+                  <thead><tr><th style={head}>{T.product}</th><th style={head}>{pt ? 'Lote' : 'Lote'}</th><th style={head}>Total</th></tr></thead>
+                  <tbody>
+                    {pointTotals(rec.points || []).map((t, i) => (
+                      <tr key={i}>
+                        <td style={cell}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: KIND_COLOR[t.kind], marginRight: 4 }} />{t.product || t.kind}</td>
+                        <td style={cell}>{t.lot}</td>
+                        <td style={cell}>{t.total ? `${String(Math.round(t.total * 100) / 100).replace('.', ',')} ${t.unit}` : t.n}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 30 }}>
+                <FaceFemale className="aes-face" />
+                <FaceMale className="aes-face" />
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 0.55fr 1.1fr', gap: 6, marginTop: 8, alignItems: 'start' }}>
@@ -142,7 +165,7 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
             <div style={{ border: '1px solid #444', padding: 4 }}>
               <div style={{ fontWeight: 800, fontSize: '8.5pt' }}>{T.toxin}</div>
               <div style={{ fontSize: '8pt', margin: '2px 0 1px' }}><b>{T.applied}:</b> {rec.toxinDate ? isoToDisplay(rec.toxinDate) : '____/____/______'}</div>
-              <div style={{ fontSize: '8pt', margin: '0 0 3px' }}><b>{T.brand}:</b> {rec.toxinBrand || '______________________'}</div>
+              <div style={{ fontSize: '8pt', margin: '0 0 3px' }}><b>{T.brand}:</b> {rec.toxinBrand || '______________________'}{rec.toxinLot ? <> · <b>{pt ? 'Lote' : 'Lote'}:</b> {rec.toxinLot}</> : null}</div>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr><th style={head}>{T.region}</th><th style={head}>{T.units}</th></tr></thead>
                 <tbody>

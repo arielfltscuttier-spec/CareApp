@@ -6,6 +6,7 @@ import { isTouchDevice } from '../services/pdfShare';
 import { todayStr } from '../utils/format';
 import { logAccess } from '../services/accessLog';
 import { PhonePhotoQR } from './PhonePhotoQR';
+import { BeforeAfter } from './BeforeAfter';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 
@@ -42,6 +43,8 @@ export const AttachmentsPanel: React.FC<{
   const [viewer, setViewer] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
   const [qr, setQr] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const imgCount = all.filter(isImage).length;
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const latest = useRef(patient.attachments || []);
@@ -112,12 +115,14 @@ export const AttachmentsPanel: React.FC<{
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Paperclip size={16} className="text-teal-600" /> {title}{all.length ? <span className="text-xs font-semibold text-slate-500">({all.length})</span> : null}</h3>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => camRef.current?.click()} className="bg-teal-700 hover:bg-teal-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Camera size={15} /> {touch ? 'Tomar foto' : 'Foto'}</button>
+          {showAll && imgCount >= 2 && <button type="button" onClick={() => setCompare(true)} className="border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-xs font-bold">Antes y después</button>}
           {!touch && <button type="button" onClick={() => setQr(true)} className="bg-night-900 hover:bg-night-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Smartphone size={15} /> Foto con el celular</button>}
           <button type="button" onClick={() => fileRef.current?.click()} className="border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Paperclip size={15} /> Adjuntar archivo</button>
         </div>
         <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Tomar foto" onChange={e => { if (e.target.files) void add(e.target.files); e.target.value = ''; }} />
         <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.txt" multiple className="hidden" aria-label="Adjuntar archivo" onChange={e => { if (e.target.files) void add(e.target.files); e.target.value = ''; }} />
       </div>
+      {compare && <BeforeAfter patient={patient} onClose={() => setCompare(false)} />}
       {qr && <PhonePhotoQR patient={patient} onClose={() => setQr(false)} />}
       {!touch ? <p className="text-[11px] text-slate-500 -mt-1">También puede arrastrar archivos acá o pegar una captura con Ctrl+V.</p> : null}
 

@@ -20,7 +20,7 @@ function prevMonths(ym: string, n: number): string[] {
   });
 }
 
-interface Totals { atConsult: number; insurerPaid: number; insurerPending: number; other: number; expenses: number }
+interface Totals { atConsult: number; insurerPaid: number; insurerPending: number; other: number; expenses: number; aesthetic: number }
 
 /**
  * Caja del consultorio: lo que entró (consultas cobradas, seguros que pagaron y otros ingresos),
@@ -46,7 +46,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
   /** Totales por mes de todo lo que hay (para el gráfico y el mes elegido). */
   const byMonth = useMemo(() => {
     const m = new Map<string, Totals>();
-    const get = (k: string) => { if (!m.has(k)) m.set(k, { atConsult: 0, insurerPaid: 0, insurerPending: 0, other: 0, expenses: 0 }); return m.get(k)!; };
+    const get = (k: string) => { if (!m.has(k)) m.set(k, { atConsult: 0, insurerPaid: 0, insurerPending: 0, other: 0, expenses: 0, aesthetic: 0 }); return m.get(k)!; };
     for (const p of patients) for (const h of p.history || []) {
       if (!inPlace(h.placeId)) continue;
       const iso = ddmmToIso(h.date);
@@ -57,6 +57,14 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
       else if (h.paidAt) t.insurerPaid += amt;
       else t.insurerPending += amt;
     }
+    // Pagos de las fichas de estética (se cobran en el consultorio particular).
+    if (inPlace(PERSONAL_PLACE)) for (const p of patients) for (const r of p.aesthetic || []) {
+      if (r.deleted) continue;
+      for (const pg of r.payments || []) {
+        const amt = parseGs(pg.amount);
+        if (pg.date && amt) get(pg.date.slice(0, 7)).aesthetic += amt;
+      }
+    }
     for (const e of moves) {
       if (!movePlaceOk(e)) continue;
       const t = get(e.date.slice(0, 7));
@@ -66,8 +74,8 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patients, moves, place]);
 
-  const t = byMonth.get(month) || { atConsult: 0, insurerPaid: 0, insurerPending: 0, other: 0, expenses: 0 };
-  const income = t.atConsult + t.insurerPaid + t.other;
+  const t = byMonth.get(month) || { atConsult: 0, insurerPaid: 0, insurerPending: 0, other: 0, expenses: 0, aesthetic: 0 };
+  const income = t.atConsult + t.insurerPaid + t.other + t.aesthetic;
   const result = income - t.expenses;
   const last = prevMonths(month, 6);
   const monthMoves = moves.filter(e => e.date.startsWith(month) && movePlaceOk(e));
@@ -114,6 +122,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
     const resumen = [
       { Concepto: 'Cobrado en consulta', 'Monto (Gs.)': t.atConsult },
       { Concepto: 'Cobrado a seguros', 'Monto (Gs.)': t.insurerPaid },
+      { Concepto: 'Estética', 'Monto (Gs.)': t.aesthetic },
       { Concepto: 'Otros ingresos', 'Monto (Gs.)': t.other },
       { Concepto: 'TOTAL INGRESOS', 'Monto (Gs.)': income },
       { Concepto: 'TOTAL GASTOS', 'Monto (Gs.)': t.expenses },
@@ -128,6 +137,10 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
     }))).sort((a, b) => ddmmToIso(a.Fecha).localeCompare(ddmmToIso(b.Fecha)));
     const ws2 = XLSX.utils.json_to_sheet(consults); ws2['!cols'] = [{ wch: 11 }, { wch: 30 }, { wch: 24 }, { wch: 16 }, { wch: 14 }, { wch: 24 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'Consultas');
+    const aes = patients.flatMap(p => (p.aesthetic || []).filter(r => !r.deleted).flatMap(r => (r.payments || []).filter(pg => pg.date?.startsWith(month) && parseGs(pg.amount)).map(pg => ({
+      Fecha: ddmm(pg.date), Paciente: p.fullName, Procedimientos: r.plan.join(', '), 'Forma de pago': pg.method, 'Recibido por': pg.receivedBy, 'Monto (Gs.)': parseGs(pg.amount),
+    })))).sort((a, b) => a.Fecha.split('/').reverse().join('').localeCompare(b.Fecha.split('/').reverse().join('')));
+    if (aes.length) { const wsA = XLSX.utils.json_to_sheet(aes); wsA['!cols'] = [{ wch: 11 }, { wch: 30 }, { wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 14 }]; XLSX.utils.book_append_sheet(wb, wsA, 'Estética'); }
     const ws3 = XLSX.utils.json_to_sheet(monthMoves.map(e => ({ Fecha: ddmm(e.date), Tipo: e.kind === 'ingreso' ? 'Ingreso' : 'Gasto', Categoría: e.category, Detalle: e.description, Lugar: e.placeId ? placeName(profile, e.placeId) : 'General', 'Monto (Gs.)': e.amount })));
     ws3['!cols'] = [{ wch: 11 }, { wch: 8 }, { wch: 30 }, { wch: 34 }, { wch: 24 }, { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, ws3, 'Gastos y otros ingresos');
@@ -161,7 +174,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {tile('ingresos cobrados', income, 'bg-teal-50 text-teal-900', `consultas ${formatGs(t.atConsult)} · seguros ${formatGs(t.insurerPaid)}${t.other ? ` · otros ${formatGs(t.other)}` : ''}`)}
+        {tile('ingresos cobrados', income, 'bg-teal-50 text-teal-900', `consultas ${formatGs(t.atConsult)} · seguros ${formatGs(t.insurerPaid)}${t.aesthetic ? ` · estética ${formatGs(t.aesthetic)}` : ''}${t.other ? ` · otros ${formatGs(t.other)}` : ''}`)}
         {tile('gastos', t.expenses, 'bg-orange-50 text-orange-900', `${monthExpenses.length} gasto(s) cargado(s)`)}
         {tile(result >= 0 ? 'resultado (ganancia)' : 'resultado (pérdida)', result, result >= 0 ? 'bg-white border border-slate-200 text-slate-900' : 'bg-red-50 text-red-900', t.insurerPending ? `aparte, seguros por cobrar: ${formatGs(t.insurerPending)}` : undefined)}
       </div>
@@ -174,7 +187,7 @@ export const CashModule: React.FC<{ patients: Patient[]; notify: Notify }> = ({ 
             labels={last.map(monthLabel)}
             format={formatGs}
             series={[
-              { name: 'Ingresos cobrados', color: SERIES[0], values: last.map(k => { const x = byMonth.get(k); return x ? x.atConsult + x.insurerPaid + x.other : 0; }) },
+              { name: 'Ingresos cobrados', color: SERIES[0], values: last.map(k => { const x = byMonth.get(k); return x ? x.atConsult + x.insurerPaid + x.other + x.aesthetic : 0; }) },
               { name: 'Gastos', color: SERIES[1], values: last.map(k => byMonth.get(k)?.expenses || 0) },
             ]}
           />
