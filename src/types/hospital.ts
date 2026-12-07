@@ -177,6 +177,8 @@ export interface Admission {
   entryOrders?: DayOrders; // indicaciones del día de ingreso
   status: 'active' | 'discharged';
   discharge?: DischargeInfo;
+  fee?: number; // honorario de la internación (si no se carga: días × precio por día del seguro)
+  paidAt?: string; // aaaa-mm-dd en que se cobró la internación
   createdAt: string;
   editedAt?: string;
 }

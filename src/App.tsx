@@ -128,7 +128,7 @@ function doctorShortName(full: string): string {
 
 const MODULE_TITLES: Record<string, string> = {
   home: 'Inicio', clinical: 'Pacientes', agenda: 'Agenda', hospital: 'Internación', occupational: 'Salud laboral',
-  billing: 'Cobros de seguros', cash: 'Caja', stats: 'Estadísticas',
+  billing: 'Cobros', cash: 'Caja', stats: 'Estadísticas',
 };
 
 /** "Dra. Laura Benítez" -> "LB". */

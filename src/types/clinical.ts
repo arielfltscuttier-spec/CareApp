@@ -118,6 +118,7 @@ export interface Patient {
   baseline?: Baseline; // ficha basal para estadística (compartida entre consulta, internación y prequirúrgico)
   attachments?: Attachment[]; // fotos y estudios adjuntos (solo los datos; el archivo va aparte)
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
+  surgeries?: import('./surgery').Surgery[]; // cirugías en las que participó (para cobrar honorarios)
   labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
   targets?: import('../data/labs').PatientTargets; // metas propias del paciente (PA, HbA1c, LDL...)
   specForms?: import('../data/specialtyForms').SpecRecord[]; // fichas por especialidad (pediatría, gineco, cirugía, gastro)

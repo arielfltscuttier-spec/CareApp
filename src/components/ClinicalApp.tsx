@@ -41,6 +41,8 @@ import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
 import { tr } from '../i18n';
 import { showsPanel } from '../config/specialties';
+import { SurgeriesPanel } from './SurgeriesPanel';
+import type { Surgery } from '../types/surgery';
 import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
 import { PatientPapersModal } from './PatientPapers';
 import type { SpecRecord } from '../data/specialtyForms';
@@ -715,6 +717,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, targets: t, updatedAt: new Date().toISOString() } : p)));
   };
+  const saveSurgeries = (list: Surgery[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, surgeries: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveAesthetic = (list: AestheticRecord[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, aesthetic: list, updatedAt: new Date().toISOString() } : p)));
@@ -978,6 +984,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             )}
           </div>
         )}
+
+        {tab === 'resumen' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
 
         {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />}
         {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
