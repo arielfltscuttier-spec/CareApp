@@ -3,7 +3,7 @@ import { getCurrency } from '../i18n';
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  Coverage, DAY_SHORT, PlaceSettings, WorkSchedule, formatGs, newId, parseGs,
+  Coverage, DAY_SHORT, PlaceSettings, WorkSchedule, formatGs, newId,
 } from '../config/practice';
 
 const inputCls = 'w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 bg-white';

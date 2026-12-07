@@ -1,7 +1,6 @@
 import React from 'react';
-import { History, X, Calendar, Pill, Activity, Copy, Check, FileText, ChevronRight, AlertCircle, Heart } from 'lucide-react';
-import { Patient, ConsultationRecord } from '../types/clinical';
-import { OccupationalEvaluation } from '../types/occupational';
+import { History, X, Pill, FileText, Heart } from 'lucide-react';
+import { Patient } from '../types/clinical';
 
 interface WorkerClinicalHistoryDrawerProps {
   isOpen: boolean;

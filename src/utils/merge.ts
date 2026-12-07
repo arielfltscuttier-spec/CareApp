@@ -7,7 +7,7 @@ import type { Patient } from '../types/clinical';
  * (consultas, internaciones, etc.) se unen por id para no perder nada.
  */
 
-const LIST_FIELDS = ['history', 'occupationalHistory', 'admissions', 'preopEvaluations', 'urgencies', 'attachments', 'aesthetic', 'labResults', 'followups', 'specForms', 'surgeries', 'packages', 'intakes'] as const;
+const LIST_FIELDS = ['history', 'occupationalHistory', 'admissions', 'preopEvaluations', 'urgencies', 'attachments', 'aesthetic', 'labResults', 'followups', 'specForms', 'surgeries', 'packages', 'intakes', 'reviews'] as const;
 
 function stamp(item: any): string {
   return String(item?.editedAt || item?.lastEditedAt || item?.createdAt || '');

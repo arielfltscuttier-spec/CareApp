@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, BarChart3, X, ListChecks, TrendingUp, TrendingDown, Stethoscope, Users, ClipboardList } from 'lucide-react';
 import { AttendanceExportModal } from './AttendanceExportModal';
+import { ReviewsCard } from './BookingModals';
 import * as XLSX from 'xlsx';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
@@ -331,6 +332,8 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
               })()}
             </div>
           </div>
+
+          <ReviewsCard patients={patients} />
 
           <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0" data-testid="promedios">
             <div className="flex flex-wrap items-baseline gap-2 mb-3">

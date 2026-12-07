@@ -1,6 +1,6 @@
 import { formatGs } from '../config/practice';
 import React, { useState } from 'react';
-import { History, X, Calendar, Pill, Activity, ChevronDown, ChevronUp, Copy, Check, FileText } from 'lucide-react';
+import { History, X, Calendar, ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
 import { Patient, ConsultationRecord } from '../types/clinical';
 import { ConsultationSummary } from './ConsultationSummary';
 

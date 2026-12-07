@@ -6,7 +6,7 @@ import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import type { EvolutionSystems } from '../types/hospital';
 import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
 import { usePyDrugs } from '../data/drugsPy';
-import { BASE_DRUGS, PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
+import { PRESENTATIONS, STUDY_TYPES, BASE_CIE10 } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { DictateButton } from './DictateButton';
 

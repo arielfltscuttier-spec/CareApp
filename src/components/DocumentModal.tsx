@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, FolderDown, Link2, Loader2, MessageCircle, Paperclip, Printer, X } from 'lucide-react';
-import { copyText, downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp, SENT_FOLDER_NAME, textWithLink, uploadPdfLink, waLink } from '../services/pdfShare';
+import { copyText, downloadBlob, isTouchDevice, pdfFromSheets, sendPdfWhatsApp, textWithLink, uploadPdfLink, waLink } from '../services/pdfShare';
 import { hasValidToken, usesRedirectLogin } from '../services/googleAuth';
 import { tr } from '../i18n';
 import { logAccess } from '../services/accessLog';

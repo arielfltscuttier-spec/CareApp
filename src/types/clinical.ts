@@ -133,6 +133,7 @@ export interface Patient {
   source?: string;       // cómo conoció al médico (Instagram, recomendación…)
   packages?: import('./packages').SessionPackage[]; // paquetes de sesiones vendidos
   intakes?: import('../data/intake').IntakeRecord[]; // fichas previas que llenó el paciente
+  reviews?: import('../data/booking').PatientReview[]; // opiniones del paciente sobre la consulta
   infoEditedAt?: string; // última vez que se cambiaron los datos personales (nombre, teléfono…), para unir con la secretaria
 }
 

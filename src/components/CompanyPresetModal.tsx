@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, X, Plus, Trash2, Check, ShieldAlert } from 'lucide-react';
+import { Building2, X, Plus, Trash2, Check } from 'lucide-react';
 import { CompanyPreset } from '../types/occupational';
 
 interface CompanyPresetModalProps {
