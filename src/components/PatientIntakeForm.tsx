@@ -3,7 +3,7 @@ import { Check, ClipboardList, Copy, MessageCircle, PenLine, Send } from 'lucide
 import { CONDITIONS, PATIENT_SOURCES, answersLink, emptyAnswers } from '../data/intake';
 import type { IntakeAnswers } from '../data/intake';
 import { SignaturePad } from './SignaturePad';
-import { tr } from '../i18n';
+import { getLang, tr } from '../i18n';
 
 const input = 'w-full border border-slate-300 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
 const label = 'block text-sm font-bold text-slate-700 mb-1';
@@ -35,7 +35,11 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
     if (mode === 'tablet') { onSubmit?.(a); return; }
     const link = await answersLink(a);
     const first = doctor.trim() ? `${tr('Hola')} ${doctor.trim()}` : tr('Hola');
-    const text = `${first}, ${tr('soy')} ${a.name.trim()}. ${tr('Le mando mi ficha previa para la consulta')}:\n${link}`;
+    const b = a.booking;
+    const when = b ? `${new Date(`${b.date}T12:00:00`).toLocaleDateString(getLang() === 'pt' ? 'pt-BR' : 'es-PY', { weekday: 'long', day: 'numeric', month: 'numeric' })}${b.time ? ` ${tr('a las')} ${b.time}` : ` (${tr('por orden de llegada')})`}` : '';
+    const text = b
+      ? `${first}, ${tr('soy')} ${a.name.trim()}. ${tr('Quisiera un turno el')} ${when}, ${tr('en')} ${b.place}. ${tr('Le mando mi ficha')}:\n${link}`
+      : `${first}, ${tr('soy')} ${a.name.trim()}. ${tr('Le mando mi ficha previa para la consulta')}:\n${link}`;
     setDone({ link, text });
   };
 
@@ -45,6 +49,7 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
         <div className="w-16 h-16 mx-auto rounded-full bg-green-100 text-green-700 flex items-center justify-center"><Check size={34} /></div>
         <h2 className="text-2xl font-extrabold text-slate-900">¡Listo! Falta un paso</h2>
         <p className="text-slate-600">Toque el botón verde: se abre WhatsApp con el mensaje ya escrito. Solo pulse <b>enviar</b>.</p>
+        {a.booking ? <p className="text-sm text-slate-500">El consultorio le confirma el turno por WhatsApp.</p> : null}
         {doctorWhatsApp ? (
           <a href={`https://wa.me/${doctorWhatsApp}?text=${encodeURIComponent(done.text)}`} target="_blank" rel="noreferrer" className="w-full py-4 rounded-full bg-green-600 hover:bg-green-700 text-white text-lg font-extrabold flex items-center justify-center gap-2" data-testid="previa-enviar-wa">
             <MessageCircle size={22} /> Enviar al médico por WhatsApp
@@ -64,7 +69,7 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
     <div className="max-w-2xl mx-auto space-y-5" data-testid="ficha-previa">
       <div className="text-center space-y-1">
         <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center"><ClipboardList size={26} /></div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">Ficha antes de la consulta</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">{a.booking ? 'Sus datos para el turno' : 'Ficha antes de la consulta'}</h1>
         {doctor ? <p className="text-slate-600">Para {doctor}</p> : null}
         <p className="text-sm text-slate-500">Lleva unos 3 minutos. Lo que no sepa, déjelo en blanco.</p>
       </div>

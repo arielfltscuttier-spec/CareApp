@@ -30,6 +30,7 @@ export interface IntakeAnswers {
   source: string;
   accept: boolean;         // declara que es verdad y acepta que el médico guarde sus datos
   sign?: string;           // firma en pantalla (solo en la tablet del consultorio)
+  booking?: import('./booking').BookingRequest; // turno pedido desde el enlace de turnos
 }
 
 export interface IntakeRecord extends IntakeAnswers {
@@ -92,6 +93,9 @@ export async function encodeData(obj: unknown): Promise<string> {
   return 'j' + b64url(raw);
 }
 
+/** Versión sin comprimir y al instante (para enlaces cortos que se arman al tocar un botón). */
+export const encodeSync = (obj: unknown) => 'j' + b64url(new TextEncoder().encode(JSON.stringify(obj)));
+
 export async function decodeData<T>(s: string): Promise<T> {
   const kind = s[0], body = fromB64url(s.slice(1));
   const bytes = kind === 'z' ? await pipe(body, new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>) : body;
@@ -107,7 +111,7 @@ export const answersLink = async (a: IntakeAnswers) => {
 };
 
 /** Lee el enlace con el que se abrió la app. */
-export function hashParam(name: 'previa' | 'llego'): string | null {
+export function hashParam(name: 'previa' | 'llego' | 'turnos' | 'opinion' | 'opino'): string | null {
   const m = new RegExp(`[#&]${name}=([A-Za-z0-9_-]+)`).exec(window.location.hash || '');
   return m ? m[1] : null;
 }

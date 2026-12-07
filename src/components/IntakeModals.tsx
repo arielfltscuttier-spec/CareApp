@@ -72,6 +72,7 @@ const Row: React.FC<{ k: string; v?: string }> = ({ k, v }) => (v && v.trim() ? 
 /** Resumen de una ficha previa (en la revisión y en la ficha del paciente). */
 export const IntakeSummary: React.FC<{ a: IntakeAnswers }> = ({ a }) => (
   <div className="space-y-1.5">
+    {a.booking ? <Row k="Turno pedido" v={`${new Date(`${a.booking.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}${a.booking.time ? ` · ${a.booking.time}` : ' · por orden de llegada'} · ${a.booking.place}`} /> : null}
     <Row k="Nombre" v={a.name} />
     <Row k="Documento" v={a.ci} />
     <Row k="Nacimiento" v={a.birth ? isoToDisplay(a.birth) : ''} />

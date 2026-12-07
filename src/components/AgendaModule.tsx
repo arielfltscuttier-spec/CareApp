@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarDays, ChevronLeft, ChevronRight, Plus, X, Check, CheckCheck, UserX, Ban, MessageCircle, Pencil, FileText, Trash2, Settings2, Search, Clock, ListOrdered, BellRing,
-  ClipboardList, Video,
+  ClipboardList, Video, Link2, Star,
 } from 'lucide-react';
+import { BookingLinkModal } from './BookingModals';
+import { reviewLink } from '../data/booking';
+import { getLang } from '../i18n';
 import type { Patient } from '../types/clinical';
 import type { Appointment, AppointmentStatus } from '../types/agenda';
 import { useDoctor } from '../config/doctor';
@@ -101,6 +104,7 @@ export const AgendaModule: React.FC<{
   const setStatus = (a: Appointment, status: AppointmentStatus) => upsert({ ...a, status, editedAt: new Date().toISOString() });
   const markReminded = (a: Appointment) => upsert({ ...a, remindedAt: new Date().toISOString(), editedAt: new Date().toISOString() });
   const [reminders, setReminders] = useState<string | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
   const remove = (a: Appointment) => {
     upsert({ ...a, deleted: true, editedAt: new Date().toISOString() });
     notify('Turno borrado.', 'info');
@@ -290,6 +294,7 @@ export const AgendaModule: React.FC<{
           <p className="text-sm text-slate-500 first-letter:uppercase">{title}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button onClick={() => setLinkOpen(true)} className="border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5" data-testid="mi-enlace-turnos"><Link2 size={16} /> Mi enlace de turnos</button>
           <button onClick={() => setReminders(addDays(isoDay(), 1))} className="border border-green-600 text-green-700 hover:bg-green-50 font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><BellRing size={16} /> Recordar turnos de mañana</button>
           <button onClick={() => newAppt()} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><Plus size={16} /> Nuevo turno</button>
         </div>
@@ -331,6 +336,7 @@ export const AgendaModule: React.FC<{
           nextOrder={nextOrder}
         />
       ) : null}
+      {linkOpen ? <BookingLinkModal onClose={() => setLinkOpen(false)} notify={notify} /> : null}
       {reminders ? (
         <RemindersModal
           day={reminders}
@@ -442,6 +448,10 @@ const ApptRow: React.FC<{
           <a href={waLink(wa, reminderText(a, profile))} onClick={onReminded} target="_blank" rel="noreferrer" className={`${btn} ${a.remindedAt ? 'text-green-600' : ''} hover:text-green-700`} title="Recordar por WhatsApp" aria-label="Recordar por WhatsApp"><MessageCircle size={17} /></a>
         ) : null}
         {a.modality === 'telematica' && a.videoLink ? <a href={a.videoLink} target="_blank" rel="noreferrer" className={`${btn} text-indigo-600 hover:text-indigo-800`} title="Entrar a la videollamada" aria-label="Entrar a la videollamada"><Video size={17} /></a> : null}
+        {a.status === 'atendido' && wa ? (
+          <a href={waLink(wa, `${tr('Hola')} ${a.name.split(/\s+/)[0] || ''}, ${tr('gracias por venir a la consulta con')} ${profile.name}. ${tr('¿Nos cuenta en 1 minuto cómo le fue? Su opinión nos ayuda a mejorar')}:\n${reviewLink({ d: profile.name || '', w: waNumber(profile.phone || ''), l: getLang(), n: a.name, pid: a.patientId, v: a.date })}`)}
+            target="_blank" rel="noreferrer" className={`${btn} hover:text-amber-500`} title="Pedir opinión sobre la consulta" aria-label="Pedir opinión"><Star size={17} /></a>
+        ) : null}
         <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: a.name, phone: a.phone, patientId: a.patientId } }))} className={`${btn} hover:text-teal-700`} title="Ficha previa: que el paciente llene sus datos antes de venir" aria-label="Ficha previa"><ClipboardList size={17} /></button>
         {onOpenPatient ? <button onClick={onOpenPatient} className={`${btn} hover:text-teal-700`} title="Abrir ficha" aria-label="Abrir ficha"><FileText size={17} /></button> : null}
         <button onClick={onEdit} className={`${btn} hover:text-slate-900`} title="Editar" aria-label="Editar turno"><Pencil size={16} /></button>

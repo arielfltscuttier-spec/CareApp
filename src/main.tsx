@@ -5,13 +5,17 @@ import App from './App.tsx';
 import './index.css';
 import { initLocale } from './i18n';
 import { PatientIntakePage } from './components/PatientIntakePage';
+import { BookingPage } from './components/BookingPage';
+import { ReviewPage } from './components/ReviewPage';
 
 // Idioma (español / português) y moneda guardados en este equipo; se ajustan al cargar la configuración.
 initLocale();
 
 // El paciente que abre la ficha previa desde su celular ve solo esa página (sin entrar con Google).
-const intakeOnly = /[#&]previa=/.test(window.location.hash);
-createRoot(document.getElementById('root')!).render(intakeOnly ? <PatientIntakePage /> : <App />);
+// Lo mismo con la página de turnos (#turnos=) y la de opinión (#opinion=).
+const h = window.location.hash;
+const page = /[#&]previa=/.test(h) ? <PatientIntakePage /> : /[#&]turnos=/.test(h) ? <BookingPage /> : /[#&]opinion=/.test(h) ? <ReviewPage /> : <App />;
+createRoot(document.getElementById('root')!).render(page);
 
 // Para poder abrir CareApp sin internet e instalarla en el celular o la tablet.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

@@ -9,7 +9,10 @@ import {
 import { formatGs } from './config/practice';
 import { PhoneCapture } from './components/PhoneCapture';
 import { IntakeImportModal, IntakeSendModal, IntakeTabletOverlay } from './components/IntakeModals';
-import { arrivedIntake, clearArrivedIntake } from './services/intakeInbox';
+import { arrivedIntake, arrivedReview, clearArrivedIntake, clearArrivedReview } from './services/intakeInbox';
+import { BookingConfirmModal, ReviewImportModal } from './components/BookingModals';
+import type { ReviewAnswers } from './data/booking';
+import { newId } from './config/practice';
 import { decodeData, emptyAnswers } from './data/intake';
 import type { IntakeAnswers, IntakeRecord } from './data/intake';
 import { QuickPatientPicker } from './components/QuickPatientPicker';
@@ -265,10 +268,14 @@ function DoctorApp() {
   const [intakeSend, setIntakeSend] = useState<{ name?: string; phone?: string; patientId?: string } | null>(null);
   const [intakeTablet, setIntakeTablet] = useState<{ name?: string; phone?: string; patientId?: string } | null>(null);
   const [intakeReview, setIntakeReview] = useState<{ a: IntakeAnswers; via: IntakeRecord['via']; patientId?: string } | null>(null);
+  const [confirmAppt, setConfirmAppt] = useState<Appointment | null>(null);
+  const [reviewIn, setReviewIn] = useState<ReviewAnswers | null>(null);
   useEffect(() => {
     const check = () => {
       const code = arrivedIntake();
       if (code) decodeData<IntakeAnswers>(code).then(a => setIntakeReview({ a: emptyAnswers(a), via: 'whatsapp' })).catch(() => { clearArrivedIntake(); });
+      const rv = arrivedReview();
+      if (rv) decodeData<ReviewAnswers>(rv).then(setReviewIn).catch(() => { clearArrivedReview(); });
     };
     check();
     const h = (e: Event) => setIntakeSend((e as CustomEvent).detail || {});
@@ -1156,11 +1163,31 @@ function DoctorApp() {
               const list = latest.current.patients;
               handleSavePatients(isNew ? [p, ...list] : list.map(x => (x.id === p.id ? p : x)));
               clearArrivedIntake();
+              const bk = intakeReview.a.booking;
+              if (bk) {
+                const now = new Date().toISOString();
+                const list = latest.current.appointments;
+                const appt: Appointment = {
+                  id: newId('t'), date: bk.date, time: bk.time || '', placeId: bk.placeId || 'personal', patientId: p.id, name: p.fullName, phone: p.phone,
+                  order: bk.time ? undefined : list.filter(x => !x.deleted && x.date === bk.date && x.placeId === bk.placeId).length + 1,
+                  visitType: 'consulta', modality: 'presencial', notes: 'Pedido por internet', status: 'pendiente', createdAt: now, editedAt: now,
+                };
+                persist({ appointments: [...list, appt] });
+                setConfirmAppt(appt);
+              }
               setIntakeReview(null);
               notify(isNew ? `Ficha de ${p.fullName} creada con la ficha previa.` : `Ficha previa cargada en ${p.fullName}${changes.length ? ` (${changes.join(', ')})` : ''}.`, 'success');
               setClinicalFocus(f => ({ n: f.n + 1, id: p.id }));
               setActiveModule('clinical');
             }} />
+        ) : null}
+        {confirmAppt ? (
+          <BookingConfirmModal appt={confirmAppt} onClose={() => setConfirmAppt(null)}
+            onSave={a => persist({ appointments: latest.current.appointments.map(x => (x.id === a.id ? a : x)) })} />
+        ) : null}
+        {reviewIn && loadState === 'ready' ? (
+          <ReviewImportModal answers={reviewIn} patients={patients} onClose={() => { clearArrivedReview(); setReviewIn(null); }}
+            onSave={p => { handleSavePatients(latest.current.patients.map(x => (x.id === p.id ? p : x))); clearArrivedReview(); setReviewIn(null); notify(`Opinión de ${p.fullName} guardada. Está en Estadísticas.`, 'success'); }} />
         ) : null}
         <ToastStack toasts={toasts} />
       </div>
