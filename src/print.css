@@ -170,3 +170,59 @@
 /* Ficha de estética: caras para marcar a mano */
 .aes-face { width: 62mm; height: 74mm; }
 .aes-anat { width: 48mm; }
+
+/* ----- Diseños de membrete personal (Configuración > Diseño del membrete) ----- */
+.doc-sheet { position: relative; }
+.doc-header.lhs { position: relative; border-bottom: 0; padding-bottom: 7mm; margin-bottom: 9px; }
+.lhs > .doc-brand, .lhs > .doc-right { position: relative; z-index: 1; }
+.lhs .doc-name { color: var(--ink); }
+.lhs .doc-sub { color: var(--ink); }
+.lhs .doc-right { white-space: nowrap; }
+.lhs .doc-tag { border-color: var(--c1); color: var(--ink); background: var(--soft); border-radius: 3px; }
+.lhs-div { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 5mm; display: block; }
+.lhs-corner { position: absolute; top: 0; right: 0; width: 40mm; height: 28mm; display: block; z-index: 0; }
+.lhs-corner.lhs-corner-wide { width: 52mm; height: 28mm; }
+.doc-header.lhs-curvas, .doc-header.lhs-cruces, .doc-header.lhs-puntos, .doc-header.lhs-triangulos { padding-right: 41mm; min-height: 34mm; }
+.doc-header.lhs-burbujas { padding-right: 50mm; min-height: 34mm; }
+.doc-header.lhs-ola { padding-bottom: 12mm; }
+.doc-header.lhs-ola .lhs-div { height: 10mm; }
+.doc-header.lhs-pulso { padding-bottom: 10mm; }
+.doc-header.lhs-pulso .lhs-div { height: 9mm; }
+.doc-header.lhs-diagonal { padding-bottom: 9mm; }
+.doc-header.lhs-diagonal .lhs-div { height: 7mm; }
+.doc-header.lhs-elegante .lhs-div { height: 4mm; }
+.doc-header.lhs-elegante { padding-bottom: 6mm; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+.lhs-elegante .doc-brand { flex-direction: column; gap: 4px; }
+.lhs-elegante .doc-right { text-align: center; display: flex; gap: 10px; align-items: center; }
+.lhs-elegante .doc-right .doc-small { margin: 0 !important; }
+.lhs-elegante .doc-name { font-family: Georgia, 'Times New Roman', serif; letter-spacing: 1.5px; font-size: 16pt; }
+.lhs-elegante .doc-tag { background: #fff; border-width: 0 0 2px; border-radius: 0; }
+/* Encabezado de color: fondo del color principal y letras blancas */
+.doc-header.lhs-cinta { background: var(--c1); border-radius: 3mm; padding: 5mm 6mm; border-bottom: 2.5mm solid var(--c2); }
+.lhs-cinta .doc-name, .lhs-cinta .doc-sub, .doc-header.lhs-cinta .doc-small { color: #fff; }
+.lhs-cinta .doc-logo { background: #fff; border-radius: 2mm; padding: 1.5mm; }
+.lhs-cinta .doc-tag { background: #fff; border-color: #fff; }
+
+/* Pie: franja o esquina debajo / al lado de la firma */
+.lhs-foot { position: relative; padding-bottom: 12mm; }
+.lhs-foot .doc-footer { border-top-color: var(--c1); }
+.lhs-fband { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 10mm; display: block; }
+.lhs-fband.lhs-fband-thin { height: 5mm; }
+.lhs-foot.lhs-puntos, .lhs-foot.lhs-pulso, .lhs-foot.lhs-elegante, .lhs-foot.lhs-cinta { padding-bottom: 8mm; }
+.lhs-foot.lhs-elegante .doc-footer { border-top: 1px solid var(--c2); }
+.lhs-foot.lhs-pulso .doc-footer, .lhs-foot.lhs-cinta .doc-footer, .lhs-foot.lhs-diagonal .doc-footer, .lhs-foot.lhs-ola .doc-footer { border-top: 0; }
+.lhs-fcorner { position: absolute; left: 0; bottom: 0; width: 38mm; height: 22mm; display: block; }
+.lhs-fcorner.lhs-fcorner-wide { width: 51mm; }
+.lhs-foot.lhs-curvas, .lhs-foot.lhs-cruces, .lhs-foot.lhs-burbujas, .lhs-foot.lhs-triangulos { padding-bottom: 2mm; }
+.lhs-foot.lhs-curvas .doc-footer > div:first-child, .lhs-foot.lhs-cruces .doc-footer > div:first-child,
+.lhs-foot.lhs-burbujas .doc-footer > div:first-child, .lhs-foot.lhs-triangulos .doc-footer > div:first-child { padding-left: 40mm; }
+.lhs-foot.lhs-burbujas .doc-footer > div:first-child { padding-left: 53mm; }
+
+/* Logo de fondo (marca de agua): solo en hojas de una página */
+.lhs-wm { position: absolute; left: 50%; top: 52%; margin: -47.5mm 0 0 -47.5mm; width: 95mm; height: 95mm; pointer-events: none; z-index: 0; }
+.doc-flow .lhs-wm, .fm-tight .lhs-wm { display: none; }
+/* Hoja pre-operatoria: tiene que entrar en una hoja, adornos más chicos */
+.fm-tight .lhs-foot { padding-bottom: 0; }
+.fm-tight .lhs-fband, .fm-tight .lhs-fcorner { display: none; }
+.fm-tight .lhs-foot .doc-footer > div:first-child { padding-left: 0; }
+.fm-tight .doc-header.lhs { padding-bottom: 5mm; min-height: 0; }
