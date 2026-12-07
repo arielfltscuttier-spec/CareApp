@@ -28,8 +28,10 @@ import type { FollowUp } from '../data/programs';
 import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
+import { PatientInsights } from './PatientInsights';
 import type { LabReadSaved } from './LabReadModal';
-import { labSummary } from '../data/labs';
+import { labSummary, collectLabColumns } from '../data/labs';
+import { interactionAlerts, renalAlerts } from '../data/interactions';
 import { LAB_FIELDS } from '../data/baseline';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
@@ -818,6 +820,35 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     return out;
   })();
   const conflicts = useMemo(() => (draft && patient ? allergyConflicts(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
+  /** Interacciones (receta nueva entre sí y con lo de la última consulta) y ajuste por riñón (última filtración del laboratorio). */
+  const drugAlerts = useMemo(() => {
+    if (!draft || !patient) return [];
+    const names = draft.medications.map(m => [m.drug, m.conc].filter(Boolean).join(' ')).filter(n => n.trim());
+    if (!names.length) return [];
+    const prev = (patient.history || []).filter(h => h.id !== draft.id)[0];
+    const current = (prev?.medications || []).map(m => m.drug);
+    const cols = collectLabColumns(patient);
+    let egfr: number | null = null;
+    for (let i = cols.length - 1; i >= 0; i--) if (cols[i].values.egfr !== undefined) { egfr = cols[i].values.egfr; break; }
+    return [...interactionAlerts(draft.medications.map(m => m.drug), current), ...renalAlerts(draft.medications.map(m => m.drug), egfr)];
+  }, [draft?.medications, patient]);
+  /** Mis frecuentes: diagnósticos y remedios que el médico más usa (de todas sus consultas). */
+  const frequent = useMemo(() => {
+    const dx = new Map<string, { d: ClinicalDiagnosis; n: number }>();
+    const md = new Map<string, { m: Medication; n: number; at: string }>();
+    for (const p of patients) for (const h of p.history || []) {
+      for (const d of h.diagnoses || []) { const k = `${d.code}|${norm(d.name)}`; const c = dx.get(k); dx.set(k, { d: { code: d.code, name: d.name }, n: (c?.n || 0) + 1 }); }
+      for (const m of h.medications || []) {
+        if (!m.drug?.trim()) continue;
+        const k = `${norm(m.drug)}|${norm(m.conc || '')}`; const c = md.get(k); const at = String(h.editedAt || '');
+        md.set(k, { m: !c || at > c.at ? m : c.m, n: (c?.n || 0) + 1, at: !c || at > c.at ? at : c.at });
+      }
+    }
+    return {
+      dx: [...dx.values()].filter(x => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 8).map(x => x.d),
+      meds: [...md.values()].filter(x => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 8).map(x => x.m),
+    };
+  }, [patients]);
   const bmi = useMemo(() => {
     if (!draft) return '';
     const h = parseFloat(draft.vitals.height) / 100, w = parseFloat(draft.vitals.weight);
@@ -949,6 +980,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
           {tab === 'resumen' && (
             <div className="pt-1">
+          <PatientInsights patient={patient} notify={notify}
+            onMarkDone={key => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, pendingDone: [...(p.pendingDone || []), key], updatedAt: new Date().toISOString() } : p)))} />
           {((patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length) > 0 && (
             <div className="mt-3 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs text-indigo-950 space-y-1">
               <div className="font-bold">Internaciones, urgencias y pre-quirúrgicos</div>
@@ -1164,6 +1197,14 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
         <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Marque en cada uno si es agudo o crónico / antecedente importante (CareApp lo sugiere por el código). Al guardar, lo crónico pasa a «Antecedentes activos» con los medicamentos que marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
+        {frequent.dx.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="dx-frecuentes">
+            <span className="text-[11px] font-bold text-slate-500">Mis frecuentes:</span>
+            {frequent.dx.filter(d => !draft.diagnoses.some(x => x.code === d.code && norm(x.name) === norm(d.name))).map(d => (
+              <button key={`${d.code}${d.name}`} type="button" onClick={() => addDiagnosis(d)} className="px-2.5 py-1 rounded-full bg-white ring-1 ring-slate-300 hover:ring-blue-400 text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Plus size={11} /> {d.code ? `${d.code} ` : ''}{d.name}</button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           {draft.diagnoses.map((d, i) => (
             <span key={i} className="bg-red-50 text-red-700 border border-red-200 text-xs font-semibold pl-2.5 pr-1 py-1 rounded-full flex flex-wrap items-center gap-1.5">
@@ -1196,6 +1237,27 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Pill size={16} className="text-teal-600" /> Receta</h3>
           <button type="button" onClick={() => patchDraft({ medications: [...draft.medications, emptyMed()] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar medicamento</button>
         </div>
+        {frequent.meds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="med-frecuentes">
+            <span className="text-[11px] font-bold text-slate-500">Mis frecuentes:</span>
+            {frequent.meds.filter(m => !draft.medications.some(x => norm(x.drug) === norm(m.drug) && norm(x.conc || '') === norm(m.conc || ''))).map(m => (
+              <button key={`${m.drug}${m.conc}`} type="button" title={[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}
+                onClick={() => patchDraft({ medications: [...draft.medications.filter(x => x.drug.trim()), { ...JSON.parse(JSON.stringify(m)), boxes: m.boxes || '1', forDx: undefined }] })}
+                className="px-2.5 py-1 rounded-full bg-white ring-1 ring-slate-300 hover:ring-blue-400 text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Plus size={11} /> {m.drug} {m.conc}</button>
+            ))}
+          </div>
+        )}
+        {drugAlerts.length > 0 && (
+          <div className="space-y-1.5" data-testid="avisos-receta">
+            {drugAlerts.map((a, i) => (
+              <div key={i} className={`rounded-lg px-3 py-2 text-xs border ${a.sev === 'grave' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
+                <b className="flex items-center gap-1"><AlertTriangle size={14} /> {a.sev === 'grave' ? 'Interacción grave' : 'Atención'}: {a.title}</b>
+                <span>{a.text}</span>
+              </div>
+            ))}
+            <p className="text-[10px] text-slate-400">Avisos de ayuda con las interacciones más comunes; no reemplazan su criterio.</p>
+          </div>
+        )}
         {conflicts.length > 0 && (
           <div className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2 text-xs">
             <b className="flex items-center gap-1"><AlertTriangle size={14} /> Posible conflicto con alergias del paciente:</b>

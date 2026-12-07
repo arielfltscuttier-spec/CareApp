@@ -88,7 +88,8 @@ export const STUDY_TYPE_LIST = [
   'Laboratorio Clínico', 'Ecografía', 'Radiografía (Rayos X)', 'Tomografía (TAC)', 'Resonancia (RMN)',
   'Estudios cardiológicos (ECG, Holter, Eco)', 'Endoscopía digestiva', 'Otros',
 ];
-export { PRESENTATIONS as PRESENTATION_LIST } from '../data/catalogs';
+import { PRESENTATIONS as PRESENTATION_LIST } from '../data/catalogs';
+export { PRESENTATION_LIST };
 
 const str = { type: 'string' };
 const obj = (props: Record<string, unknown>) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
