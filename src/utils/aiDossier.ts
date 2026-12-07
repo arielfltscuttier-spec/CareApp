@@ -180,3 +180,21 @@ INSTRUCCIONES PARA LA RESPUESTA (soy médico; no me expliques las enfermedades):
 - 4) Conducta: medicamentos genéricos disponibles en Paraguay con dosis, frecuencia y duración; ajustes por edad, función renal e interacciones con lo que ya toma.
 - 5) Banderas rojas para derivar o internar.
 - Si falta un dato clave para decidir, dime cuál en una línea.`;
+
+/** Ficha completa resumida para «Resumen del paciente» (sin nombre, C.I. ni teléfono). */
+export function buildPatientDossier(p: Patient): string {
+  let t = '';
+  t += line('Sexo', p.gender === 'M' ? 'masculino' : p.gender === 'F' ? 'femenino' : '');
+  t += line('Alergias', p.allergies);
+  t += `\n== ANTECEDENTES ==\n${antecedentsText(p.structuredAntecedents || [], p.antecedents)}\n`;
+  const hist = (p.history || []).slice(0, 5);
+  if (hist.length) {
+    t += `\n== ÚLTIMAS CONSULTAS ==\n`;
+    for (const h of hist) {
+      t += `- ${h.date}: ${h.motive || 'control'}${h.diagnoses?.length ? ` | Dx: ${dxText(h.diagnoses)}` : ''}${h.medications?.length ? ` | Receta: ${medsText(h.medications)}` : ''}${h.studyRequests?.length ? ` | Pidió: ${studiesText(h.studyRequests)}` : ''}\n`;
+    }
+  }
+  for (const a of (p.admissions || []).slice(-3)) t += `- Internación ${a.date}${a.discharge ? ` (alta ${a.discharge.date})` : ' (internado)'}: ${(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ')}\n`;
+  t += evolutionText(p);
+  return t.slice(0, 12000);
+}

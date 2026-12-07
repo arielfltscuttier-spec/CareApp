@@ -662,6 +662,7 @@ function DoctorApp() {
           waiting={loadState !== 'ready' || syncStatus.state === 'syncing' || syncStatus.state === 'off'}
           notify={notify}
           onAdd={(id, list) => handleSavePatients(latest.current.patients.map(p => (p.id === id ? { ...p, attachments: [...(p.attachments || []), ...list], updatedAt: new Date().toISOString() } : p)))}
+          onLab={(id, r) => handleSavePatients(latest.current.patients.map(p => (p.id === id ? { ...p, labResults: [...(p.labResults || []), r.result], attachments: [...(p.attachments || []), ...r.attachments], updatedAt: new Date().toISOString() } : p)))}
           onClose={() => {
             setPhotoTarget(null);
             setPhotoFor(null);

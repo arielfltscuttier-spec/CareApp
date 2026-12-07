@@ -25,6 +25,7 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { LabReadModal } from './LabReadModal';
 import { logAccess } from '../services/accessLog';
 import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
@@ -77,6 +78,8 @@ const dmyKey = (s: string) => {
 };
 
 export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, notify, focus }) => {
+  const [labRead, setLabRead] = useState<{ pid: string; date: string; admissionId: string | number; attachments?: Attachment[] } | null>(null);
+  const labPatient = labRead ? patients.find(x => x.id === labRead.pid) : undefined;
   const profile = useDoctor();
   const [tab, setTab] = useState<Tab>(focus?.tab || 'internados');
   const [openAdm, setOpenAdm] = useState<{ patientId: string; admissionId: number | string } | null>(
@@ -419,8 +422,12 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
         <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
           onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
 
+        <div className="flex justify-end -mb-2">
+          <button type="button" onClick={() => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id })} className="text-xs font-bold text-white bg-night-900 hover:bg-night-800 rounded-full px-3 py-1.5">Foto o PDF del laboratorio → valores</button>
+        </div>
         <AttachmentsPanel patient={p} admissionId={a.id} date={sel.date} notify={notify} title="Fotos y estudios de la internación"
-          onChange={list => update(p.id, x => ({ ...x, attachments: list }))} />
+          onChange={list => update(p.id, x => ({ ...x, attachments: list }))}
+          onReadLab={att => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id, attachments: [att] })} />
 
         {/* Selector de días */}
         <div className="bg-slate-900 rounded-xl p-2 flex items-center gap-2 overflow-x-auto">
@@ -691,6 +698,11 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
 
   return (
     <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-4">
+      {labRead && labPatient && (
+        <LabReadModal patient={labPatient} notify={notify} attachments={labRead.attachments} attachDate={labRead.date} admissionId={labRead.admissionId}
+          onClose={() => setLabRead(null)}
+          onSave={r => update(labPatient.id, x => ({ ...x, labResults: [...(x.labResults || []), r.result], attachments: [...(x.attachments || []), ...r.attachments] }))} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Internación y pre-quirúrgico</h1>

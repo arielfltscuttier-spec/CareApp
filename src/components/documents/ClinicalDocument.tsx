@@ -4,26 +4,56 @@ import type { DoctorProfile } from '../../config/doctor';
 import { isoToDisplay, todayStr } from '../../utils/format';
 import { DocHeader, PatientBox, DocFooter } from './DocParts';
 
-export type ClinicalDocMode = 'prescription' | 'studies' | 'summary' | 'discharge';
+/** prescription = receta + indicación (2 hojas); rx = solo receta (farmacia); indications = solo indicación (paciente). */
+export type ClinicalDocMode = 'prescription' | 'rx' | 'indications' | 'studies' | 'summary' | 'discharge';
 
 export function posology(m: Medication): string {
   return [m.dose, m.freq, m.duration ? (/^\s*(uso|cr[oó]nic|indefinid|permanente|continu|contínu|hasta|até|sos\b|si |se )/i.test(m.duration) ? m.duration : `durante ${m.duration}`) : ''].filter(s => String(s || '').trim()).join(', ');
 }
 
+/** Presentación escrita completa (en la receta la farmacia no adivina abreviaturas). */
+const PRES_FULL: Record<string, string> = { Comp: 'Comprimidos', 'Cáps': 'Cápsulas', Amp: 'Ampollas', Sobre: 'Sobres' };
+export const presentationFull = (p: string) => PRES_FULL[String(p || '').trim()] || String(p || '').trim();
+
+const WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce'];
+export const boxCount = (m: Medication) => { const n = parseInt(String(m.boxes ?? '').trim(), 10); return Number.isFinite(n) && n > 0 ? n : null; };
+
+/** Cantidad para mostrar: cajas si las hay; si no, la cantidad vieja (unidades). */
 export function medQuantity(m: Medication): string {
+  const b = boxCount(m);
+  if (b) return `${b} ${b === 1 ? 'caja' : 'cajas'}`;
   const q = String(m.qty ?? '').trim();
   const p = String(m.presentation ?? '').trim();
   return [q, p].filter(Boolean).join(' ');
 }
 
+/** Línea de cantidad de la receta: «Cantidad: 2 (dos) cajas». */
+const RxQuantity: React.FC<{ m: Medication }> = ({ m }) => {
+  const b = boxCount(m);
+  if (b) return <div className="doc-med-dose"><span>Cantidad:</span> <b>{b}</b> {WORDS[b] ? <>(<span>{WORDS[b]}</span>)</> : null} <b>{b === 1 ? 'caja' : 'cajas'}</b></div>;
+  const q = String(m.qty ?? '').trim();
+  return q ? <div className="doc-med-dose"><span>Cantidad:</span> <b>{q}</b></div> : null;
+};
+
 const TAGS: Record<ClinicalDocMode, string> = {
   prescription: 'Receta médica',
+  rx: 'Receta médica',
+  indications: 'Indicaciones',
   studies: 'Solicitud de estudios',
   summary: 'Resumen de consulta',
   discharge: 'Alta médica',
 };
 
 export const ClinicalDocument: React.FC<{
+  patient: Patient;
+  data: Partial<ConsultationRecord>;
+  mode: ClinicalDocMode;
+  profile: DoctorProfile;
+}> = props => (props.mode === 'prescription'
+  ? <><ClinicalSheet {...props} mode="rx" /><ClinicalSheet {...props} mode="indications" /></>
+  : <ClinicalSheet {...props} />);
+
+const ClinicalSheet: React.FC<{
   patient: Patient;
   data: Partial<ConsultationRecord>;
   mode: ClinicalDocMode;
@@ -40,9 +70,28 @@ export const ClinicalDocument: React.FC<{
         <DocHeader profile={profile} tag={TAGS[mode]} date={date} />
         <PatientBox patient={patient} />
 
-        {mode === 'prescription' && (
+        {mode === 'rx' && (
           <div>
-            <div className="doc-title">Rp. / Prescripción</div>
+            <div className="doc-title">Rp.</div>
+            {meds.length > 0 ? (
+              <ol className="doc-meds doc-rx">
+                {meds.map((m, i) => (
+                  <li key={i} className="doc-med">
+                    <div className="doc-med-name">{m.drug} {m.conc}</div>
+                    {presentationFull(m.presentation) && presentationFull(m.presentation) !== 'Otro' ? <div className="doc-med-dose"><span>Presentación:</span> <b>{presentationFull(m.presentation)}</b></div> : null}
+                    <RxQuantity m={m} />
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="doc-muted">Sin medicamentos indicados.</p>
+            )}
+          </div>
+        )}
+
+        {mode === 'indications' && (
+          <div>
+            <div className="doc-title">Indicaciones</div>
             {meds.length > 0 ? (
               <ol className="doc-meds">
                 {meds.map((m, i) => (

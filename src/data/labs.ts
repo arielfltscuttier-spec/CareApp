@@ -51,17 +51,47 @@ export const LAB_DEFS: LabDef[] = [
   { key: 'vsg', label: 'VSG (eritrosedimentación)', unit: 'mm/h', group: 'Sangre', high: 20, highF: 30, ref: 'H < 20 · M < 30' },
   { key: 'inr', label: 'INR', unit: '', group: 'Sangre', ref: '2–3 si toma warfarina o acenocumarol', decimals: 1 },
   { key: 'eos', label: 'Eosinófilos', unit: '/µL', group: 'Sangre', high: 500 },
+  { key: 'hto', label: 'Hematocrito', unit: '%', group: 'Sangre', low: 40, high: 52, lowF: 36, highF: 46, decimals: 1 },
+  { key: 'vcm', label: 'VCM', unit: 'fL', group: 'Sangre', low: 80, high: 100, decimals: 1 },
+  { key: 'hcm', label: 'HCM', unit: 'pg', group: 'Sangre', low: 27, high: 33, decimals: 1 },
+  { key: 'neu', label: 'Neutrófilos', unit: '%', group: 'Sangre', low: 40, high: 75, decimals: 0 },
+  { key: 'lin', label: 'Linfocitos', unit: '%', group: 'Sangre', low: 20, high: 45, decimals: 0 },
+  // Coagulación
+  { key: 'tp', label: 'Tiempo de protrombina (actividad)', unit: '%', group: 'Coagulación', low: 70, high: 120 },
+  { key: 'ttpa', label: 'TTPa', unit: 's', group: 'Coagulación', low: 25, high: 40 },
+  { key: 'fib', label: 'Fibrinógeno', unit: 'mg/dL', group: 'Coagulación', low: 200, high: 400 },
+  { key: 'ddim', label: 'Dímero D', unit: 'ng/mL', group: 'Coagulación', high: 500, ref: '< 500' },
+  // Hierro y vitaminas
+  { key: 'ferritin', label: 'Ferritina', unit: 'ng/mL', group: 'Hierro y vitaminas', low: 30, high: 300, lowF: 15, highF: 150 },
+  { key: 'fe', label: 'Hierro sérico', unit: 'µg/dL', group: 'Hierro y vitaminas', low: 60, high: 170 },
+  { key: 'tsat', label: 'Saturación de transferrina', unit: '%', group: 'Hierro y vitaminas', low: 20, high: 45 },
+  { key: 'folate', label: 'Ácido fólico', unit: 'ng/mL', group: 'Hierro y vitaminas', low: 3 },
   // Corazón
+  { key: 'tropo', label: 'Troponina', unit: 'ng/L', group: 'Corazón', ref: 'según el laboratorio' },
+  { key: 'cpk', label: 'CPK', unit: 'U/L', group: 'Corazón', high: 190 },
   { key: 'ntprobnp', label: 'NT-proBNP', unit: 'pg/mL', group: 'Corazón', high: 125, ref: '< 125 (descarta IC crónica)' },
   // Hígado y otros
   { key: 'got', label: 'TGO (AST)', unit: 'U/L', group: 'Hígado y otros', high: 40 },
   { key: 'gpt', label: 'TGP (ALT)', unit: 'U/L', group: 'Hígado y otros', high: 41 },
+  { key: 'bt', label: 'Bilirrubina total', unit: 'mg/dL', group: 'Hígado y otros', high: 1.2, decimals: 1 },
+  { key: 'bd', label: 'Bilirrubina directa', unit: 'mg/dL', group: 'Hígado y otros', high: 0.3, decimals: 1 },
+  { key: 'fal', label: 'Fosfatasa alcalina', unit: 'U/L', group: 'Hígado y otros', low: 40, high: 130 },
+  { key: 'ggt', label: 'GGT', unit: 'U/L', group: 'Hígado y otros', high: 60, highF: 40 },
+  { key: 'ldh', label: 'LDH', unit: 'U/L', group: 'Hígado y otros', high: 250 },
+  { key: 'amyl', label: 'Amilasa', unit: 'U/L', group: 'Hígado y otros', high: 100 },
+  { key: 'lipase', label: 'Lipasa', unit: 'U/L', group: 'Hígado y otros', high: 60 },
+  { key: 'prot', label: 'Proteínas totales', unit: 'g/dL', group: 'Hígado y otros', low: 6, high: 8.3, decimals: 1 },
   { key: 'alb', label: 'Albúmina', unit: 'g/dL', group: 'Hígado y otros', low: 3.5, high: 5, decimals: 1 },
   { key: 'tsh', label: 'TSH', unit: 'µUI/mL', group: 'Hígado y otros', low: 0.4, high: 4.5, decimals: 2 },
   { key: 't4l', label: 'T4 libre', unit: 'ng/dL', group: 'Hígado y otros', low: 0.8, high: 1.8, decimals: 2 },
   { key: 'atpo', label: 'Anti-TPO', unit: 'UI/mL', group: 'Hígado y otros', high: 35, ref: '< 35' },
   { key: 'b12', label: 'Vitamina B12', unit: 'pg/mL', group: 'Hígado y otros', low: 200, high: 900 },
   { key: 'vitd', label: 'Vitamina D', unit: 'ng/mL', group: 'Hígado y otros', low: 30, ref: '≥ 30' },
+  { key: 'mg', label: 'Magnesio', unit: 'mg/dL', group: 'Electrolitos', low: 1.7, high: 2.4, decimals: 1 },
+  { key: 'cl', label: 'Cloro', unit: 'mEq/L', group: 'Electrolitos', low: 98, high: 107 },
+  { key: 'psa', label: 'PSA total', unit: 'ng/mL', group: 'Hígado y otros', high: 4, ref: '< 4' },
+  { key: 'insulin', label: 'Insulina basal', unit: 'µUI/mL', group: 'Azúcar', high: 25 },
+  { key: 'procalc', label: 'Procalcitonina', unit: 'ng/mL', group: 'Sangre', high: 0.5, ref: '< 0,5', decimals: 2 },
   { key: 'pth', label: 'PTH', unit: 'pg/mL', group: 'Hígado y otros', low: 15, high: 65 },
 ];
 export const LAB_BY_KEY: Record<string, LabDef> = Object.fromEntries(LAB_DEFS.map(d => [d.key, d]));
@@ -105,6 +135,10 @@ export interface LabResult {
   values: Record<string, string>;    // clave de LAB_DEFS -> valor escrito
   lab?: string;                      // nombre del laboratorio
   note?: string;
+  /** Análisis que no están en la lista (ej. serologías, orina): se guardan tal cual. */
+  extra?: { name: string; value: string; unit?: string }[];
+  attachmentIds?: string[];          // foto(s) o PDF del informe
+  source?: 'carga' | 'foto';
   createdAt: string;
   editedAt: string;
   deleted?: boolean;
@@ -197,7 +231,7 @@ export function collectLabColumns(p: Patient): LabColumn[] {
   for (const h of p.history || []) put(h.research?.labDate || displayToIso(h.date), h.research?.labs, 'Consulta');
   for (const a of p.admissions || []) put(a.entry?.research?.labDate || displayToIso(a.date), a.entry?.research?.labs, 'Internación');
   const results = (p.labResults || []).filter(r => !r.deleted).sort((x, y) => String(x.editedAt).localeCompare(String(y.editedAt)));
-  for (const r of results) put(r.date, r.values, 'Carga', r.id);
+  for (const r of results) put(r.date, r.values, r.source === 'foto' ? 'Foto' : 'Carga', r.id);
 
   const cols = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const sex = p.gender === 'M' || p.gender === 'F' ? p.gender : null;
@@ -296,4 +330,12 @@ export function collectVitalColumns(p: Patient): LabColumn[] {
     byDate.set(r.date, col);
   }
   return [...byDate.values()];
+}
+
+/** Texto corto de un laboratorio («Hb 12,5 g/dL · Creatinina 1,1 mg/dL…») para la consulta o la internación. */
+export function labSummary(r: Pick<LabResult, 'date' | 'values' | 'lab' | 'extra'>): string {
+  const vals = LAB_DEFS.filter(d => r.values[d.key] !== undefined && String(r.values[d.key]).trim() !== '')
+    .map(d => `${d.label} ${String(r.values[d.key]).replace('.', ',')}${d.unit ? ` ${d.unit}` : ''}`);
+  const ex = (r.extra || []).map(x => `${x.name} ${x.value}${x.unit ? ` ${x.unit}` : ''}`);
+  return `${shortDate(r.date)}${r.lab ? ` (${r.lab})` : ''}: ${[...vals, ...ex].join(' · ')}`;
 }

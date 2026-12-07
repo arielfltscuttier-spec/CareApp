@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Save, Printer, Sparkles, Info } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
+import { displayToIso, labSummary } from '../data/labs';
 import type { Admission, DischargeInfo, Evolution, UrgencyRecord, DischargeCondition } from '../types/hospital';
 import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
@@ -177,6 +178,8 @@ export const EvolutionEditor: React.FC<{
   ) : null;
   const vit = (k: keyof Evolution['vitals'], v: string) => patch({ vitals: { ...e.vitals, [k]: v } });
   const ddi = ddiFn(admission.date, e.date);
+  /** Laboratorio del paciente con fecha de toma de este día (leído de foto o cargado en la ficha). */
+  const bankLabs = (patient.labResults || []).filter(r => !r.deleted && r.date === displayToIso(e.date)).map(labSummary);
   const preload = () => {
     const prev = previousEvolution(admission, e.date, e.id);
     const c = carryOver(admission, prev);
@@ -252,7 +255,16 @@ export const EvolutionEditor: React.FC<{
       </div>
 
       <div className="bg-white border rounded-xl p-4 grid md:grid-cols-2 gap-3">
-        <DictArea label="Exámenes complementarios: laboratorio nuevo (incluya escalas, ej. PAFI)" value={e.labs} onChange={v => patch({ labs: v })} below={photos('Laboratorio')} />
+        <DictArea label="Exámenes complementarios: laboratorio nuevo (incluya escalas, ej. PAFI)" value={e.labs} onChange={v => patch({ labs: v })}
+          below={<>{photos('Laboratorio')}{bankLabs.length > 0 && (
+            <div className="mt-1.5 rounded-lg bg-emerald-50 ring-1 ring-emerald-200 p-2 text-xs text-emerald-900 space-y-1">
+              {bankLabs.map(t => (
+                <div key={t} className="flex items-start gap-2"><span className="flex-1">{t}</span>
+                  {!e.labs.includes(t) && <button type="button" onClick={() => patch({ labs: e.labs.trim() ? `${e.labs.trim()}\n${t}` : t })} className="shrink-0 font-bold text-emerald-800 underline">Copiar al texto</button>}
+                </div>
+              ))}
+            </div>
+          )}</>} />
         <DictArea label="Imágenes (TAC, ecografía, ecocardiograma, ECG) con conclusión resumida" value={e.imaging} onChange={v => patch({ imaging: v })} below={photos('Imágenes')} />
         <div className="md:col-span-2"><DictArea rows={4} label="Plan (pendientes, interconsultas, controles, modificación de la indicación)" value={e.plan} onChange={v => patch({ plan: v })} /></div>
       </div>

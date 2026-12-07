@@ -30,7 +30,8 @@ export interface Medication {
   drug: string;
   conc: string;
   presentation: string;
-  qty: number | string;
+  qty: number | string; // cantidad vieja (unidades); desde 12/2026 se usa boxes
+  boxes?: string;        // cajas a vender en farmacia
   dose: string;
   freq: string;
   duration: string;
@@ -120,6 +121,7 @@ export interface Patient {
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
   surgeries?: import('./surgery').Surgery[]; // cirugías en las que participó (para cobrar honorarios)
   labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
+  pendingDone?: string[];  // estudios pedidos que el médico marcó como «ya llegó» (consulta:estudio)
   targets?: import('../data/labs').PatientTargets; // metas propias del paciente (PA, HbA1c, LDL...)
   specForms?: import('../data/specialtyForms').SpecRecord[]; // fichas por especialidad (pediatría, gineco, cirugía, gastro)
   followups?: import('../data/programs').FollowUp[]; // controles por enfermedad (diabetes, EPOC, ICC...)
