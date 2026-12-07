@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, Printer, Sparkles, Trash2, Pencil, X } from 'lucide-react';
+import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat2, Columns2 } from 'lucide-react';
+import { FaceMap } from './FaceMap';
+import { BeforeAfter } from './BeforeAfter';
 import type { Attachment, Patient } from '../types/clinical';
 import {
   AESTHETIC_QUESTIONS, AestheticLang, AestheticPayment, AestheticRecord, FILLER_REGIONS, FillerRow, TOXIN_REGIONS, ToxinRow, YesNo,
@@ -46,6 +48,21 @@ export function anamnesisFromPatient(p: Patient): AestheticRecord['anamnesis'] {
   return out;
 }
 
+const PRODUCTS = ['Botox', 'Dysport', 'Xeomin', 'Botulift', 'Nabota', 'Juvederm Voluma', 'Juvederm Volift', 'Juvederm Volbella', 'Restylane', 'Restylane Lyft', 'Belotero', 'Rennova', 'Sculptra', 'Radiesse'];
+
+/** Nueva ficha igual a la anterior (procedimientos, productos, dosis, lotes y puntos), con fecha de hoy y sin pagos. */
+function repeatRecord(p: Patient, prev: AestheticRecord): AestheticRecord {
+  const base = newRecord(p, prev.lang);
+  const today = base.date;
+  return {
+    ...base, course: prev.course, address: prev.address || base.address, email: prev.email, doc2: prev.doc2, complaint: prev.complaint,
+    plan: [...prev.plan], filler: prev.filler.map(f => ({ ...f })), toxin: prev.toxin.map(t => ({ ...t })),
+    fillerDate: prev.filler.length ? today : undefined, toxinDate: prev.toxin.length ? today : undefined,
+    toxinBrand: prev.toxinBrand, toxinLot: prev.toxinLot,
+    points: (prev.points || []).map((x, i) => ({ ...x, id: `pt${Date.now().toString(36)}${i}` })),
+  };
+}
+
 function newRecord(p: Patient, lang: AestheticLang): AestheticRecord {
   const now = new Date().toISOString();
   return {
@@ -60,6 +77,8 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
   const list = (patient.aesthetic || []).filter(r => !r.deleted).sort((a, b) => b.date.localeCompare(a.date));
   const [edit, setEdit] = useState<AestheticRecord | null>(null);
   const [print, setPrint] = useState<AestheticRecord | null>(null);
+  const [compare, setCompare] = useState(false);
+  const photos = (patient.attachments || []).filter(a => !a.deleted && /^image\//.test(a.type));
   const defLang: AestheticLang = (isPt() || profile.country === 'BR') ? 'pt' : 'es';
 
   const save = (r: AestheticRecord, andPrint = false) => {
@@ -80,7 +99,11 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold text-slate-900 flex items-center gap-2"><Sparkles size={18} className="text-fuchsia-600" /> Estética ({list.length})</h3>
-        <button onClick={() => setEdit(newRecord(patient, defLang))} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1"><Plus size={15} /> Nueva ficha estética</button>
+        <div className="flex flex-wrap gap-2">
+          {photos.length >= 2 && <button onClick={() => setCompare(true)} className="h-10 px-4 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold flex items-center gap-1.5"><Columns2 size={16} /> Antes y después</button>}
+          {list.length > 0 && <button onClick={() => setEdit(repeatRecord(patient, list[0]))} className="h-10 px-4 rounded-full ring-1 ring-fuchsia-300 text-fuchsia-700 bg-white hover:bg-fuchsia-50 text-sm font-bold flex items-center gap-1.5"><Repeat2 size={16} /> Repetir la última</button>}
+          <button onClick={() => setEdit(newRecord(patient, defLang))} className="h-10 px-4 rounded-full bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold flex items-center gap-1.5"><Plus size={16} /> Nueva ficha</button>
+        </div>
       </div>
       {list.length === 0 ? (
         <p className="text-xs text-slate-500 mt-2">Rellenos, toxina botulínica y otros procedimientos. Los datos del paciente y su anamnesis se completan solos; la cara sale en blanco para marcar a mano y después puede subir la foto.</p>
@@ -103,6 +126,7 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
         </ul>
       )}
 
+      {compare && <BeforeAfter patient={patient} onClose={() => setCompare(false)} />}
       {edit && <AestheticEditor patient={patient} rec={edit} onClose={() => setEdit(null)} onSave={save} onSaveAttachments={onSaveAttachments} notify={notify} />}
       {print && (
         <DocumentModal
@@ -224,6 +248,13 @@ const AestheticEditor: React.FC<{
         )}
       </section>
 
+      <section className="bg-white rounded-xl border border-slate-200 p-3">
+        <h4 className="font-bold text-sm text-slate-900 mb-1">Rostro y cuerpo: tocá donde aplicaste</h4>
+        <p className="text-[11px] text-slate-500 mb-3">Elegí el gesto y el ángulo (o el cuerpo). Cada toque deja un punto con el producto, la dosis y el lote. Tocá un punto para cambiarlo o borrarlo.</p>
+        <FaceMap points={r.points || []} onChange={pts => set({ points: pts })}
+          products={[...new Set([...(patient.aesthetic || []).flatMap(x => (x.points || []).map(p => p.product)), r.toxinBrand || '', ...PRODUCTS].map(x => x.trim()).filter(Boolean))]} />
+      </section>
+
       <div className="grid md:grid-cols-2 gap-4">
         <section className="bg-white rounded-xl border border-slate-200 p-3">
           <h4 className="font-bold text-sm text-slate-900 mb-2">Relleno con ácido hialurónico</h4>
@@ -246,9 +277,10 @@ const AestheticEditor: React.FC<{
 
         <section className="bg-white rounded-xl border border-slate-200 p-3">
           <h4 className="font-bold text-sm text-slate-900 mb-2">Toxina botulínica</h4>
-          <div className="grid grid-cols-2 gap-2 mb-2">
+          <div className="grid grid-cols-3 gap-2 mb-2">
             <label><span className={labelCls}>Fecha de aplicación</span><input type="date" className={inputCls} value={r.toxinDate || ''} onChange={e => set({ toxinDate: e.target.value })} /></label>
             <label><span className={labelCls}>Marca</span><input className={inputCls} value={r.toxinBrand || ''} onChange={e => set({ toxinBrand: e.target.value })} /></label>
+            <label><span className={labelCls}>Lote</span><input className={inputCls} value={r.toxinLot || ''} onChange={e => set({ toxinLot: e.target.value })} /></label>
           </div>
           <div className="space-y-1.5">
             {toxinRegions.map(reg => (

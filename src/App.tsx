@@ -4,11 +4,12 @@ import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
   Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
-  Camera, Mic, FileText,
+  Camera, Mic, FileText, UserRoundCheck,
 } from 'lucide-react';
 import { formatGs } from './config/practice';
 import { PhoneCapture } from './components/PhoneCapture';
 import { QuickPatientPicker } from './components/QuickPatientPicker';
+import { ReactivateModal, reactivateList } from './components/ReactivateModal';
 import { photoTarget, setPhotoTarget } from './services/phonePhoto';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
@@ -255,6 +256,7 @@ function DoctorApp() {
   }, []);
   const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean; action?: 'dictate' | 'recipe' }>({ n: 0 });
   /** Celular: botón grande tocado (Paciente, Foto, Dictar, Receta) que espera elegir paciente. */
+  const [showReactivate, setShowReactivate] = useState(false);
   const [quick, setQuick] = useState<null | 'paciente' | 'foto' | 'dictar' | 'receta'>(null);
   const [hospitalFocus, setHospitalFocus] = useState<HospitalFocus | null>(null);
   const [hospitalKey, setHospitalKey] = useState(0);
@@ -709,6 +711,7 @@ function DoctorApp() {
       : settings.letterheads.find(l => l.id === workplace)?.name || 'Consultorio particular';
 
   const stats = homeStats(patients);
+  const reactivateCount = reactivateList(patients, appointments, 6).length;
   const todayIso = isoDay();
   const todayAppts = appointments
     .filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado')
@@ -933,7 +936,7 @@ function DoctorApp() {
                       { label: 'Nuevo paciente', Icon: UserPlus, go: () => { setClinicalFocus(f => ({ n: f.n + 1, create: true })); setActiveModule('clinical'); } },
                       { label: 'Dar turno', Icon: CalendarPlus, go: () => setActiveModule('agenda') },
                       { label: 'Buscar paciente', Icon: Search, go: () => { setClinicalFocus(f => ({ n: f.n + 1 })); setActiveModule('clinical'); } },
-                      { label: 'Internados', Icon: BedDouble, go: () => openHospital() },
+                      { label: `Para reactivar (${reactivateCount})`, Icon: UserRoundCheck, go: () => setShowReactivate(true) },
                     ].map(q => (
                       <button key={q.label} onClick={q.go} className="h-28 md:h-32 rounded-2xl ring-1 ring-slate-200 hover:ring-teal-500 hover:bg-teal-50/60 transition flex flex-col items-center justify-center gap-2 text-center px-2">
                         <span className="h-11 w-11 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-600/25"><q.Icon size={21} /></span>
@@ -1030,6 +1033,9 @@ function DoctorApp() {
         {showMore && (
           <div className="sm:hidden fixed inset-0 z-[45] bg-slate-900/30" onClick={() => setShowMore(false)}>
             <div className="absolute inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] bg-white rounded-t-3xl p-4 flex flex-col gap-1 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <button onClick={() => { setShowMore(false); setShowReactivate(true); }} className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <UserRoundCheck size={20} /> Para reactivar ({reactivateCount})
+              </button>
               {([
                 ['cash', 'Caja', Wallet],
                 ['billing', 'Cobros', Receipt],
@@ -1044,6 +1050,17 @@ function DoctorApp() {
               <div className="border-t border-slate-100 mt-2 pt-3 px-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">{saveBadge}{syncBadge}</div>
             </div>
           </div>
+        )}
+
+        {showReactivate && (
+          <ReactivateModal
+            patients={patients}
+            appointments={appointments}
+            doctorName={doctorShortName(settings.name)}
+            onClose={() => setShowReactivate(false)}
+            onMarkContacted={id => handleSavePatients(latest.current.patients.map(p => (p.id === id ? { ...p, contactedAt: isoDay(), updatedAt: new Date().toISOString() } : p)))}
+            onOpenPatient={id => { setShowReactivate(false); setClinicalFocus(f => ({ n: f.n + 1, id })); setActiveModule('clinical'); }}
+          />
         )}
 
         {quick && (

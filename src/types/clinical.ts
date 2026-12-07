@@ -127,6 +127,7 @@ export interface Patient {
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
   createdAt?: string;
   updatedAt?: string;
+  contactedAt?: string; // aaaa-mm-dd: se le escribió para que vuelva ("Pacientes para reactivar")
   infoEditedAt?: string; // última vez que se cambiaron los datos personales (nombre, teléfono…), para unir con la secretaria
 }
 

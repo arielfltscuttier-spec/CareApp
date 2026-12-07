@@ -15,7 +15,21 @@ export interface AestheticPayment {
   receivedBy: string;
 }
 
-export interface FillerRow { region: string; product: string; volume: string }
+export interface FillerRow { region: string; product: string; volume: string; lot?: string }
+
+/** Punto marcado en pantalla sobre el rostro o el cuerpo (x, y en % de la imagen de esa vista). */
+export type FacePointKind = 'toxina' | 'relleno' | 'otro';
+export interface FacePoint {
+  id: string;
+  view?: string;     // rostro-frente, sonrisa-der, fruncido-izq, cuerpo-espalda… (sin dato = rostro-frente)
+  x: number;
+  y: number;
+  kind: FacePointKind;
+  product: string;   // marca o producto (Botox, Juvederm Voluma…)
+  dose: string;      // unidades (toxina) o ml (relleno)
+  lot: string;       // lote del producto
+  zone?: string;     // zona de la guía (Frente, Patas de gallo, Surco nasogeniano…)
+}
 export interface ToxinRow { region: string; units: string }
 
 export interface AestheticRecord {
@@ -34,6 +48,8 @@ export interface AestheticRecord {
   toxinDate?: string;
   toxinBrand?: string;
   toxin: ToxinRow[];
+  toxinLot?: string;
+  points?: FacePoint[];          // marcas hechas en pantalla sobre la cara
   anamnesis: Record<string, { a: YesNo; d: string }>;
   notes?: string;
   createdAt: string;
