@@ -249,9 +249,9 @@ const AestheticEditor: React.FC<{
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-3">
-        <h4 className="font-bold text-sm text-slate-900 mb-1">Cara: tocá donde aplicaste</h4>
-        <p className="text-[11px] text-slate-500 mb-3">Cada toque deja un punto con el producto, la dosis y el lote de arriba. Tocá un punto para cambiarlo o borrarlo.</p>
-        <FaceMap points={r.points || []} onChange={pts => set({ points: pts })} male={patient.gender === 'M'}
+        <h4 className="font-bold text-sm text-slate-900 mb-1">Rostro y cuerpo: tocá donde aplicaste</h4>
+        <p className="text-[11px] text-slate-500 mb-3">Elegí el gesto y el ángulo (o el cuerpo). Cada toque deja un punto con el producto, la dosis y el lote. Tocá un punto para cambiarlo o borrarlo.</p>
+        <FaceMap points={r.points || []} onChange={pts => set({ points: pts })}
           products={[...new Set([...(patient.aesthetic || []).flatMap(x => (x.points || []).map(p => p.product)), r.toxinBrand || '', ...PRODUCTS].map(x => x.trim()).filter(Boolean))]} />
       </section>
 
