@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  Search, UserPlus, Activity, FileText, AlertCircle, Brain, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Copy, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera } from 'lucide-react';
+  Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -42,8 +42,8 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
-import { dxKey, recurrences, agoLabel, medicationSummary, treatmentDays, mergeAntecedents, adherenceText, dxIsChronic, isStandingAntecedent } from '../utils/episodes';
-import { BASE_CIE10, BASE_DRUGS, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
+import { dxKey, recurrences, medicationSummary, mergeAntecedents, adherenceText, dxIsChronic, isStandingAntecedent } from '../utils/episodes';
+import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
@@ -56,7 +56,7 @@ import { PatientPapersModal } from './PatientPapers';
 import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
 import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, moneyNumber, parseGs, placeSettings, todayWorkplace } from '../config/practice';
-import { todayStr, isoToDisplay, genderLabel } from '../utils/format';
+import { todayStr, genderLabel } from '../utils/format';
 
 type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
 

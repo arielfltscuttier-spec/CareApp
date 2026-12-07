@@ -4,7 +4,6 @@ import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { displayToIso, labSummary } from '../data/labs';
 import type { Admission, DischargeInfo, Evolution, UrgencyRecord, DischargeCondition } from '../types/hospital';
-import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
 import { ddi as ddiFn, dmyToIso, isoToDisplay, parseDmy, timeStr, todayStr } from '../utils/format';
 import { DictArea, DxListEditor, MedsEditor, ModalShell, StudiesEditor, SystemsExamEditor, inputCls, labelCls, newId } from './HospitalShared';

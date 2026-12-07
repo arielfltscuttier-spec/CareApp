@@ -4,7 +4,7 @@ import type { Patient, Medication } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, PastHistoryRow } from '../types/hospital';
 import { EncounterDataEditor } from './EncounterDataEditor';
-import { emptyEntry, emptyOrders, EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM, NORMAL_EXAM_GENERAL } from '../types/hospital';
+import { emptyEntry, emptyOrders, NORMAL_EXAM_GENERAL } from '../types/hospital';
 import { DictArea, DictLabel, DxListEditor, ModalShell, SystemsExamEditor, inputCls, labelCls, newId, norm } from './HospitalShared';
 import { DmyDate, admissionAfterEvolution, admissionDateEditableUntil, admissionDateLocked } from './InpatientEditors';
 import type { AttachHooks } from './InpatientEditors';

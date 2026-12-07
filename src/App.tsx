@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogoMark } from './components/Logo';
 import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
@@ -46,7 +46,7 @@ import type { Patient } from './types/clinical';
 import type { CompanyPreset } from './types/occupational';
 import type { Appointment } from './types/agenda';
 import { appLocale, setLocale } from './i18n';
-import { DoctorContext, DoctorProfile, licenseText, mergeDoctor, profileIncomplete } from './config/doctor';
+import { DoctorContext, DoctorProfile, mergeDoctor, profileIncomplete } from './config/doctor';
 import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';

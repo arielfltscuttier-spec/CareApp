@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
-  Briefcase, Search, UserCheck, ShieldCheck, FileCheck, Printer, Save, 
-  Plus, CheckCircle, AlertTriangle, AlertOctagon, UserPlus, Eye, 
-  ArrowLeft, Check, RefreshCw, Zap, Building2, HardHat, FileText, ClipboardList,
-  Calendar, X, Tag, ChevronRight, Download, Upload, FileSpreadsheet, Edit3, History,
+  Search, UserCheck, ShieldCheck, FileCheck, Save, 
+  Plus, AlertTriangle, UserPlus, Eye, 
+  ArrowLeft, Check, Zap, Building2, HardHat, FileText, ClipboardList,
+  X, Tag, ChevronRight, Download, Upload, FileSpreadsheet, Edit3, History,
   Clock, CheckCircle2, Bookmark
 } from 'lucide-react';
 import { Patient, calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
