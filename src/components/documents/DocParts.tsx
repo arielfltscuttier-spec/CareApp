@@ -4,6 +4,7 @@ import { patientAgeLabel } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
 import { useLetterhead, licenseText } from '../../config/doctor';
 import { genderLabel, isoToDisplay } from '../../utils/format';
+import { activeLetterStyle, FooterDeco, HeaderDeco, letterColors, letterVars, watermarkSrc } from './LetterStyles';
 
 export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: string; sub?: string; dateLabel?: string }> = ({ profile, tag, date, sub, dateLabel = 'Fecha' }) => {
   const lh = useLetterhead();
@@ -28,8 +29,13 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
       </div>
     );
   }
+  const st = activeLetterStyle(profile);
+  const k = st ? letterColors(st) : null;
   return (
-    <div className="doc-header">
+    <>
+    {st && st.watermark && profile.logo ? <img src={watermarkSrc(profile.logo)} alt="" className="lhs-wm" aria-hidden="true" /> : null}
+    <div className={st ? `doc-header lhs lhs-${st.id}` : 'doc-header'} style={k ? letterVars(k) : undefined}>
+      {st && k ? <HeaderDeco id={st.id} k={k} /> : null}
       <div className="doc-brand">
         {profile.logo ? <img src={profile.logo} alt="Logo" className="doc-logo" /> : null}
         <div>
@@ -51,6 +57,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
         </p>
       </div>
     </div>
+    </>
   );
 };
 
@@ -94,7 +101,9 @@ export const SignatureImages: React.FC<{ profile: DoctorProfile; signature?: str
 
 export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({ profile, note }) => {
   const lh = useLetterhead();
-  return (
+  const st = lh ? null : activeLetterStyle(profile);
+  const k = st ? letterColors(st) : null;
+  const footer = (
   <div className="doc-footer">
     <div>{note || 'Documento médico. Válido con firma y sello del profesional.'}</div>
     <div className="doc-sign">
@@ -106,5 +115,12 @@ export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({
       </div>
     </div>
   </div>
+  );
+  if (!st || !k) return footer;
+  return (
+    <div className={`lhs-foot lhs-${st.id}`} style={letterVars(k)}>
+      {footer}
+      <FooterDeco id={st.id} k={k} />
+    </div>
   );
 };

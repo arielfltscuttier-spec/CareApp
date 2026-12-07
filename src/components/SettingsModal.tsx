@@ -9,6 +9,7 @@ import { InsurersEditor } from './InsurersEditor';
 import { SpecialtyButtons } from './SpecialtyPicker';
 import { applySpecialties } from '../config/specialties';
 import { AccountsSection } from './AccountsAdmin';
+import { LetterStylePicker } from './LetterStylePicker';
 
 interface SettingsModalProps {
   profile: DoctorProfile;
@@ -34,7 +35,7 @@ const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none foc
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify, focus }) => {
   useEffect(() => {
-    if (focus === 'ia' || focus === 'seguros') setTimeout(() => document.getElementById(`ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
+    if (focus === 'ia' || focus === 'seguros' || focus === 'membrete') setTimeout(() => document.getElementById(`ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
   }, [focus]);
   const [form, setForm] = useState<DoctorProfile>(profile);
   const [busy, setBusy] = useState(false);
@@ -191,6 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <ImageBox label="Logo del consultorio (opcional)" value={form.logo} k="logo" hint="Aparece arriba a la izquierda en los documentos." />
               <ImageBox label="Firma y sello escaneados (opcional)" value={form.signature} k="signature" hint="Foto o escaneo de su firma/sello sobre fondo claro. Se imprime sobre la línea de firma. Si lo deja vacío, firma a mano." />
             </div>
+            <LetterStylePicker form={form} onChange={letterStyle => set({ letterStyle })} />
             <div className="border border-indigo-200 bg-indigo-50/40 rounded-xl p-3 space-y-3">
               <div className="flex items-center justify-between">
                 <div>

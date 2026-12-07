@@ -13,6 +13,14 @@ export interface Letterhead {
   signature?: string; // firma para usar en este lugar (si falta, se usa la personal)
 }
 
+/** Diseño del membrete personal: formas y colores del encabezado y pie. */
+export interface LetterStyle {
+  id: string;          // diseño (ver LETTER_STYLES); 'sencillo' = línea negra de siempre
+  color: string;       // color principal (#rrggbb)
+  color2?: string;     // color secundario (sin definir = una versión clara del principal)
+  watermark?: boolean; // logo muy suave de fondo en el centro de la hoja
+}
+
 /** Secretaria que usa CareApp en su propio equipo, con su cuenta de Google. */
 export interface StaffMember {
   id: string;
@@ -40,6 +48,7 @@ export interface DoctorProfile {
   legalHeader: string; // línea legal en la cabecera del certificado laboral
   legalFooter: string; // línea legal al pie del certificado laboral
   letterheads: Letterhead[];
+  letterStyle?: LetterStyle; // diseño del membrete personal (sin definir = sencillo)
   places: Record<string, PlaceSettings>;
   insurers?: Coverage[]; // seguros médicos con sus precios (valen en todos los lugares privados)
   docTemplates?: import('../data/docTemplates').CustomDocTemplate[]; // plantillas de documentos propias
