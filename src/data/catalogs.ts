@@ -167,7 +167,7 @@ export const BASE_DRUGS: string[] = [
   'Sulfato ferroso',
 ];
 
-export const PRESENTATIONS = ['Comp', 'Cáps', 'Amp', 'Frasco', 'Sobre', 'Gotas', 'Crema', 'Supositorio', 'Inhalador', 'Jarabe', 'Otro'];
+export const PRESENTATIONS = ['Comp', 'Comprimidos recubiertos', 'Comprimidos efervescentes', 'Comprimidos de liberación prolongada', 'Cáps', 'Amp', 'Vial', 'Jeringa prellenada', 'Sobre', 'Sobres efervescentes', 'Frasco', 'Gotas', 'Jarabe', 'Suspensión', 'Solución', 'Crema', 'Pomada', 'Gel', 'Colirio', 'Spray nasal', 'Inhalador', 'Parche', 'Óvulos', 'Supositorio', 'Otro'];
 
 export const STUDY_TYPES = [
   'Laboratorio Clínico',

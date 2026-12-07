@@ -94,7 +94,7 @@ const emptyVitals = (): VitalSigns => ({
   bp_systolic: '', bp_diastolic: '', pulse: '', respRate: '', temp: '', height: '', weight: '',
   satO2: '', glycemia: '', abdCircumference: '',
 });
-const emptyMed = (): Medication => ({ drug: '', conc: '', presentation: 'Comp', qty: '', dose: '', freq: '', duration: '' });
+const emptyMed = (): Medication => ({ drug: '', conc: '', presentation: 'Comp', qty: '', boxes: '1', dose: '', freq: '', duration: '' });
 
 interface ConsultationDraft {
   id: number | string | null; // null = nueva
@@ -1182,7 +1182,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <div className="col-span-2 sm:col-span-2"><label className={labelCls}>Medicamento</label><input list="dl-drugs" className={inputCls} value={m.drug} onChange={e => { const drug = e.target.value; const d = pyDrugs.find(drug); const patch: Partial<Medication> = { drug }; if (d && d.forms.length === 1 && !m.conc) { patch.conc = d.forms[0].conc; if (d.forms[0].pres) patch.presentation = d.forms[0].pres; } updateMed(i, patch); }} /></div>
               <div><label className={labelCls}>Concentración</label><input list={`dl-conc-${i}`} className={inputCls} placeholder="500 mg" value={m.conc} onChange={e => { const conc = e.target.value; const f = pyDrugs.find(m.drug)?.forms.find(x => x.conc === conc); updateMed(i, f?.pres ? { conc, presentation: f.pres } : { conc }); }} /></div>
               <div><label className={labelCls}>Presentación</label><input list="dl-pres" className={inputCls} value={m.presentation} onChange={e => updateMed(i, { presentation: e.target.value })} /></div>
-              <div><label className={labelCls}>Cantidad</label><input className={inputCls} value={String(m.qty)} onChange={e => updateMed(i, { qty: e.target.value })} /></div>
+              <div><label className={labelCls}>Cajas</label>
+                <div className="flex gap-1">
+                  {['1', '2', '3'].map(n => <button key={n} type="button" aria-pressed={m.boxes === n} onClick={() => updateMed(i, { boxes: m.boxes === n ? '' : n })} className={'h-9 w-9 rounded-lg border text-sm font-bold ' + (m.boxes === n ? 'bg-night-900 border-night-900 text-white' : 'bg-white border-slate-300 text-slate-700')}>{n}</button>)}
+                  <input inputMode="numeric" aria-label="Cajas" className={inputCls + ' w-12 px-1 text-center'} value={m.boxes && !['1', '2', '3'].includes(m.boxes) ? m.boxes : ''} placeholder="+" onChange={e => updateMed(i, { boxes: e.target.value.replace(/\D/g, '').slice(0, 2) })} />
+                </div>
+              </div>
               <div><label className={labelCls}>Dosis</label><input className={inputCls} placeholder="1 comp" value={m.dose} onChange={e => updateMed(i, { dose: e.target.value })} /></div>
               <div className="sm:col-span-2"><label className={labelCls}>Frecuencia</label><input className={inputCls} placeholder="cada 8 horas" value={m.freq} onChange={e => updateMed(i, { freq: e.target.value })} /></div>
               <div className="sm:col-span-3"><label className={labelCls}>Duración</label><input className={inputCls} placeholder="7 días" value={m.duration} onChange={e => updateMed(i, { duration: e.target.value })} /></div>

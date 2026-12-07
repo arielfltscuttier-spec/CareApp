@@ -30,7 +30,8 @@ export interface Medication {
   drug: string;
   conc: string;
   presentation: string;
-  qty: number | string;
+  qty: number | string; // cantidad vieja (unidades); desde 12/2026 se usa boxes
+  boxes?: string;        // cajas a vender en farmacia
   dose: string;
   freq: string;
   duration: string;

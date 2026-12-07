@@ -52,7 +52,9 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const tabs = [
     ...(hasConsultation
       ? [
-          { id: 'prescription', label: 'Receta médica' },
+          { id: 'prescription', label: 'Receta + indicación' },
+          { id: 'rx', label: 'Solo receta' },
+          { id: 'indications', label: 'Solo indicación' },
           { id: 'studies', label: 'Solicitud de estudios' },
           { id: 'summary', label: 'Resumen de consulta' },
           { id: 'discharge', label: 'Alta médica' },
@@ -82,7 +84,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       <ClinicalDocument patient={patient} data={data} mode={activeTab} profile={profile} />
     );
 
-  const label = activeTab === 'otros' ? safeFileName(tpl.title) : safeFileName(tr({ prescription: 'Receta', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia clínica' }[activeTab]));
+  const label = activeTab === 'otros' ? safeFileName(tpl.title) : safeFileName(tr({ prescription: 'Receta', rx: 'Receta', indications: 'Indicaciones', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia clínica' }[activeTab]));
   const fileTitle = `${label}_${safeFileName(patient.fullName)}_${safeFileName(data.date || todayStr())}`;
 
   const copyWhatsApp = async () => {
@@ -91,8 +93,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
     text += `----------------------\n`;
     text += `*Paciente:* ${patient.fullName}\n*C.I.:* ${patient.id}${age ? ` (${age} años)` : ''}\n*Fecha:* ${data.date || todayStr()}\n\n`;
     const meds = (data.medications || []).filter(m => m.drug);
-    if (activeTab === 'prescription') {
-      text += `*RECETA (Rp):*\n`;
+    if (activeTab === 'prescription' || activeTab === 'rx' || activeTab === 'indications') {
+      text += `*${activeTab === 'indications' ? 'INDICACIONES' : 'RECETA (Rp)'}:*\n`;
       if (meds.length) {
         meds.forEach((m, i) => {
           text += `${i + 1}. *${m.drug}* ${m.conc}${medQuantity(m) ? ` (${medQuantity(m)})` : ''}\n   ${posology(m)}\n`;
@@ -129,7 +131,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
       fileTitle={fileTitle}
-      sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', rx: 'su receta', indications: 'sus indicaciones', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
       sidePanel={activeTab === 'otros' ? (
         <DocGeneratorPanel
           specialty={docSpec}
