@@ -59,6 +59,7 @@ interface Props {
   onOpenHospital?: (f?: HospitalFocus) => void;
   initialPatientId?: string; // abrir directamente la ficha (desde la agenda)
   initialNewPatient?: boolean; // abrir directamente el formulario de paciente nuevo (desde el inicio)
+  initialAction?: 'consult' | 'dictate' | 'recipe'; // botones grandes del celular: ir directo a la consulta, al dictado o a la receta
 }
 
 // ---------------------------------------------------------------
@@ -364,7 +365,7 @@ const patientInitials = (n: string) => {
   return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
 };
 
-export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId, initialNewPatient }) => {
+export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId, initialNewPatient, initialAction }) => {
   const profile = useDoctor();
   /** Pestañas de la ficha: solo las que sirven para la especialidad del médico (o que ya tienen datos). */
   const patientTabs = (pt: Patient) => {
@@ -501,6 +502,18 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     }
     setView('consult');
   };
+
+  // Celular: "Dictar" abre la consulta nueva con el dictado; "Receta" repite la receta de la última consulta.
+  const didAction = useRef(false);
+  useEffect(() => {
+    if (didAction.current || !initialAction || !patient) return;
+    didAction.current = true;
+    const last = patient.history[0];
+    if (initialAction === 'recipe' && last) { setPrintState({ open: true, consultation: last, tab: 'prescription' }); return; }
+    startConsult();
+    if (initialAction === 'dictate') setTimeout(() => document.querySelector('[data-dictation]')?.scrollIntoView({ block: 'start' }), 300);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAction, patient]);
 
   const patchDraft = (patch: Partial<ConsultationDraft>) => {
     setDraft(d => (d ? { ...d, ...patch } : d));
@@ -1076,7 +1089,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
       )}
 
-      <ConsultDictation patient={patient} onApply={applyDictation} notify={notify} />
+      <div data-dictation className="scroll-mt-24"><ConsultDictation patient={patient} onApply={applyDictation} notify={notify} startOpen={initialAction === 'dictate'} /></div>
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><FileText size={16} className="text-teal-600" /> Motivo y enfermedad actual</h3>

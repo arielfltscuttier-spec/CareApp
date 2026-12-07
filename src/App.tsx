@@ -4,8 +4,12 @@ import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
   Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
+  Camera, Mic, FileText,
 } from 'lucide-react';
 import { formatGs } from './config/practice';
+import { PhoneCapture } from './components/PhoneCapture';
+import { QuickPatientPicker } from './components/QuickPatientPicker';
+import { photoTarget, setPhotoTarget } from './services/phonePhoto';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
 import { ClinicalApp } from './components/ClinicalApp';
@@ -194,6 +198,7 @@ function DoctorApp() {
   const [activeModule, setActiveModule] = useState<Module>('home');
   const [showMore, setShowMore] = useState(false);
   const [entry, setEntry] = useState<Entry>(initialEntry);
+  const [photoFor, setPhotoFor] = useState<string | null>(photoTarget);
   const [workplace, setWorkplace] = useState<string | null>(readWorkplace);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
@@ -248,7 +253,9 @@ function DoctorApp() {
     window.addEventListener('careapp:open-settings', h);
     return () => window.removeEventListener('careapp:open-settings', h);
   }, []);
-  const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean }>({ n: 0 });
+  const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean; action?: 'dictate' | 'recipe' }>({ n: 0 });
+  /** Celular: botón grande tocado (Paciente, Foto, Dictar, Receta) que espera elegir paciente. */
+  const [quick, setQuick] = useState<null | 'paciente' | 'foto' | 'dictar' | 'receta'>(null);
   const [hospitalFocus, setHospitalFocus] = useState<HospitalFocus | null>(null);
   const [hospitalKey, setHospitalKey] = useState(0);
   const openHospital = useCallback((f?: HospitalFocus) => {
@@ -465,18 +472,31 @@ function DoctorApp() {
     loadAll();
   }, [loadAll]);
 
-  // Sincroniza al abrir, cada minuto, al volver a la app, al recuperar internet y poco después de cada guardado.
+  // Sincroniza al abrir, cada 3 minutos (y revisa cambios cada pocos segundos), al volver a la app, al recuperar internet y poco después de cada guardado.
   useEffect(() => {
     if (loadState !== 'ready' || !syncRef.current) return;
     if (savedEmail()) syncNow(false);
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const offChange = onLocalChange(() => {
       if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => syncNow(false), 4000);
+      debounce = setTimeout(() => syncNow(false), 1500);
     });
     const tick = setInterval(() => {
       if (document.visibilityState === 'visible') syncNow(false);
-    }, 60000);
+    }, 180000);
+    // Revisión rápida: cada 8 segundos pregunta a Drive si otro equipo guardó algo (cada 3 s
+    // mientras la PC espera una foto del celular). Así lo cargado en el celular aparece enseguida.
+    let fastUntil = 0;
+    let lastQuick = 0;
+    const onFast = (e: Event) => { const d = (e as CustomEvent).detail; fastUntil = Date.now() + (typeof d === 'number' ? d : 120000); };
+    window.addEventListener('careapp:fast-sync', onFast);
+    const quick = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const every = Date.now() < fastUntil ? 3000 : 8000;
+      if (Date.now() - lastQuick < every) return;
+      lastQuick = Date.now();
+      void syncRef.current?.quickCheck();
+    }, 1000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') syncNow(false);
     };
@@ -487,6 +507,8 @@ function DoctorApp() {
       offChange();
       if (debounce) clearTimeout(debounce);
       clearInterval(tick);
+      clearInterval(quick);
+      window.removeEventListener('careapp:fast-sync', onFast);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
     };
@@ -628,6 +650,26 @@ function DoctorApp() {
   const afterLogin = () => { logAccess('Entró a CareApp'); setEntry(readWorkplace() ? 'app' : 'workplace'); };
   if (entry === 'login') return <LoginScreen onDone={afterLogin} />;
   if (entry === 'unlock') return <UnlockScreen onDone={afterLogin} />;
+  // Celular abierto desde el QR de la PC: solo la pantalla para sacar fotos de ese paciente.
+  if (photoFor) {
+    const target = patients.find(p => p.id === photoFor) || null;
+    return (
+      <>
+        <PhoneCapture
+          patient={target}
+          waiting={loadState !== 'ready' || syncStatus.state === 'syncing' || syncStatus.state === 'off'}
+          notify={notify}
+          onAdd={(id, list) => handleSavePatients(latest.current.patients.map(p => (p.id === id ? { ...p, attachments: [...(p.attachments || []), ...list], updatedAt: new Date().toISOString() } : p)))}
+          onClose={() => {
+            setPhotoTarget(null);
+            setPhotoFor(null);
+            if (target) { setClinicalFocus(f => ({ n: f.n + 1, id: target.id })); setActiveModule('clinical'); }
+          }}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
   if (entry === 'workplace') {
     return (
       <>
@@ -790,14 +832,29 @@ function DoctorApp() {
                 </div>
               )}
 
+              {/* Celular: versión reducida con cuatro botones grandes. */}
+              <div className="sm:hidden grid grid-cols-2 gap-3">
+                {([
+                  ['paciente', 'Paciente', Search, 'bg-teal-600 shadow-teal-600/30'],
+                  ['foto', 'Foto', Camera, 'bg-night-900 shadow-night-900/30'],
+                  ['dictar', 'Dictar', Mic, 'bg-violet-600 shadow-violet-600/30'],
+                  ['receta', 'Receta', FileText, 'bg-emerald-600 shadow-emerald-600/30'],
+                ] as const).map(([k, label, Icon, cls]) => (
+                  <button key={k} onClick={() => setQuick(k)} className={`h-32 rounded-3xl text-white flex flex-col items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition ${cls}`}>
+                    <Icon size={38} strokeWidth={2.2} />
+                    <span className="text-lg font-extrabold">{label}</span>
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
                 {[
                   { n: String(apptsToday), label: 'Turnos hoy', Icon: CalendarDays, d: null, go: () => setActiveModule('agenda') },
                   { n: String(stats.consultsToday), label: 'Atendidos hoy', Icon: Stethoscope, d: delta(stats.consultsToday, stats.consultsYesterday), go: () => setActiveModule('clinical') },
                   { n: String(stats.activeAdmissions), label: 'Internados', Icon: BedDouble, d: null, go: () => openHospital() },
                   { n: formatGs(stats.paidToday), label: 'Cobrado hoy', Icon: Wallet, d: delta(stats.paidToday, stats.paidYesterday), go: () => setActiveModule('cash') },
-                ].map(s => (
-                  <button key={s.label} onClick={s.go} className="text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-300 transition flex flex-col gap-2 min-w-0">
+                ].map((s, i) => (
+                  <button key={s.label} onClick={s.go} className={`${i > 1 ? 'max-sm:hidden ' : ''}text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-300 transition flex flex-col gap-2 min-w-0`}>
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-xs md:text-[13px] font-semibold text-slate-500">{s.label}</span>
                       <span className="h-8 w-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0"><s.Icon size={17} /></span>
@@ -869,7 +926,7 @@ function DoctorApp() {
                   )}
                 </section>
 
-                <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70">
+                <section className="max-sm:hidden bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70">
                   <h2 className="text-lg font-bold text-night-900 mb-3">Accesos rápidos</h2>
                   <div className="grid grid-cols-2 gap-3">
                     {[
@@ -887,7 +944,7 @@ function DoctorApp() {
                 </section>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+              <div className="max-sm:hidden grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
                 {[
                   { title: 'Consultorio', desc: 'Fichas, consultas y recetas', Icon: HeartPulse, go: () => setActiveModule('clinical') },
                   { title: 'Agenda', desc: 'Turnos y recordatorios', Icon: CalendarDays, go: () => setActiveModule('agenda') },
@@ -916,7 +973,7 @@ function DoctorApp() {
           )}
 
           {activeModule === 'clinical' && (
-            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} initialNewPatient={clinicalFocus.create} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
+            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} initialNewPatient={clinicalFocus.create} initialAction={clinicalFocus.action} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
           )}
 
           {activeModule === 'agenda' && (
@@ -951,18 +1008,22 @@ function DoctorApp() {
         </main>
 
         {/* Celular: barra de abajo con las secciones (en tablet y PC están arriba). */}
-        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] print:hidden" aria-label="Secciones">
+        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] print:hidden" aria-label="Secciones">
           {([
-            ['home', 'Inicio', House],
+            ['home', 'Hoy', House],
             ['clinical', 'Pacientes', Stethoscope],
+            ['foto', 'Foto', Camera],
             ['agenda', 'Agenda', CalendarDays],
-            ['cash', 'Caja', Wallet],
-          ] as const).map(([key, label, Icon]) => (
+          ] as const).map(([key, label, Icon]) => key === 'foto' ? (
+            <button key={key} onClick={() => { setShowMore(false); setQuick('foto'); }} className="flex flex-col items-center gap-0.5 pb-2 text-[11px] font-semibold text-night-900">
+              <span className="-mt-5 h-14 w-14 rounded-full bg-night-900 text-white flex items-center justify-center shadow-lg shadow-night-900/30 ring-4 ring-white"><Icon size={24} /></span>{label}
+            </button>
+          ) : (
             <button key={key} onClick={() => { setShowMore(false); setActiveModule(key); }} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${activeModule === key && !showMore ? 'text-teal-800' : 'text-slate-500'}`}>
               <span className={`px-4 py-1 rounded-full ${activeModule === key && !showMore ? 'bg-teal-50' : ''}`}><Icon size={20} /></span>{label}
             </button>
           ))}
-          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
+          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats', 'cash'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
             <span className={`px-4 py-1 rounded-full ${showMore ? 'bg-teal-50' : ''}`}>{showMore ? <XIcon size={20} /> : <Ellipsis size={20} />}</span>Más
           </button>
         </nav>
@@ -970,7 +1031,8 @@ function DoctorApp() {
           <div className="sm:hidden fixed inset-0 z-[45] bg-slate-900/30" onClick={() => setShowMore(false)}>
             <div className="absolute inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] bg-white rounded-t-3xl p-4 flex flex-col gap-1 shadow-2xl" onClick={e => e.stopPropagation()}>
               {([
-                ['billing', 'Cobros de seguros', Receipt],
+                ['cash', 'Caja', Wallet],
+                ['billing', 'Cobros', Receipt],
                 ['stats', 'Estadísticas', BarChart3],
                 ['hospital', 'Internación', BedDouble],
                 ['occupational', 'Salud laboral', HardHat],
@@ -982,6 +1044,23 @@ function DoctorApp() {
               <div className="border-t border-slate-100 mt-2 pt-3 px-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">{saveBadge}{syncBadge}</div>
             </div>
           </div>
+        )}
+
+        {quick && (
+          <QuickPatientPicker
+            title={{ paciente: 'Abrir ficha', foto: '¿De quién es la foto?', dictar: 'Dictar consulta', receta: 'Repetir receta' }[quick]}
+            patients={patients}
+            appointments={appointments}
+            onClose={() => setQuick(null)}
+            onNew={quick === 'paciente' ? () => { setQuick(null); setClinicalFocus(f => ({ n: f.n + 1, create: true })); setActiveModule('clinical'); } : undefined}
+            onPick={p => {
+              const k = quick;
+              setQuick(null);
+              if (k === 'foto') { setPhotoFor(p.id); return; }
+              setClinicalFocus(f => ({ n: f.n + 1, id: p.id, action: k === 'dictar' ? 'dictate' : k === 'receta' ? 'recipe' : undefined }));
+              setActiveModule('clinical');
+            }}
+          />
         )}
 
         {showSettings && (
