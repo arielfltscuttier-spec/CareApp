@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Download, BarChart3, X, ListChecks } from 'lucide-react';
+import { Download, BarChart3, X, ListChecks, TrendingUp, TrendingDown, Stethoscope, Users, ClipboardList } from 'lucide-react';
 import { AttendanceExportModal } from './AttendanceExportModal';
 import * as XLSX from 'xlsx';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
 import { PERSONAL_PLACE, ddmmToIso, isoDay, listPlaces, placeName } from '../config/practice';
-import { GroupedBars, RankBars, SERIES, pct } from './charts';
+import { GroupedBars, LineTrend, RankBars, SERIES, pct } from './charts';
 import { logAccess } from '../services/accessLog';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level } from '../data/labs';
 import { cidPtName, monthsShort } from '../i18n';
@@ -116,6 +116,17 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const focusLabel = picked ? ranking.find(x => x.key === picked)?.label || picked : 'Todos los diagnósticos';
   const distinctPatients = new Set(focus.map(r => r.patientId)).size;
   const consults = new Set(focus.map(r => `${r.patientId}|${r.iso}`)).size;
+  // Mismo largo de período, justo antes de "Desde" (para el % de cambio de las tarjetas).
+  const prev = useMemo(() => {
+    const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1);
+    const pTo = new Date(Date.parse(from) - 86400000).toISOString().slice(0, 10);
+    const pFrom = new Date(Date.parse(from) - days * 86400000).toISOString().slice(0, 10);
+    const list = all.filter(r => r.iso >= pFrom && r.iso <= pTo &&
+      (place === 'todos' || r.place === place) && (sex === 'todos' || r.sex === sex) && (ages === 'todas' || ageGroup(r.age) === ages) &&
+      (!picked || keyOf(r)[0] === picked));
+    return { consults: new Set(list.map(r => `${r.patientId}|${r.iso}`)).size, patients: new Set(list.map(r => r.patientId)).size, dx: list.length };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, from, to, place, sex, ages, picked, group]);
 
   // Por grupo de edad y sexo (cada paciente cuenta una vez por grupo, con su edad de la primera vez en el período).
   const firstByPatient = useMemo(() => {
@@ -204,11 +215,15 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
   const top = ranking.slice(0, 15);
 
   return (
-    <div className="max-w-5xl mx-auto w-full p-4 md:p-6 flex flex-col gap-4">
+    <div className="max-w-6xl mx-auto w-full p-4 md:p-6 lg:py-10 flex flex-col gap-4 md:gap-5">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Estadísticas por diagnóstico</h1>
-        <p className="text-sm text-slate-500">Diagnósticos CIE-10 de sus consultas, por edad, sexo y período. No muestra nombres de pacientes.</p>
-        <button onClick={() => setShowList(true)} className="mt-2 border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-semibold rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5"><ListChecks size={16} /> Lista de pacientes atendidos (para seguros)</button>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-3xl md:text-4xl font-extrabold text-night-900">Estadísticas</h1>
+            <p className="text-sm md:text-base text-slate-500 mt-1">Diagnósticos CIE-10 por edad, sexo y período. Sin nombres de pacientes.</p>
+          </div>
+          <button onClick={() => setShowList(true)} className="bg-white ring-1 ring-slate-200 hover:ring-teal-500 text-slate-700 text-sm font-semibold rounded-full px-4 py-2.5 inline-flex items-center gap-1.5"><ListChecks size={16} className="text-teal-700" /> Pacientes atendidos (seguros)</button>
+        </div>
         {showList && <AttendanceExportModal patients={patients} onClose={() => setShowList(false)} />}
       </div>
 
@@ -227,7 +242,7 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
           {ageLabels.map(g => <option key={g} value={g}>{g} años</option>)}
         </select>
         <span className="flex-1" />
-        <button onClick={exportExcel} disabled={!rows.length} className="border border-slate-300 bg-white text-slate-700 text-sm font-semibold rounded-xl px-4 py-2 flex items-center gap-1.5 disabled:opacity-50"><Download size={16} /> Excel anónimo</button>
+        <button onClick={exportExcel} disabled={!rows.length} className="bg-teal-600 hover:bg-teal-800 text-white text-sm font-bold rounded-full px-5 py-2.5 flex items-center gap-1.5 disabled:opacity-50 shadow-md shadow-teal-600/25"><Download size={16} /> Excel anónimo</button>
       </div>
 
       {rows.length === 0 ? (
@@ -244,16 +259,31 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
               <button onClick={() => setPicked(null)} className="flex items-center gap-1 text-xs font-semibold"><X size={14} /> Ver todos</button>
             </div>
           )}
-          <div className="grid grid-cols-3 gap-3">
-            {[[consults, 'consultas'], [distinctPatients, 'pacientes'], [focus.length, 'diagnósticos']].map(([v, l]) => (
-              <div key={l as string} className="bg-white border border-slate-200 rounded-2xl p-4"><div className="text-lg sm:text-2xl font-display font-extrabold text-slate-900 tabular-nums">{(v as number).toLocaleString('es-PY')}</div><div className="text-xs text-slate-500">{l}</div></div>
-            ))}
+          <div className="grid grid-cols-3 gap-3 md:gap-4">
+            {([
+              [consults, prev.consults, 'Consultas', Stethoscope],
+              [distinctPatients, prev.patients, 'Pacientes', Users],
+              [focus.length, prev.dx, 'Diagnósticos', ClipboardList],
+            ] as const).map(([v, before, l, Icon]) => {
+              const ch = before ? Math.round(((v - before) / before) * 100) : null;
+              return (
+                <div key={l} className="bg-white rounded-2xl p-3.5 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs md:text-[13px] font-semibold text-slate-500 truncate">{l}</span>
+                    <span className="hidden sm:flex h-8 w-8 rounded-xl bg-teal-50 text-teal-700 items-center justify-center shrink-0"><Icon size={17} /></span>
+                  </div>
+                  <div className="text-2xl md:text-[30px] leading-tight font-display font-extrabold text-night-900 tabular-nums mt-1">{v.toLocaleString('es-PY')}</div>
+                  {ch !== null
+                    ? <div className={`text-[11px] md:text-xs font-semibold flex items-center gap-1 mt-0.5 ${ch >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{ch >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />} {ch > 0 ? '+' : ''}{ch}% <span className="hidden sm:inline font-normal text-slate-400">vs. período anterior</span></div>
+                    : <div className="text-[11px] md:text-xs text-slate-400 mt-0.5">sin datos antes</div>}
+                </div>
+              );
+            })}
           </div>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <section className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3 min-w-0">
+            <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 flex flex-col gap-3 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-bold text-slate-900 mr-auto">Más frecuentes</h2>
+                <h2 className="text-base font-bold text-night-900 mr-auto">Más frecuentes</h2>
                 <select value={group} onChange={e => { setGroup(e.target.value as Group); setPicked(null); }} className="border border-slate-200 rounded-lg px-2 py-1 text-xs" aria-label="Agrupar">
                   <option value="codigo">Código completo</option>
                   <option value="categoria">Por categoría (3 caracteres)</option>
@@ -273,24 +303,24 @@ export const StatsModule: React.FC<{ patients: Patient[] }> = ({ patients }) => 
             </section>
 
             <div className="flex flex-col gap-4 min-w-0">
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0">
-                <h2 className="text-sm font-bold text-slate-900 mb-3">Pacientes por edad y sexo</h2>
+              <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0">
+                <h2 className="text-base font-bold text-night-900 mb-3">Pacientes por edad y sexo</h2>
                 <GroupedBars ariaLabel={`Pacientes por grupo de edad y sexo: ${focusLabel}`} labels={ageLabels} series={sexSeries} format={n => `${n} pac.`} height={150} />
                 <p className="text-[11px] text-slate-500 mt-2">
                   {SEX.M}: {sexSeries[0].values.reduce((a, b) => a + b, 0)} ({pct(firstByPatient.filter(r => r.sex === 'M').length, firstByPatient.length)}) · {SEX.F}: {sexSeries[1].values.reduce((a, b) => a + b, 0)} ({pct(firstByPatient.filter(r => r.sex === 'F').length, firstByPatient.length)})
                   {otherSex ? ` · otro: ${otherSex}` : ''}{noAge ? ` · ${noAge} sin edad cargada` : ''}
                 </p>
               </section>
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0">
-                <h2 className="text-sm font-bold text-slate-900 mb-3">Consultas por mes</h2>
-                <GroupedBars ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${monthsShort()[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} series={[{ name: 'Consultas', color: SERIES[0], values: perMonth }]} format={n => `${n} consulta(s)`} height={130} maxLabels={6} />
+              <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0">
+                <h2 className="text-base font-bold text-night-900 mb-3">Consultas por mes</h2>
+                <LineTrend ariaLabel={`Consultas por mes: ${focusLabel}`} labels={monthsList.map(m => `${monthsShort()[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`)} values={perMonth} format={n => `${n} consulta(s)`} height={140} maxLabels={6} />
               </section>
             </div>
           </div>
 
-          <section className="bg-white border border-slate-200 rounded-2xl p-4 min-w-0" data-testid="promedios">
+          <section className="bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 min-w-0" data-testid="promedios">
             <div className="flex flex-wrap items-baseline gap-2 mb-3">
-              <h2 className="text-sm font-bold text-slate-900 mr-auto">Promedios de sus pacientes{picked ? <> · <span className="text-teal-800">{focusLabel}</span></> : ''}</h2>
+              <h2 className="text-base font-bold text-night-900 mr-auto">Promedios de sus pacientes{picked ? <> · <span className="text-teal-800">{focusLabel}</span></> : ''}</h2>
               <span className="text-[11px] text-slate-500">último valor de cada paciente hasta el {to.split('-').reverse().join('/')} · {averages.n} pacientes</span>
             </div>
             {averages.rows.length === 0 ? (

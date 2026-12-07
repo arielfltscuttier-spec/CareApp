@@ -1,23 +1,41 @@
 @import "tailwindcss";
 @import "./print.css";
 
-/* Estilo A "Claro clínico": Manrope para títulos, Inter para el texto. */
+/* Estilo "Azul noche clínico": menú azul noche, un solo azul fuerte (cobalto) para
+   botones y opción elegida, títulos en Plus Jakarta Sans y texto en Inter.
+   La escala "teal" de toda la app se reemplaza por el azul cobalto: así cada botón,
+   enlace y resaltado existente toma el color nuevo sin tocar cada pantalla. */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --font-display: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-teal-50: #eef4ff;
+  --color-teal-100: #dbe7fe;
+  --color-teal-200: #bfd4fe;
+  --color-teal-300: #93b6fd;
+  --color-teal-400: #608ffa;
+  --color-teal-500: #3b72f6;
+  --color-teal-600: #2563eb;
+  --color-teal-700: #2563eb;
+  --color-teal-800: #1d4ed8;
+  --color-teal-900: #1e3a8a;
+  --color-teal-950: #172554;
+  --color-night-700: #1b3363;
+  --color-night-800: #142a52;
+  --color-night-900: #0f2347;
+  --color-night-950: #0a1a36;
 }
 
 body {
   font-family: var(--font-sans);
-  background: #f4f6f8;
-  color: #13212e;
+  background: #f5f7fb;
+  color: #0f172a;
   -webkit-font-smoothing: antialiased;
 }
 
 /* Títulos de la app (los documentos impresos mantienen su propia letra). */
 h1, h2, h3, h4 {
   font-family: var(--font-display);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 .doc-sheet h1, .doc-sheet h2, .doc-sheet h3, .doc-sheet h4 {

@@ -141,3 +141,59 @@ export const TrendLine: React.FC<{
     </div>
   );
 };
+
+/**
+ * Línea suave de una sola serie (p. ej. consultas por mes), con área tenue debajo y el valor al tocar.
+ */
+export const LineTrend: React.FC<{ labels: string[]; values: number[]; format: (n: number) => string; height?: number; ariaLabel: string; color?: string; maxLabels?: number }> = ({ labels, values, format, height = 160, ariaLabel, color = '#2563eb', maxLabels = 6 }) => {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 600, H = height, pad = 8;
+  const max = Math.max(1, ...values);
+  const nice = max <= 10 ? Math.max(2, Math.ceil(max / 2) * 2) : niceMax(max);
+  const n = values.length;
+  const x = (i: number) => (n <= 1 ? W / 2 : pad + (i * (W - pad * 2)) / (n - 1));
+  const y = (v: number) => H - pad - (v / nice) * (H - pad * 2);
+  const pts = values.map((v, i) => [x(i), y(v)] as const);
+  // Curva suave (Catmull-Rom a Bézier).
+  let d = pts.length ? `M${pts[0][0]},${pts[0][1]}` : '';
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+  }
+  const area = pts.length ? `${d} L${pts[pts.length - 1][0]},${H - pad} L${pts[0][0]},${H - pad} Z` : '';
+  const step = Math.ceil(labels.length / maxLabels);
+  const gid = `lt${ariaLabel.length}${n}`;
+  return (
+    <div className="relative" role="img" aria-label={ariaLabel}>
+      <div className="flex gap-2">
+        <div className="flex flex-col justify-between text-[10px] text-slate-400 tabular-nums text-right py-1" style={{ height }}>
+          {[nice, nice / 2, 0].map(t => <span key={t} className="leading-none">{short(t)}</span>)}
+        </div>
+        <div className="flex-1 relative min-w-0" style={{ height }}>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
+            <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity="0.18" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+            {[0, 0.5, 1].map(t => <line key={t} x1="0" x2={W} y1={y(nice * t)} y2={y(nice * t)} stroke="#eef2f7" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+            <path d={area} fill={`url(#${gid})`} />
+            <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad} y2={H - pad} stroke="#cbd5e1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {pts.map(([px, py], i) => (
+            <span key={i} className="absolute rounded-full bg-white" style={{ left: `${(px / W) * 100}%`, top: `${(py / H) * 100}%`, width: hover === i ? 11 : 7, height: hover === i ? 11 : 7, transform: 'translate(-50%,-50%)', border: `2px solid ${color}` }} />
+          ))}
+          <div className="absolute inset-0 flex">
+            {labels.map((l, i) => <div key={l} className="flex-1" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)} />)}
+          </div>
+          {hover !== null && (
+            <div className="absolute z-10 -top-3 bg-night-900 text-white shadow-lg rounded-lg px-2.5 py-1.5 text-xs pointer-events-none whitespace-nowrap"
+              style={{ left: `${(x(hover) / W) * 100}%`, transform: `translate(${hover > n / 2 ? '-105%' : '5%'}, 0)` }}>
+              <div className="text-slate-300">{labels[hover]}</div><b className="tabular-nums">{format(values[hover])}</b>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="flex ml-8 mt-1.5 min-w-0">
+        {labels.map((l, i) => <div key={l} className="flex-1 min-w-0 text-center text-[10px] text-slate-500 whitespace-nowrap">{i % step === 0 ? l : ''}</div>)}
+      </div>
+    </div>
+  );
+};
