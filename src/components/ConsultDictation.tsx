@@ -115,8 +115,9 @@ export const ConsultDictation: React.FC<{
   patient: Patient;
   onApply: (r: DictationResult) => void;
   notify: (m: string, t?: 'info' | 'success' | 'error') => void;
-}> = ({ patient, onApply, notify }) => {
-  const [open, setOpen] = useState(false);
+  startOpen?: boolean;
+}> = ({ patient, onApply, notify, startOpen }) => {
+  const [open, setOpen] = useState(!!startOpen);
   const [text, setText] = useState('');
   const [prefs, setPrefs] = useState(loadAiPrefs);
   const engines = prefs.selected.filter(id => runsInApp(id, prefs)) as EngineId[];

@@ -81,6 +81,10 @@ async function gfetch(token: string, url: string, init: RequestInit = {}): Promi
   return res;
 }
 
+/** Hora (de Google) del archivo más nuevo visto en Drive: la revisión rápida pregunta solo por lo posterior. */
+let newestRemote = '';
+const seen = (t?: string) => { if (t && t > newestRemote) newestRemote = t; };
+
 async function listRemote(token: string): Promise<{ files: Map<RecordKey, RemoteFile>; duplicates: string[] }> {
   const files = new Map<RecordKey, RemoteFile>();
   const duplicates: string[] = [];
@@ -89,13 +93,14 @@ async function listRemote(token: string): Promise<{ files: Map<RecordKey, Remote
     const params = new URLSearchParams({
       spaces: 'appDataFolder',
       pageSize: '1000',
-      fields: 'nextPageToken,files(id,name,appProperties)',
+      fields: 'nextPageToken,files(id,name,appProperties,modifiedTime)',
     });
     if (pageToken) params.set('pageToken', pageToken);
     const data = await (await gfetch(token, `${API}/files?${params}`)).json();
     for (const f of data.files || []) {
       const key = keyFromName(f.name);
       if (!key) continue;
+      seen(f.modifiedTime);
       const rf: RemoteFile = {
         id: f.id,
         name: f.name,
@@ -225,6 +230,42 @@ export class DriveSync<B> {
       }
     })();
     return this.running;
+  }
+
+  /**
+   * Revisión rápida y liviana (para hacer cada pocos segundos): pregunta a Drive solo por los
+   * archivos que cambiaron desde la última vez. Si otro equipo guardó algo, sincroniza enseguida.
+   * Devuelve true si encontró cambios.
+   */
+  async quickCheck(): Promise<boolean> {
+    if (this.running || !navigator.onLine || !newestRemote || this.status.state !== 'ok') return false;
+    let token: string;
+    try {
+      token = await getAccessToken(false);
+    } catch {
+      return false;
+    }
+    try {
+      const params = new URLSearchParams({
+        spaces: 'appDataFolder',
+        pageSize: '100',
+        q: `modifiedTime > '${newestRemote}'`,
+        fields: 'files(name,appProperties,modifiedTime)',
+      });
+      const data = await (await gfetch(token, `${API}/files?${params}`)).json();
+      const local = new Map((await getAllRecords()).map(r => [r.key, r]));
+      let changed = false;
+      for (const f of data.files || []) {
+        seen(f.modifiedTime);
+        const key = keyFromName(f.name);
+        const up = String(f.appProperties?.updatedAt || '');
+        if (key && up && up !== local.get(key)?.syncedAt) changed = true;
+      }
+      if (changed) await this.sync(false);
+      return changed;
+    } catch {
+      return false;
+    }
   }
 
   private async pendingCount(): Promise<number> {

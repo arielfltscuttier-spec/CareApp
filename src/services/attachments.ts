@@ -80,6 +80,21 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
   return { blob: file, name: file.name, type: file.type || 'application/octet-stream', size: file.size };
 }
 
+/** Prepara, guarda (equipo + subida a Drive) y devuelve el registro del adjunto para la ficha. */
+export async function attachFile(
+  f: File, patientId: string, date: string, extra: { admissionId?: string | number; note?: string } = {},
+): Promise<import('../types/clinical').Attachment> {
+  const p = await prepareFile(f);
+  const id = `adj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  await saveFile(id, patientId, p.blob);
+  const now = new Date().toISOString();
+  return {
+    id, name: p.name, type: p.type, size: p.size, thumb: p.thumb,
+    kind: /^image\//.test(p.type) ? 'foto' : /pdf/.test(p.type) ? 'estudio' : 'documento',
+    note: extra.note || '', date, ...(extra.admissionId != null ? { admissionId: extra.admissionId } : {}), createdAt: now, editedAt: now,
+  };
+}
+
 // ------------------------------------------------------------------
 // Guardar, leer y borrar
 // ------------------------------------------------------------------
