@@ -4,7 +4,7 @@
 //   GEMINI_API_KEY  (secreta)  clave de Google AI Studio
 //   ALLOWED_EMAILS             Gmail de los médicos que pueden usarla, separados por coma
 //   GEMINI_MODEL    (opcional)
-import { createAi } from '../../../ai-core.mjs';
+import { createAi, cleanMedia } from '../../../ai-core.mjs';
 import formulary from '../../../formulary.json';
 
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -48,8 +48,9 @@ export async function onRequestPost({ request, env, params }) {
       return json(200, { success: true, analysis, source: model });
     }
     if (action === 'structured') {
-      if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000) return json(400, { success: false, error: 'Pedido inválido.' });
-      const { analysis, model } = await ai.callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true });
+      const media = cleanMedia(body?.media);
+      if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000 || !media) return json(400, { success: false, error: 'Pedido inválido.' });
+      const { analysis, model } = await ai.callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true, media });
       return json(200, { success: true, data: analysis, source: model });
     }
     return json(404, { success: false, error: 'Ruta no encontrada.' });

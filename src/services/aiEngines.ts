@@ -88,7 +88,7 @@ export const STUDY_TYPE_LIST = [
   'Laboratorio Clínico', 'Ecografía', 'Radiografía (Rayos X)', 'Tomografía (TAC)', 'Resonancia (RMN)',
   'Estudios cardiológicos (ECG, Holter, Eco)', 'Endoscopía digestiva', 'Otros',
 ];
-export const PRESENTATION_LIST = ['Comp', 'Cáps', 'Amp', 'Frasco', 'Sobre', 'Gotas', 'Crema', 'Supositorio', 'Inhalador', 'Jarabe', 'Otro'];
+export { PRESENTATIONS as PRESENTATION_LIST } from '../data/catalogs';
 
 const str = { type: 'string' };
 const obj = (props: Record<string, unknown>) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
@@ -197,12 +197,15 @@ ${String(dossier || '').slice(0, 60000)}${aiLocaleNote()}`;
 // ---------------------------------------------------------------
 // Llamadas a cada motor
 // ---------------------------------------------------------------
-async function callGemini(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA) {
+/** Foto, PDF o audio en base64 que acompaña un pedido. */
+export interface AiMedia { mime: string; data: string }
+
+async function callGemini(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, media: AiMedia[] = []) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...media.map(m => ({ inline_data: { mime_type: m.mime, data: m.data } }))] }],
       generationConfig: { responseMimeType: 'application/json', responseSchema: toGoogle(schema), temperature: 0.2, maxOutputTokens: 16384 },
     }),
   });
@@ -219,13 +222,19 @@ async function callGemini(key: string, model: string, prompt: string, schema: an
   return JSON.parse(text);
 }
 
-async function callClaude(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA) {
+async function callClaude(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, media: AiMedia[] = []) {
+  if (media.some(m => m.mime.startsWith('audio/'))) throw new Error('Claude no escucha audio. Para grabar la consulta elija Gemini, ChatGPT o la IA del programa en Configuración > Motor de IA.');
+  const content: any = media.length
+    ? [...media.map(m => (m.mime === 'application/pdf'
+        ? { type: 'document', source: { type: 'base64', media_type: m.mime, data: m.data } }
+        : { type: 'image', source: { type: 'base64', media_type: m.mime, data: m.data } })), { type: 'text', text: prompt }]
+    : prompt;
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const base = {
     model,
     max_tokens: 16000,
     output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema } },
-    messages: [{ role: 'user' as const, content: prompt }],
+    messages: [{ role: 'user' as const, content }],
   };
   let msg;
   try {
@@ -244,13 +253,33 @@ async function callClaude(key: string, model: string, prompt: string, schema: an
   return JSON.parse(text);
 }
 
-async function callChatGpt(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, name = 'analisis_clinico') {
+async function transcribeOpenAi(key: string, m: AiMedia): Promise<string> {
+  const bin = Uint8Array.from(atob(m.data), c => c.charCodeAt(0));
+  const ext = /mp4|m4a|aac/.test(m.mime) ? 'm4a' : /ogg/.test(m.mime) ? 'ogg' : /wav/.test(m.mime) ? 'wav' : /mpeg|mp3/.test(m.mime) ? 'mp3' : 'webm';
+  const fd = new FormData();
+  fd.append('file', new Blob([bin], { type: m.mime }), `consulta.${ext}`);
+  fd.append('model', 'gpt-4o-transcribe');
+  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`OpenAI no pudo pasar el audio a texto: ${data?.error?.message || res.status}`);
+  return String(data.text || '');
+}
+
+async function callChatGpt(key: string, model: string, prompt: string, schema: any = JSON_SCHEMA, name = 'analisis_clinico', media: AiMedia[] = []) {
+  const audio = media.find(m => m.mime.startsWith('audio/'));
+  if (audio) prompt = `Transcripción del audio de la consulta:\n${await transcribeOpenAi(key, audio)}\n\n${prompt}`;
+  const files = media.filter(m => !m.mime.startsWith('audio/'));
+  const content: any = files.length
+    ? [{ type: 'text', text: prompt }, ...files.map((m, i) => (m.mime === 'application/pdf'
+        ? { type: 'file', file: { filename: `informe-${i + 1}.pdf`, file_data: `data:${m.mime};base64,${m.data}` } }
+        : { type: 'image_url', image_url: { url: `data:${m.mime};base64,${m.data}` } }))]
+    : prompt;
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user', content }],
       response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
     }),
   });
@@ -322,13 +351,13 @@ export async function askEngine(id: EngineId, mode: 'consult' | 'admission', pat
  * Pedido con respuesta JSON de forma libre (por ejemplo, ordenar un dictado en los campos de la consulta).
  * `schema` va en formato JSON Schema estándar; para Google se convierte solo.
  */
-export async function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs()): Promise<{ data: any; source: string }> {
+export async function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs(), media: AiMedia[] = []): Promise<{ data: any; source: string }> {
   const info = engineInfo(id);
   if (!info) throw new Error('Motor de IA desconocido.');
   if (id === 'servidor') {
     let res: Response;
     try {
-      res = await fetch('/api/ai/structured', { method: 'POST', headers: await serverHeaders(), body: JSON.stringify({ prompt: prompt + aiLocaleNote(), schema: toGoogle(schema) }) });
+      res = await fetch('/api/ai/structured', { method: 'POST', headers: await serverHeaders(), body: JSON.stringify({ prompt: prompt + aiLocaleNote(), schema: toGoogle(schema), ...(media.length ? { media } : {}) }) });
     } catch {
       throw new Error('No se pudo conectar con la IA del programa (revise su conexión a internet).');
     }
@@ -342,7 +371,7 @@ export async function askStructured(id: EngineId, prompt: string, schema: any, n
   const model = prefs.models[id]?.trim() || info.defaultModel || '';
   try {
     prompt += aiLocaleNote();
-    const data = id === 'gemini' ? await callGemini(key, model, prompt, schema) : id === 'claude' ? await callClaude(key, model, prompt, schema) : await callChatGpt(key, model, prompt, schema, name);
+    const data = id === 'gemini' ? await callGemini(key, model, prompt, schema, media) : id === 'claude' ? await callClaude(key, model, prompt, schema, media) : await callChatGpt(key, model, prompt, schema, name, media);
     return { data, source: `${info.name} · ${model}` };
   } catch (e: any) {
     if (e instanceof SyntaxError) throw new Error(`${info.name} devolvió una respuesta incompleta. Pruebe de nuevo.`);

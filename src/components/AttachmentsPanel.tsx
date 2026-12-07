@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Smartphone, ChevronLeft, ChevronRight, Cloud, CloudOff, Download, FileText, Loader2, Paperclip, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Camera, Smartphone, ChevronLeft, ChevronRight, Cloud, CloudOff, Download, FileText, FlaskConical, Loader2, Paperclip, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Attachment, Patient } from '../types/clinical';
 import { fileState, getFile, prepareFile, removeFile, saveFile } from '../services/attachments';
 import { isTouchDevice } from '../services/pdfShare';
@@ -34,7 +34,10 @@ export const AttachmentsPanel: React.FC<{
   title?: string;
   showAll?: boolean;                 // ficha del paciente: todos los adjuntos juntos
   emptyText?: string;
-}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll, emptyText }) => {
+  /** «Leer valores»: pasa un informe de laboratorio (foto o PDF) al laboratorio del paciente. */
+  onReadLab?: (a: Attachment) => void;
+}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll, emptyText, onReadLab }) => {
+  const linked = new Set((patient.labResults || []).filter(r => !r.deleted).flatMap(r => r.attachmentIds || []));
   const all = (patient.attachments || []).filter(a => !a.deleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const here = showAll ? all : all.filter(a => (admissionId != null ? String(a.admissionId) === String(admissionId) : a.date === date));
   const others = all.filter(a => !here.includes(a));
@@ -100,7 +103,8 @@ export const AttachmentsPanel: React.FC<{
 
   const shown = showOthers ? [...here, ...others] : here;
   const card = (a: Attachment) => (
-    <AttachmentCard key={a.id} a={a} patientId={patient.id} onOpen={() => setViewer(shown.indexOf(a))} onPatch={p => update(a.id, p)} onRemove={() => remove(a)} />
+    <AttachmentCard key={a.id} a={a} patientId={patient.id} onOpen={() => setViewer(shown.indexOf(a))} onPatch={p => update(a.id, p)} onRemove={() => remove(a)}
+      inLab={linked.has(a.id)} onReadLab={onReadLab && (isImage(a) || /pdf/.test(a.type)) ? () => onReadLab(a) : undefined} />
   );
 
   return (
@@ -150,7 +154,7 @@ export const AttachmentsPanel: React.FC<{
   );
 };
 
-const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () => void; onPatch: (p: Partial<Attachment>) => void; onRemove: () => void }> = ({ a, onOpen, onPatch, onRemove }) => {
+const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () => void; onPatch: (p: Partial<Attachment>) => void; onRemove: () => void; inLab?: boolean; onReadLab?: () => void }> = ({ a, onOpen, onPatch, onRemove, inLab, onReadLab }) => {
   const [state, setState] = useState<'local' | 'subido' | 'remoto' | ''>('');
   useEffect(() => {
     let alive = true;
@@ -177,6 +181,8 @@ const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () =>
           </select>
           <button type="button" onClick={onRemove} className="p-1 text-slate-400 hover:text-red-600" title="Borrar" aria-label={`Borrar ${a.note || a.name}`}><Trash2 size={14} /></button>
         </div>
+        {inLab ? <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1"><FlaskConical size={12} /> Valores en Laboratorio</div>
+          : onReadLab ? <button type="button" onClick={onReadLab} className="w-full text-[11px] font-bold text-blue-700 ring-1 ring-blue-200 rounded-md py-1 flex items-center justify-center gap-1 hover:bg-blue-50"><FlaskConical size={12} /> Leer valores de laboratorio</button> : null}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronDown, Loader2, Mic, Settings, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Circle, Loader2, Mic, Settings, Sparkles, Square, Trash2 } from 'lucide-react';
+import { blobToMedia } from '../services/labReader';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { DictateButton } from './DictateButton';
@@ -17,7 +18,7 @@ export interface DictationResult {
   vitals: { bp_systolic: string; bp_diastolic: string; pulse: string; respRate: string; temp: string; satO2: string; glycemia: string; weight: string; height: string };
   diagnoses: { code: string; name: string }[];
   studies: { type: string; content: string }[];
-  medications: { drug: string; conc: string; presentation: string; qty: string; dose: string; freq: string; duration: string }[];
+  medications: { drug: string; conc: string; presentation: string; qty: string; boxes: string; dose: string; freq: string; duration: string }[];
   goals: string;
   symptomDays: string;
   eva: string;
@@ -33,7 +34,7 @@ const SCHEMA = obj({
   vitals: obj({ bp_systolic: str, bp_diastolic: str, pulse: str, respRate: str, temp: str, satO2: str, glycemia: str, weight: str, height: str }),
   diagnoses: { type: 'array', items: obj({ cie10: str, name: str }) },
   studies: { type: 'array', items: obj({ type: str, content: str }) },
-  medications: { type: 'array', items: obj({ drug: str, conc: str, presentation: str, qty: str, dose: str, freq: str, duration: str }) },
+  medications: { type: 'array', items: obj({ drug: str, conc: str, presentation: str, qty: str, boxes: str, dose: str, freq: str, duration: str }) },
   goals: str,
   symptomDays: str,
   eva: str,
@@ -66,6 +67,14 @@ export function anonymize(text: string, p: Pick<Patient, 'fullName' | 'id'>): st
   return t;
 }
 
+/** Para la grabación: el audio reemplaza al dictado. */
+function buildAudioPrompt(sex: string, age: string) {
+  return buildPrompt('[ver el audio adjunto]', sex, age)
+    .replace('El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).',
+      'Se adjunta el AUDIO de una consulta: la conversación entre el médico y el paciente (y a veces un acompañante). Escuchalo completo.')
+    .replace('- Usá SOLO lo que el médico dijo.', '- Usá SOLO lo que se habló en la consulta. Lo que cuenta el paciente va en enfermedad actual; examen, diagnóstico, estudios, receta e indicaciones solo si el médico los dijo en voz alta.\n- No escribas el nombre ni el documento del paciente en ningún campo.\n- Usá SOLO lo que se dijo.');
+}
+
 function buildPrompt(text: string, sex: string, age: string) {
   return `Sos un asistente de un médico de Paraguay. El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).
 Paciente: ${sex}, ${age || 'edad no indicada'}.
@@ -80,7 +89,7 @@ Reglas:
 - vitals: solo números (sin unidades). Presión "120 80" → bp_systolic "120", bp_diastolic "80". Peso en kg, talla en cm, temperatura en °C.
 - diagnoses: cada diagnóstico que el médico dijo, con su código CIE-10 más probable (ej. "J02.9") y el nombre.
 - studies: estudios que pidió. type debe ser uno de: ${STUDY_TYPE_LIST.join(', ')}. content: el detalle (ej. "Hemograma, PCR").
-- medications: medicamentos que indicó. presentation debe ser una de: ${PRESENTATION_LIST.join(', ')}. dose (ej. "1 comp"), freq (ej. "cada 8 horas"), duration (ej. "7 días"), qty: cantidad total si la dijo.
+- medications: medicamentos que indicó. presentation debe ser una de: ${PRESENTATION_LIST.join(', ')}. dose (ej. "1 comp"), freq (ej. "cada 8 horas"), duration (ej. "7 días"), qty: cantidad total si la dijo, boxes: cantidad de cajas si la dijo (solo el número).
 - goals: indicaciones y recomendaciones para el paciente (reposo, dieta, signos de alarma, próximo control).
 - symptomDays: días desde el inicio de los síntomas, como número, si se puede saber. eva: dolor 0 a 10 si lo dijo. glasgow: 3 a 15 si lo dijo.
 
@@ -105,7 +114,7 @@ function normalize(r: any, cie: Map<string, string>): DictationResult {
     studies: (Array.isArray(r?.studies) ? r.studies : []).map((x: any) => ({ type: STUDY_TYPE_LIST.includes(s(x?.type)) ? s(x?.type) : 'Otros', content: s(x?.content) })).filter((x: any) => x.content),
     medications: (Array.isArray(r?.medications) ? r.medications : []).map((m: any) => ({
       drug: s(m?.drug), conc: s(m?.conc), presentation: PRESENTATION_LIST.includes(s(m?.presentation)) ? s(m?.presentation) : 'Otro',
-      qty: s(m?.qty), dose: s(m?.dose), freq: s(m?.freq), duration: s(m?.duration),
+      qty: s(m?.qty), boxes: numStr(m?.boxes), dose: s(m?.dose), freq: s(m?.freq), duration: s(m?.duration),
     })).filter((m: any) => m.drug),
     symptomDays: numStr(r?.symptomDays), eva: numStr(r?.eva), glasgow: numStr(r?.glasgow),
   };
@@ -151,6 +160,61 @@ export const ConsultDictation: React.FC<{
     } finally { setBusy(false); }
   };
 
+  // ----- Grabar la consulta (audio → IA → campos) -----
+  const rec = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const [recSecs, setRecSecs] = useState<number | null>(null);
+  const timer = useRef<number>(0);
+  const recSupported = typeof window !== 'undefined' && 'MediaRecorder' in window && !!navigator.mediaDevices?.getUserMedia;
+  const audioOk = chosen && chosen !== 'claude';
+  const startRec = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => (window as any).MediaRecorder.isTypeSupported?.(t));
+      const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 24000 });
+      chunks.current = [];
+      r.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data); };
+      r.onstop = () => { stream.getTracks().forEach(t => t.stop()); void sendAudio(new Blob(chunks.current, { type: r.mimeType || type || 'audio/webm' })); };
+      r.start(1000);
+      rec.current = r;
+      setRecSecs(0);
+      const t0 = Date.now();
+      timer.current = window.setInterval(() => {
+        const secs = Math.floor((Date.now() - t0) / 1000);
+        setRecSecs(secs);
+        if (secs >= 40 * 60) stopRec();          // tope: 40 minutos
+      }, 1000);
+    } catch {
+      notify('No se pudo usar el micrófono. Permita el micrófono para esta página e intente de nuevo.', 'error');
+    }
+  };
+  const stopRec = () => {
+    window.clearInterval(timer.current);
+    setRecSecs(null);
+    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
+    rec.current = null;
+  };
+  useEffect(() => () => { window.clearInterval(timer.current); if (rec.current && rec.current.state !== 'inactive') { rec.current.onstop = null; rec.current.stop(); } }, []);
+  const sendAudio = async (blob: Blob) => {
+    if (!chosen) return;
+    if (blob.size < 2000) return notify('La grabación quedó vacía. Revise el micrófono.', 'error');
+    setBusy(true); setResult(null);
+    try {
+      const sex = patient.gender === 'M' ? 'masculino' : patient.gender === 'F' ? 'femenino' : 'sexo no indicado';
+      const age = patientAgeLabel(patient) ? `${patientAgeLabel(patient)} años` : '';
+      const media = await blobToMedia(blob);
+      const [r, cie] = await Promise.all([
+        askStructured(chosen, buildAudioPrompt(sex, age), SCHEMA, 'grabacion_consulta', loadAiPrefs(), [media]),
+        loadCie10Full().then(l => new Map(l.map(e => [e.code, e.name]))).catch(() => new Map<string, string>()),
+      ]);
+      setResult(normalize(r.data, cie));
+      setSource(r.source);
+    } catch (e) {
+      notify((e as Error)?.message || String(e), 'error');
+    } finally { setBusy(false); }
+  };
+  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+
   const apply = () => {
     if (!result) return;
     onApply(result);
@@ -170,14 +234,32 @@ export const ConsultDictation: React.FC<{
     <section className="bg-gradient-to-br from-violet-50 to-white rounded-xl border border-violet-200" data-testid="dictado-consulta">
       <button type="button" onClick={() => setOpen(!open)} className="w-full px-4 py-3 flex items-center gap-2 text-left">
         <Mic size={17} className="text-violet-700" />
-        <span className="font-bold text-slate-900 text-sm">Dictar la consulta</span>
-        <span className="text-xs text-slate-500 hidden sm:inline">Hable y la IA completa motivo, examen, diagnóstico, receta e indicaciones</span>
+        <span className="font-bold text-slate-900 text-sm">Grabar o dictar la consulta</span>
+        <span className="text-xs text-slate-500 hidden sm:inline">La IA completa motivo, examen, diagnóstico, receta e indicaciones</span>
         <ChevronDown size={16} className={`ml-auto text-slate-500 transition ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
         <div className="px-4 pb-4 space-y-3">
+          {recSupported && engines.length > 0 && (
+            <div className="rounded-xl bg-white ring-1 ring-rose-200 p-3 flex flex-wrap items-center gap-3" data-testid="grabar-consulta">
+              {recSecs === null ? (
+                <button type="button" onClick={startRec} disabled={busy || !audioOk} className="h-12 px-5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold flex items-center gap-2">
+                  <Circle size={16} fill="currentColor" /> Grabar la consulta
+                </button>
+              ) : (
+                <button type="button" onClick={stopRec} className="h-12 px-5 rounded-full bg-night-900 text-white font-bold flex items-center gap-2 animate-pulse">
+                  <Square size={15} fill="currentColor" /> Terminar · {mmss(recSecs)}
+                </button>
+              )}
+              <p className="flex-1 min-w-[14rem] text-xs text-slate-600">
+                {audioOk
+                  ? <>Graba la charla con el paciente. Al terminar, la IA llena la consulta y usted revisa antes de pasarla. <b>Avísele al paciente que se graba.</b> El audio no se guarda.</>
+                  : <>Claude no escucha audio: para grabar elija Gemini, ChatGPT o la IA del programa.</>}
+              </p>
+            </div>
+          )}
           <p className="text-xs text-slate-600">
-            Toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.
+            O toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.
             Puede decir <b>"coma"</b>, <b>"punto"</b> o <b>"punto y aparte"</b>. Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.
           </p>
           <div className="relative">
@@ -195,7 +277,7 @@ export const ConsultDictation: React.FC<{
                   </select>
                 ) : null}
                 <button type="button" onClick={organize} disabled={busy || !text.trim()} className="bg-violet-700 hover:bg-violet-800 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {busy ? 'Ordenando…' : `Ordenar con ${engineInfo(chosen)?.name || 'IA'}`}
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {busy ? 'Escuchando y ordenando…' : `Ordenar con ${engineInfo(chosen)?.name || 'IA'}`}
                 </button>
               </>
             ) : (
@@ -214,7 +296,7 @@ export const ConsultDictation: React.FC<{
               {row('Examen físico', result.physicalExam)}
               {row('Diagnósticos', result.diagnoses.map(d => `${d.code ? d.code + ' - ' : ''}${d.name}`).join('\n'))}
               {row('Estudios', result.studies.map(s => `${s.type}: ${s.content}`).join('\n'))}
-              {row('Receta', result.medications.map(m => `${m.drug} ${m.conc} (${m.presentation}${m.qty ? ' x' + m.qty : ''}) ${[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}`).join('\n'))}
+              {row('Receta', result.medications.map(m => `${m.drug} ${m.conc} (${m.presentation}${m.boxes ? ` · ${m.boxes} caja${m.boxes === '1' ? '' : 's'}` : m.qty ? ' x' + m.qty : ''}) ${[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}`).join('\n'))}
               {row('Indicaciones', result.goals)}
               {result.symptomDays || result.eva || result.glasgow ? row('Estadística', [result.symptomDays && `${result.symptomDays} días de evolución`, result.eva && `EVA ${result.eva}`, result.glasgow && `Glasgow ${result.glasgow}`].filter(Boolean).join(' · ')) : null}
               <div className="flex flex-wrap gap-2 pt-3">

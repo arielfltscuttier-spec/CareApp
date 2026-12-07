@@ -27,6 +27,10 @@ import type { LabResult, PatientTargets } from '../data/labs';
 import type { FollowUp } from '../data/programs';
 import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel } from './LabEvolutionPanel';
+import { LabReadModal } from './LabReadModal';
+import type { LabReadSaved } from './LabReadModal';
+import { labSummary } from '../data/labs';
+import { LAB_FIELDS } from '../data/baseline';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation } from './ConsultDictation';
 import type { DictationResult } from './ConsultDictation';
@@ -388,6 +392,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const [search, setSearch] = useState('');
   const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: !!initialNewPatient && !licenseGate(patients.length, true), patient: null });
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
+  /** «Leer laboratorio de una foto o PDF»: desde la ficha (Laboratorio, Fotos) o desde la consulta. */
+  const [labRead, setLabRead] = useState<{ attachments?: Attachment[]; attachDate?: string; toConsult?: boolean } | null>(null);
   const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab }>({ open: false, consultation: null, tab: 'prescription' });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ loading: false, analysis: null });
@@ -710,6 +716,21 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, attachments: list, updatedAt: new Date().toISOString() } : p)));
   };
+  /** Laboratorio leído de una foto: va al laboratorio del paciente y el informe a sus fotos; en la consulta, además, a «Resultados de estudios». */
+  const saveLabReading = (r: LabReadSaved, toConsult?: boolean) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? {
+      ...p, labResults: [...(p.labResults || []), r.result], attachments: [...(p.attachments || []), ...r.attachments], updatedAt: new Date().toISOString(),
+    } : p)));
+    if (toConsult && draft) {
+      const labs = { ...(draft.research?.labs || {}) } as Record<string, string>;
+      for (const [k] of LAB_FIELDS) if (r.result.values[k] && !String(labs[k] || '').trim()) labs[k] = r.result.values[k];
+      patchDraft({
+        studyResults: [...(draft.studyResults || []), { id: Date.now(), type: STUDY_TYPES[0], content: labSummary(r.result) }],
+        research: { ...(draft.research || {}), labs, labDate: draft.research?.labDate || r.result.date },
+      });
+    }
+  };
   const saveLabResults = (list: LabResult[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, labResults: list, updatedAt: new Date().toISOString() } : p)));
@@ -751,7 +772,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const studies = [...draft.studyRequests];
     r.studies.forEach((st, i) => studies.push({ id: Date.now() + i + studies.length, type: STUDY_TYPES.includes(st.type) ? st.type : 'Otros', content: st.content }));
     const meds = draft.medications.filter(m => m.drug.trim()).map(m => ({ ...m }));
-    for (const m of r.medications) meds.push({ drug: m.drug, conc: m.conc, presentation: PRESENTATIONS.includes(m.presentation) ? m.presentation : 'Otro', qty: m.qty, dose: m.dose, freq: m.freq, duration: m.duration });
+    for (const m of r.medications) meds.push({ drug: m.drug, conc: m.conc, presentation: PRESENTATIONS.includes(m.presentation) ? m.presentation : 'Otro', qty: m.qty, boxes: m.boxes || '1', dose: m.dose, freq: m.freq, duration: m.duration });
     const research = { ...(draft.research || {}) };
     if (r.symptomDays && !research.symptomDays) research.symptomDays = r.symptomDays;
     if (r.eva && !research.eva) research.eva = r.eva;
@@ -815,6 +836,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       initialTab={printState.tab}
       onOpenPapers={() => { setPrintState(s => ({ ...s, open: false })); setShowPapers(true); }}
     />
+  );
+  const labReadModal = labRead && patient && (
+    <LabReadModal patient={patient} notify={notify} attachments={labRead.attachments} attachDate={labRead.attachDate}
+      onClose={() => setLabRead(null)} onSave={r => saveLabReading(r, labRead.toConsult)} />
   );
 
   const patientForm = formModal.open && (
@@ -1000,10 +1025,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
         {tab === 'resumen' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
 
-        {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} />}
+        {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} onReadPhoto={() => setLabRead({})} />}
         {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
         {tab === 'especialidad' && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
-        {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" />}
+        {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" onReadLab={a => setLabRead({ attachments: [a] })} />}
         {tab === 'estetica' && <AestheticPanel patient={patient} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />}
 
         {tab === 'consultas' && (<>
@@ -1031,6 +1056,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </>)}
         {patientForm}
         {printModal}
+      {labReadModal}
+        {labReadModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
       </div>
     );
@@ -1237,6 +1264,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-sm">Resultados de estudios</h3>
+          <button type="button" onClick={() => setLabRead({ attachDate: draft.date, toConsult: true })} className="ml-auto mr-3 text-xs font-bold text-white bg-night-900 hover:bg-night-800 rounded-full px-3 py-1.5 flex items-center gap-1"><Camera size={14} /> Foto del laboratorio</button>
           <button type="button" onClick={() => patchDraft({ studyResults: [...(draft.studyResults || []), { id: Date.now() + (draft.studyResults || []).length, type: STUDY_TYPES[0], content: '' }] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar resultado</button>
         </div>
         <p className="text-[11px] text-slate-500">Resultados que trae el paciente (laboratorio, imágenes, etc.). Quedan como antecedente y figuran en el resumen de consultas anteriores.</p>
@@ -1251,7 +1279,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         ))}
       </section>
 
-      <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} date={draft.date} />
+      <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} date={draft.date} onReadLab={a => setLabRead({ attachments: [a], attachDate: draft.date, toConsult: true })} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Indicaciones / recomendaciones al paciente</label>{dictBtn('goals', 'Indicaciones')}</div><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>

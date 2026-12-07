@@ -217,7 +217,7 @@ async function callGeminiOnce(body, model, opts = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: opts.prompt || buildClinicalPrompt(body) }] }],
+        contents: [{ role: 'user', parts: [{ text: opts.prompt || buildClinicalPrompt(body) }, ...(opts.media || []).map(m => ({ inline_data: { mime_type: m.mime, data: m.data } }))] }],
         generationConfig: { responseMimeType: 'application/json', responseSchema: opts.schema || AI_SCHEMA, temperature: 0.2, maxOutputTokens: 16384 },
       }),
       signal: controller.signal,
@@ -245,4 +245,19 @@ async function callGeminiOnce(body, model, opts = {}) {
 }
 
   return { callGemini };
+}
+
+/** Fotos, PDF o audio que acompañan un pedido (base64). Máx. 6 archivos y ~18 MB en total. */
+export function cleanMedia(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || list.length > 6) return null;
+  let total = 0;
+  const out = [];
+  for (const m of list) {
+    if (!m || typeof m.data !== 'string' || typeof m.mime !== 'string') return null;
+    if (!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf|audio\/(webm|ogg|mp4|mpeg|mp3|wav|aac|x-m4a|m4a))(;.*)?$/i.test(m.mime)) return null;
+    total += m.data.length;
+    out.push({ mime: m.mime.split(';')[0].toLowerCase(), data: m.data });
+  }
+  return total > 25_000_000 ? null : out;
 }

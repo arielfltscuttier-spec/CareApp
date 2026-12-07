@@ -7,7 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAi } from './ai-core.mjs';
+import { createAi, cleanMedia } from './ai-core.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -373,9 +373,10 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 503, { success: false, error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave (vea el LEEME).' });
     }
     const body = await readBody(req);
-    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
+    const media = cleanMedia(body?.media);
+    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000 || !media) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
     try {
-      const { analysis, model } = await callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true });
+      const { analysis, model } = await callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true, media });
       return sendJson(res, 200, { success: true, data: analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);

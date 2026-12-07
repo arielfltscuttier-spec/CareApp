@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Check, CloudUpload, Images, Loader2 } from 'lucide-react';
+import { Camera, Check, CloudUpload, FlaskConical, Images, Loader2 } from 'lucide-react';
+import { LabReadModal } from './LabReadModal';
+import type { LabReadSaved } from './LabReadModal';
 import type { Attachment, Patient } from '../types/clinical';
 import { attachFile } from '../services/attachments';
 import { todayStr } from '../utils/format';
@@ -14,9 +16,13 @@ export const PhoneCapture: React.FC<{
   patient: Patient | null;
   waiting: boolean;                 // todavía sincronizando: el paciente puede no haber llegado
   onAdd: (patientId: string, list: Attachment[]) => void;
+  /** Foto de laboratorio leída y confirmada: valores al laboratorio del paciente + informe a sus fotos. */
+  onLab?: (patientId: string, r: LabReadSaved) => void;
   onClose: () => void;
   notify: (m: string, t?: 'success' | 'error' | 'info') => void;
-}> = ({ patient, waiting, onAdd, onClose, notify }) => {
+}> = ({ patient, waiting, onAdd, onLab, onClose, notify }) => {
+  const [labOpen, setLabOpen] = useState(false);
+  const [labDone, setLabDone] = useState(0);
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
   const [label, setLabel] = useState('');
@@ -66,7 +72,14 @@ export const PhoneCapture: React.FC<{
             {busy > 0 ? <Loader2 size={44} className="animate-spin" /> : <Camera size={48} />}
             <span className="text-xl font-extrabold">{busy > 0 ? 'Guardando…' : 'Sacar foto'}</span>
           </button>
-          <button onClick={() => galRef.current?.click()} disabled={busy > 0}
+          {onLab && (
+            <button onClick={() => setLabOpen(true)} disabled={busy > 0}
+              className="h-16 rounded-2xl bg-night-900 text-white flex items-center justify-center gap-2 text-base font-bold">
+              <FlaskConical size={22} /> Foto de laboratorio: leer valores
+            </button>
+          )}
+          {labDone > 0 && <div className="text-sm font-bold text-emerald-700 text-center">{labDone === 1 ? 'Laboratorio guardado. Aparece en la PC en unos segundos.' : `${labDone} laboratorios guardados.`}</div>}
+                    <button onClick={() => galRef.current?.click()} disabled={busy > 0}
             className="h-16 rounded-2xl bg-white ring-1 ring-slate-200 text-slate-800 flex items-center justify-center gap-2 text-base font-bold">
             <Images size={22} /> Elegir de la galería
           </button>
@@ -87,6 +100,10 @@ export const PhoneCapture: React.FC<{
             </div>
           )}
         </>)}
+        {labOpen && patient && onLab && (
+          <LabReadModal patient={patient} notify={notify} attachDate={todayStr()} onClose={() => setLabOpen(false)}
+            onSave={r => { onLab(patient.id, r); setLabDone(n => n + 1); }} />
+        )}
         <div className="flex-1" />
         <button onClick={onClose} className="h-14 rounded-2xl bg-night-900 text-white text-base font-bold flex items-center justify-center gap-2 mb-[env(safe-area-inset-bottom)]">
           <Check size={20} /> Listo

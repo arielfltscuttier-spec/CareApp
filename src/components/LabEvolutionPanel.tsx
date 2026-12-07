@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { FlaskConical, Plus, Pencil, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp, Target } from 'lucide-react';
+import { FlaskConical, Plus, Pencil, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp, Target, Camera, Paperclip } from 'lucide-react';
+import { getFile } from '../services/attachments';
 import type { Patient } from '../types/clinical';
 import {
   ALL_DEFS, LAB_DEFS, LAB_BY_KEY, LAB_GROUPS, TARGET_PRESETS, VITAL_DEFS, aStage, ageAt, ckdEpi2021, collectLabColumns, collectVitalColumns, gStage, hasTarget, level, limits, refText, shortDate, targetText,
@@ -28,13 +29,15 @@ interface Props {
   onSave: (list: LabResult[]) => void;
   onSaveTargets: (t: PatientTargets) => void;
   notify: Notify;
+  /** Abre «Leer laboratorio de una foto o PDF». */
+  onReadPhoto?: () => void;
 }
 
 /**
  * Evolución del paciente: signos vitales por fecha de atención y laboratorio por fecha de toma
  * (filas = datos, columnas = fechas), con gráfico por fila y metas propias del paciente.
  */
-export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTargets, notify }) => {
+export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTargets, notify, onReadPhoto }) => {
   const cols = useMemo(() => collectLabColumns(patient), [patient]);
   const vcols = useMemo(() => collectVitalColumns(patient), [patient]);
   const [open, setOpen] = useState(true);
@@ -112,7 +115,8 @@ export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTarg
             </span>
           )}
           <button type="button" onClick={() => setEditTargets(true)} className="border border-teal-300 text-teal-800 hover:bg-teal-50 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Target size={15} /> Metas del paciente{nTargets > 0 && <span className="bg-teal-600 text-white rounded-full px-1.5 text-[10px]">{nTargets}</span>}</button>
-          <button type="button" onClick={startNew} className="bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus size={15} /> Cargar laboratorio</button>
+          {onReadPhoto && <button type="button" onClick={onReadPhoto} className="bg-night-900 hover:bg-night-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Camera size={15} /> Foto o PDF del laboratorio</button>}
+          <button type="button" onClick={startNew} className="bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus size={15} /> Cargar a mano</button>
         </div>
       </div>
 
@@ -128,7 +132,7 @@ export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTarg
           <div className="space-y-2">
             <div className="text-xs font-bold text-slate-700">Laboratorio <span className="font-normal text-slate-500">· por fecha de toma de muestra</span></div>
             {cols.length === 0 ? (
-              <p className="text-sm text-slate-500">Todavía no hay laboratorios con valores. Use "Cargar laboratorio" con la fecha de la toma; también entran los valores numéricos que cargue en cada consulta o ingreso.</p>
+              <p className="text-sm text-slate-500">Todavía no hay laboratorios con valores. Use "Foto o PDF del laboratorio" o "Cargar a mano" con la fecha de la toma; también entran los valores numéricos que cargue en cada consulta o ingreso.</p>
             ) : (
               <>
                 <EvolutionTable defs={labRows} cols={cols} gender={g} targets={targets} selected={selected} onSelect={toggle} onEdit={startEdit} />
@@ -136,6 +140,7 @@ export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTarg
               </>
             )}
           </div>
+          <LabReports patient={patient} notify={notify} />
           {(vitalRows.length > 0 || cols.length > 0) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
               <span>
@@ -152,6 +157,41 @@ export const LabEvolutionPanel: React.FC<Props> = ({ patient, onSave, onSaveTarg
       {edit && <LabForm value={edit} patient={patient} isNew={!list.some(x => x.id === edit.id)} onChange={setEdit} onSave={save} onDelete={remove} onClose={() => setEdit(null)} />}
       {editTargets && <TargetsForm patient={patient} onClose={() => setEditTargets(false)} onSave={t => { onSaveTargets(t); setEditTargets(false); notify('Metas guardadas.', 'success'); }} />}
     </section>
+  );
+};
+
+/** Informes guardados: fecha, laboratorio, otros resultados (serologías, orina…) y la foto o PDF. */
+const LabReports: React.FC<{ patient: Patient; notify: Notify }> = ({ patient, notify }) => {
+  const atts = patient.attachments || [];
+  const list = (patient.labResults || []).filter(r => !r.deleted && ((r.attachmentIds || []).length || (r.extra || []).length))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!list.length) return null;
+  const open = async (id: string) => {
+    try { const b = await getFile(id, patient.id); window.open(URL.createObjectURL(b), '_blank'); }
+    catch (e: any) { notify(e?.message || 'No se pudo abrir el archivo.', 'error'); }
+  };
+  return (
+    <div className="space-y-1.5" data-testid="lab-informes">
+      <div className="text-xs font-bold text-slate-700">Informes del laboratorio</div>
+      {list.map(r => (
+        <div key={r.id} className="rounded-lg ring-1 ring-slate-200 p-2 flex flex-wrap items-start gap-2 text-xs">
+          <b className="tabular-nums">{shortDate(r.date)}</b>
+          {r.lab && <span className="text-slate-600">{r.lab}</span>}
+          {(r.extra || []).length > 0 && <span className="flex-1 min-w-[12rem] text-slate-700">{(r.extra || []).map(x => `${x.name}: ${x.value}${x.unit ? ` ${x.unit}` : ''}`).join(' · ')}</span>}
+          <span className="ml-auto flex gap-1.5">
+            {(r.attachmentIds || []).map(id => {
+              const a = atts.find(x => x.id === id && !x.deleted);
+              if (!a) return null;
+              return (
+                <button key={id} type="button" onClick={() => open(id)} title="Ver el informe" className="h-10 w-10 rounded-md ring-1 ring-slate-300 overflow-hidden bg-slate-50 flex items-center justify-center">
+                  {a.thumb ? <img src={a.thumb} alt="" className="h-full w-full object-cover" /> : <Paperclip size={15} className="text-slate-500" />}
+                </button>
+              );
+            })}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 };
 
