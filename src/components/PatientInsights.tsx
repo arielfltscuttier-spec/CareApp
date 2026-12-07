@@ -57,7 +57,7 @@ const SCHEMA = {
 /** Tarjeta de inicio de la ficha: resumen hecho por IA y estudios pendientes. */
 export const PatientInsights: React.FC<{ patient: Patient; onMarkDone: (key: string) => void; notify: Notify }> = ({ patient, onMarkDone, notify }) => {
   const pending = useMemo(() => pendingStudies(patient), [patient]);
-  const cacheKey = `careapp_resumen_${patient.id}_${patient.updatedAt || ''}`;
+  const cacheKey = `careapp_resumen_${patient.id}`;
   const [sum, setSum] = useState<{ bullets: string[]; watch: string[]; source: string } | null>(() => {
     try { return JSON.parse(sessionStorage.getItem(cacheKey) || 'null'); } catch { return null; }
   });

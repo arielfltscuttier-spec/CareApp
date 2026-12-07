@@ -231,7 +231,7 @@ export function collectLabColumns(p: Patient): LabColumn[] {
   for (const h of p.history || []) put(h.research?.labDate || displayToIso(h.date), h.research?.labs, 'Consulta');
   for (const a of p.admissions || []) put(a.entry?.research?.labDate || displayToIso(a.date), a.entry?.research?.labs, 'Internación');
   const results = (p.labResults || []).filter(r => !r.deleted).sort((x, y) => String(x.editedAt).localeCompare(String(y.editedAt)));
-  for (const r of results) put(r.date, r.values, 'Carga', r.id);
+  for (const r of results) put(r.date, r.values, r.source === 'foto' ? 'Foto' : 'Carga', r.id);
 
   const cols = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const sex = p.gender === 'M' || p.gender === 'F' ? p.gender : null;
