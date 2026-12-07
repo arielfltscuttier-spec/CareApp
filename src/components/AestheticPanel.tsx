@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat2, Columns2 } from 'lucide-react';
+import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat2, Columns2, Boxes, PenLine, Receipt, HeartPulse } from 'lucide-react';
+import { PackagesPanel } from './PackagesPanel';
+import { LotsModal } from './LotsModal';
+import { SignaturePad } from './SignaturePad';
+import type { SessionPackage } from '../types/packages';
+import { expiringLots } from '../types/packages';
 import { FaceMap } from './FaceMap';
 import { BeforeAfter } from './BeforeAfter';
 import type { Attachment, Patient } from '../types/clinical';
@@ -48,7 +53,7 @@ export function anamnesisFromPatient(p: Patient): AestheticRecord['anamnesis'] {
   return out;
 }
 
-const PRODUCTS = ['Botox', 'Dysport', 'Xeomin', 'Botulift', 'Nabota', 'Juvederm Voluma', 'Juvederm Volift', 'Juvederm Volbella', 'Restylane', 'Restylane Lyft', 'Belotero', 'Rennova', 'Sculptra', 'Radiesse'];
+export const PRODUCTS = ['Botox', 'Dysport', 'Xeomin', 'Botulift', 'Nabota', 'Juvederm Voluma', 'Juvederm Volift', 'Juvederm Volbella', 'Restylane', 'Restylane Lyft', 'Belotero', 'Rennova', 'Sculptra', 'Radiesse'];
 
 /** Nueva ficha igual a la anterior (procedimientos, productos, dosis, lotes y puntos), con fecha de hoy y sin pagos. */
 function repeatRecord(p: Patient, prev: AestheticRecord): AestheticRecord {
@@ -72,12 +77,14 @@ function newRecord(p: Patient, lang: AestheticLang): AestheticRecord {
 }
 
 /** Sección "Estética" de la ficha del paciente: lista de fichas, edición e impresión. */
-export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: AestheticRecord[]) => void; onSaveAttachments: (list: Attachment[]) => void; notify: Notify }> = ({ patient, onSave, onSaveAttachments, notify }) => {
+export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[]; onSavePackages?: (list: SessionPackage[]) => void; onOpenDoc?: (templateId: string) => void; onSave: (list: AestheticRecord[]) => void; onSaveAttachments: (list: Attachment[]) => void; notify: Notify }> = ({ patient, allPatients, onSavePackages, onOpenDoc, onSave, onSaveAttachments, notify }) => {
   const profile = useDoctor();
   const list = (patient.aesthetic || []).filter(r => !r.deleted).sort((a, b) => b.date.localeCompare(a.date));
   const [edit, setEdit] = useState<AestheticRecord | null>(null);
   const [print, setPrint] = useState<AestheticRecord | null>(null);
   const [compare, setCompare] = useState(false);
+  const [lotsOpen, setLotsOpen] = useState(false);
+  const expiring = expiringLots(profile.lots, 60).length;
   const photos = (patient.attachments || []).filter(a => !a.deleted && /^image\//.test(a.type));
   const defLang: AestheticLang = (isPt() || profile.country === 'BR') ? 'pt' : 'es';
 
@@ -96,10 +103,14 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
   };
 
   return (
+    <div className="space-y-4">
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold text-slate-900 flex items-center gap-2"><Sparkles size={18} className="text-fuchsia-600" /> Estética ({list.length})</h3>
         <div className="flex flex-wrap gap-2">
+          {onOpenDoc ? <button onClick={() => onOpenDoc('presupuesto')} className="h-10 px-4 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold flex items-center gap-1.5" data-testid="abrir-presupuesto"><Receipt size={16} /> Presupuesto</button> : null}
+          {onOpenDoc ? <button onClick={() => onOpenDoc('cuidados-procedimiento')} className="h-10 px-4 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold flex items-center gap-1.5"><HeartPulse size={16} /> Cuidados</button> : null}
+          <button onClick={() => setLotsOpen(true)} className="h-10 px-4 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold flex items-center gap-1.5" data-testid="abrir-lotes"><Boxes size={16} /> Lotes{expiring ? <span className="ml-0.5 rounded-full bg-amber-500 text-white text-[11px] px-1.5">{expiring}</span> : null}</button>
           {photos.length >= 2 && <button onClick={() => setCompare(true)} className="h-10 px-4 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-sm font-bold flex items-center gap-1.5"><Columns2 size={16} /> Antes y después</button>}
           {list.length > 0 && <button onClick={() => setEdit(repeatRecord(patient, list[0]))} className="h-10 px-4 rounded-full ring-1 ring-fuchsia-300 text-fuchsia-700 bg-white hover:bg-fuchsia-50 text-sm font-bold flex items-center gap-1.5"><Repeat2 size={16} /> Repetir la última</button>}
           <button onClick={() => setEdit(newRecord(patient, defLang))} className="h-10 px-4 rounded-full bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold flex items-center gap-1.5"><Plus size={16} /> Nueva ficha</button>
@@ -127,6 +138,7 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
       )}
 
       {compare && <BeforeAfter patient={patient} onClose={() => setCompare(false)} />}
+      {lotsOpen && <LotsModal patients={allPatients || [patient]} products={PRODUCTS} onClose={() => setLotsOpen(false)} />}
       {edit && <AestheticEditor patient={patient} rec={edit} onClose={() => setEdit(null)} onSave={save} onSaveAttachments={onSaveAttachments} notify={notify} />}
       {print && (
         <DocumentModal
@@ -146,6 +158,8 @@ export const AestheticPanel: React.FC<{ patient: Patient; onSave: (list: Aesthet
         />
       )}
     </div>
+    {onSavePackages ? <PackagesPanel patient={patient} onSave={onSavePackages} notify={notify} /> : null}
+    </div>
   );
 };
 
@@ -164,6 +178,7 @@ const AestheticEditor: React.FC<{
   const [r, setR] = useState<AestheticRecord>(() => ({ ...rec, plan: Array.from({ length: 8 }, (_, i) => rec.plan[i] || '') }));
   const set = (patch: Partial<AestheticRecord>) => setR(prev => ({ ...prev, ...patch }));
   const pt = r.lang === 'pt' ? 1 : 0;
+  const [signing, setSigning] = useState(false);
   const [extraF, setExtraF] = useState('');
   const [extraT, setExtraT] = useState('');
   const [moreF, setMoreF] = useState<string[]>(() => rec.filler.map(f => f.region).filter(x => !FILLER_REGIONS.some(y => y[0] === x)));
@@ -315,6 +330,17 @@ const AestheticEditor: React.FC<{
             );
           })}
         </div>
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-3" data-testid="firma-estetica">
+        <div className="mr-auto">
+          <div className="font-bold text-slate-900 text-sm">Consentimiento firmado</div>
+          <div className="text-xs text-slate-500">{r.signature ? `Firmó en pantalla el ${new Date(r.signature.at).toLocaleString()}` : 'El paciente lee el consentimiento y firma con el dedo en la tablet o el celular.'}</div>
+        </div>
+        {r.signature ? <img src={r.signature.img} alt="Firma del paciente" className="h-12 border-b border-slate-400" /> : null}
+        <button type="button" onClick={() => setSigning(true)} className="h-10 px-4 rounded-full ring-1 ring-fuchsia-300 text-fuchsia-700 bg-white hover:bg-fuchsia-50 text-sm font-bold flex items-center gap-1.5"><PenLine size={16} /> {r.signature ? 'Firmar de nuevo' : 'Firmar en pantalla'}</button>
+        {r.signature ? <button type="button" onClick={() => set({ signature: undefined })} className="text-xs font-bold text-red-600">Quitar</button> : null}
+        {signing ? <SignaturePad who={patient.fullName} onClose={() => setSigning(false)} onDone={img => { set({ signature: { img, at: new Date().toISOString() } }); setSigning(false); }} /> : null}
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 p-3">

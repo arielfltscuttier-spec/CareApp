@@ -13,6 +13,7 @@ export interface Appointment {
   visitType: 'consulta' | 'control';
   modality?: 'presencial' | 'domicilio' | 'telematica';
   address?: string;    // para visita domiciliaria
+  videoLink?: string;  // enlace de la videoconsulta (Meet, Jitsi, Zoom…)
   coverageId?: string;
   notes?: string;
   status: AppointmentStatus;

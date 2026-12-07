@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarDays, ChevronLeft, ChevronRight, Plus, X, Check, CheckCheck, UserX, Ban, MessageCircle, Pencil, FileText, Trash2, Settings2, Search, Clock, ListOrdered, BellRing,
+  ClipboardList, Video,
 } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import type { Appointment, AppointmentStatus } from '../types/agenda';
@@ -57,13 +58,15 @@ export function reminderText(a: Appointment, profile: DoctorProfile): string {
     const nome = a.name.split(/\s+/)[0] || '';
     const onde = a.modality === 'telematica' ? 'por videochamada' : a.modality === 'domicilio' ? `no seu domicílio${a.address ? ` (${a.address})` : ''}` : `em ${tr(placeName(profile, a.placeId))}`;
     const tipo = a.modality === 'telematica' ? 'teleconsulta' : a.modality === 'domicilio' ? 'visita domiciliar' : tr(a.visitType).toLowerCase();
-    return `Olá ${nome}, lembramos sua ${tipo} com ${profile.name} na ${quando}, ${onde}. Por favor responda *SIM* para confirmar ou *NÃO* se não puder vir. Obrigado(a).`;
+    const linkPt = a.modality === 'telematica' && a.videoLink ? ` Link da videochamada: ${a.videoLink}` : '';
+    return `Olá ${nome}, lembramos sua ${tipo} com ${profile.name} na ${quando}, ${onde}.${linkPt} Por favor responda *SIM* para confirmar ou *NÃO* se não puder vir. Obrigado(a).`;
   }
   const when = a.time ? `el ${longDate(a.date)} a las ${a.time}` : `el ${longDate(a.date)} (por orden de llegada)`;
   const first = a.name.split(/\s+/)[0] || '';
   const where = a.modality === 'telematica' ? 'por videollamada' : a.modality === 'domicilio' ? `en su domicilio${a.address ? ` (${a.address})` : ''}` : `en ${placeName(profile, a.placeId)}`;
   const kind = a.modality === 'telematica' ? `${a.visitType} telemática` : a.modality === 'domicilio' ? 'visita domiciliaria' : a.visitType;
-  return `Hola ${first}, le recordamos su turno de ${kind} con ${profile.name} ${when} ${where}. Por favor responda *SI* para confirmar o *NO* si no puede venir. Gracias.`;
+  const link = a.modality === 'telematica' && a.videoLink ? ` Enlace de la videollamada: ${a.videoLink}` : '';
+  return `Hola ${first}, le recordamos su turno de ${kind} con ${profile.name} ${when} ${where}.${link} Por favor responda *SI* para confirmar o *NO* si no puede venir. Gracias.`;
 }
 
 /** Horarios de un lugar que caen en ese día de la semana. */
@@ -438,6 +441,8 @@ const ApptRow: React.FC<{
         {wa ? (
           <a href={waLink(wa, reminderText(a, profile))} onClick={onReminded} target="_blank" rel="noreferrer" className={`${btn} ${a.remindedAt ? 'text-green-600' : ''} hover:text-green-700`} title="Recordar por WhatsApp" aria-label="Recordar por WhatsApp"><MessageCircle size={17} /></a>
         ) : null}
+        {a.modality === 'telematica' && a.videoLink ? <a href={a.videoLink} target="_blank" rel="noreferrer" className={`${btn} text-indigo-600 hover:text-indigo-800`} title="Entrar a la videollamada" aria-label="Entrar a la videollamada"><Video size={17} /></a> : null}
+        <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: a.name, phone: a.phone, patientId: a.patientId } }))} className={`${btn} hover:text-teal-700`} title="Ficha previa: que el paciente llene sus datos antes de venir" aria-label="Ficha previa"><ClipboardList size={17} /></button>
         {onOpenPatient ? <button onClick={onOpenPatient} className={`${btn} hover:text-teal-700`} title="Abrir ficha" aria-label="Abrir ficha"><FileText size={17} /></button> : null}
         <button onClick={onEdit} className={`${btn} hover:text-slate-900`} title="Editar" aria-label="Editar turno"><Pencil size={16} /></button>
       </div>
@@ -498,6 +503,7 @@ const ApptEditor: React.FC<{
       visitType: f.visitType || 'consulta',
       modality: f.modality || 'presencial',
       address: f.modality === 'domicilio' ? (f.address || '').trim() : undefined,
+      videoLink: f.modality === 'telematica' ? (f.videoLink || '').trim() || undefined : undefined,
       coverageId: ps.kind === 'publico' ? undefined : f.coverageId,
       notes: (f.notes || '').trim(),
       status: f.status || 'pendiente',
@@ -590,6 +596,17 @@ const ApptEditor: React.FC<{
               ))}
             </div>
           </div>
+          {f.modality === 'telematica' ? (
+            <div data-testid="video-enlace">
+              <label className={labelCls}>Enlace de la videollamada</label>
+              <input className={inputCls} value={f.videoLink || ''} onChange={e => set({ videoLink: e.target.value })} placeholder="Pegue aquí el enlace de Meet, Zoom o WhatsApp" />
+              <div className="flex flex-wrap gap-2 mt-1.5 text-xs font-bold">
+                <button type="button" onClick={() => set({ videoLink: `https://meet.jit.si/CareApp-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}` })} className="px-3 py-1.5 rounded-full bg-indigo-600 text-white flex items-center gap-1"><Video size={13} /> Crear enlace solo</button>
+                <a href="https://meet.google.com/new" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-full ring-1 ring-slate-200 text-slate-700">Crear en Google Meet y pegar</a>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">El enlace va en el recordatorio de WhatsApp. El día del turno, toque la cámara del turno para entrar.</p>
+            </div>
+          ) : null}
           {f.modality === 'domicilio' ? <div><label className={labelCls}>Dirección de la visita</label><input className={inputCls} value={f.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Calle, número, barrio, referencia" /></div> : null}
           <div><label className={labelCls}>Nota</label><input className={inputCls} placeholder="Ej.: trae análisis" value={f.notes || ''} onChange={e => set({ notes: e.target.value })} /></div>
 

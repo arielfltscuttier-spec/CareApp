@@ -60,6 +60,7 @@ export interface DoctorProfile {
   language?: 'es' | 'pt';     // idioma de la pantalla (sin definir = el del equipo)
   currency?: 'PYG' | 'BRL';   // moneda de precios y caja (sin definir = según el país)
   aesthetic?: boolean;        // usa fichas de estética (rellenos, toxina botulínica…)
+  lots?: import('../types/packages').ProductLot[]; // lotes de productos con su vencimiento
   specialties?: import('./specialties').SpecialtyId[]; // especialidades elegidas al empezar (sin definir = todavía no eligió)
   researchMode?: boolean;     // hace estudios científicos (sin definir = todavía no se le preguntó)
   researchPlan?: ResearchPlan; // lo básico de su estudio
