@@ -3,7 +3,7 @@ import { AlertTriangle, Camera, FileUp, Loader2, Plus, Sparkles, Trash2 } from '
 import type { Attachment, Patient } from '../types/clinical';
 import { LAB_DEFS, LAB_BY_KEY, LAB_GROUPS, level, refText } from '../data/labs';
 import type { LabResult } from '../data/labs';
-import { getFile, prepareFile, saveFile } from '../services/attachments';
+import { getFile, prepareFile, removeFile, saveFile } from '../services/attachments';
 import type { PreparedFile } from '../services/attachments';
 import { nameMismatch, readLabReport, readerEngine } from '../services/labReader';
 import type { LabReading } from '../services/labReader';
@@ -16,7 +16,12 @@ const inputCls = 'w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm 
 const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const CELL = { ok: 'bg-emerald-50 text-emerald-900', near: 'bg-amber-50 text-amber-900', far: 'bg-rose-50 text-rose-900 font-bold', none: '' } as const;
 
-export interface LabReadSaved { result: LabResult; attachments: Attachment[] }
+/** `removedIds`: adjuntos que ya estaban en la ficha y se borraron al guardar (para ahorrar espacio). */
+export interface LabReadSaved { result: LabResult; attachments: Attachment[]; removedIds?: string[] }
+
+/** Marca como borrados los adjuntos que se quitaron al pasar el laboratorio a la ficha. */
+export const dropAttachments = (list: Attachment[] = [], ids: string[] = []) =>
+  ids.length ? list.map(a => (ids.includes(a.id) ? { ...a, deleted: true, thumb: undefined, editedAt: new Date().toISOString() } : a)) : list;
 
 /**
  * Foto o PDF de un laboratorio → la IA lee los valores → el médico confirma → queda en el laboratorio
@@ -45,10 +50,19 @@ export const LabReadModal: React.FC<{
   const [values, setValues] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<{ name: string; value: string; unit?: string }[]>([]);
   const [addKey, setAddKey] = useState('');
+  /** Acordado: los valores quedan en Laboratorio y la foto se borra para ahorrar espacio (se puede desmarcar). */
+  const [dropPhoto, setDropPhoto] = useState(true);
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const engine = readerEngine();
   const started = useRef(false);
+
+  const fromAttachments = () => Promise.all((attachments || []).map(a => getFile(a.id, patient.id)));
+  const reread = async () => {
+    if (prepared.length) return read(prepared.map(p => p.blob));
+    setError(''); setBusy('Abriendo el archivo…');
+    try { await read(await fromAttachments()); } catch (e: any) { setError(e?.message || String(e)); setBusy(''); }
+  };
 
   const read = async (blobs: Blob[]) => {
     setError(''); setBusy('Leyendo el informe…');
@@ -77,7 +91,7 @@ export const LabReadModal: React.FC<{
     if (files?.length) void takeFiles(files);
     else if (attachments?.length) {
       setBusy('Abriendo el archivo…');
-      Promise.all(attachments.map(a => getFile(a.id, patient.id))).then(read, e => { setError(e?.message || String(e)); setBusy(''); });
+      fromAttachments().then(read, e => { setError(e?.message || String(e)); setBusy(''); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -91,7 +105,7 @@ export const LabReadModal: React.FC<{
     try {
       const now = new Date().toISOString();
       const newAtt: Attachment[] = [];
-      for (const p of prepared) {
+      for (const p of dropPhoto ? [] : prepared) {
         const id = `adj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
         await saveFile(id, patient.id, p.blob);
         newAtt.push({
@@ -101,11 +115,13 @@ export const LabReadModal: React.FC<{
       }
       const result: LabResult = {
         id: `lab${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, date, values: clean, lab: lab.trim() || undefined,
-        ...(ex.length ? { extra: ex } : {}), attachmentIds: [...(attachments || []).map(a => a.id), ...newAtt.map(a => a.id)],
+        ...(ex.length ? { extra: ex } : {}), attachmentIds: dropPhoto ? [] : [...(attachments || []).map(a => a.id), ...newAtt.map(a => a.id)],
         source: 'foto', createdAt: now, editedAt: now,
       };
-      onSave({ result, attachments: newAtt });
-      notify('Laboratorio guardado en la ficha del paciente.', 'success');
+      const removedIds = dropPhoto ? (attachments || []).map(a => a.id) : [];
+      for (const id of removedIds) void removeFile(id);
+      onSave({ result, attachments: newAtt, removedIds });
+      notify(dropPhoto ? 'Laboratorio guardado en la ficha del paciente. La foto se borró para ahorrar espacio.' : 'Laboratorio guardado en la ficha del paciente.', 'success');
       onClose();
     } catch (e: any) { notify(e?.message || String(e), 'error'); setBusy(''); }
   };
@@ -139,7 +155,7 @@ export const LabReadModal: React.FC<{
 
       {hasFiles && !busy && !reading && (
         <div className="flex gap-2">
-          <button type="button" onClick={() => read(prepared.map(p => p.blob))} disabled={!prepared.length} className="px-4 py-2 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center gap-1"><Sparkles size={15} /> Volver a leer</button>
+          <button type="button" onClick={() => void reread()} disabled={!engine} className="px-4 py-2 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center gap-1"><Sparkles size={15} /> Volver a leer</button>
           <button type="button" onClick={() => fileRef.current?.click()} className="px-4 py-2 rounded-full ring-1 ring-slate-300 text-sm font-bold flex items-center gap-1"><Plus size={15} /> Agregar otra hoja</button>
         </div>
       )}
@@ -205,6 +221,10 @@ export const LabReadModal: React.FC<{
             </div>
           )}
           <p className="text-[11px] text-slate-500">Leído por {reading.source}. Revise los valores: la IA puede equivocarse.</p>
+          <label className="flex items-start gap-2 rounded-xl bg-slate-50 ring-1 ring-slate-200 p-3 text-sm cursor-pointer" data-testid="lab-borrar-foto">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={dropPhoto} onChange={e => setDropPhoto(e.target.checked)} />
+            <span><b>Borrar la foto al guardar</b> <span className="block text-xs text-slate-500">Los valores quedan en Laboratorio. Desmarque si quiere conservar la foto del informe.</span></span>
+          </label>
         </div>
       )}
     </ModalShell>

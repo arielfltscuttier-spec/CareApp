@@ -32,6 +32,7 @@ import { PatientInsights } from './PatientInsights';
 import { IntakeSummary } from './IntakeModals';
 import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
+import { dropAttachments } from './LabReadModal';
 import { labSummary, collectLabColumns } from '../data/labs';
 import { interactionAlerts, renalAlerts } from '../data/interactions';
 import { LAB_FIELDS } from '../data/baseline';
@@ -838,7 +839,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const saveLabReading = (r: LabReadSaved, toConsult?: boolean) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? {
-      ...p, labResults: [...(p.labResults || []), r.result], attachments: [...(p.attachments || []), ...r.attachments], updatedAt: new Date().toISOString(),
+      ...p, labResults: [...(p.labResults || []), r.result], attachments: [...dropAttachments(p.attachments, r.removedIds), ...r.attachments], updatedAt: new Date().toISOString(),
     } : p)));
     if (toConsult && draft) {
       const labs = { ...(draft.research?.labs || {}) } as Record<string, string>;
@@ -1228,7 +1229,6 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </>)}
         {patientForm}
         {printModal}
-      {labReadModal}
         {labReadModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
       </div>
@@ -1506,6 +1506,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         onCopyGoals={(g: string) => patchDraft({ goals: draft.goals ? draft.goals + '\n' + g : g })}
       />
       {printModal}
+      {labReadModal}
       {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
     </div>
   );

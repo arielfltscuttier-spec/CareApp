@@ -25,7 +25,7 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
-import { LabReadModal } from './LabReadModal';
+import { LabReadModal, dropAttachments } from './LabReadModal';
 import { logAccess } from '../services/accessLog';
 import { baselineFromPreop } from '../data/baseline';
 import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
@@ -701,7 +701,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       {labRead && labPatient && (
         <LabReadModal patient={labPatient} notify={notify} attachments={labRead.attachments} attachDate={labRead.date} admissionId={labRead.admissionId}
           onClose={() => setLabRead(null)}
-          onSave={r => update(labPatient.id, x => ({ ...x, labResults: [...(x.labResults || []), r.result], attachments: [...(x.attachments || []), ...r.attachments] }))} />
+          onSave={r => update(labPatient.id, x => ({ ...x, labResults: [...(x.labResults || []), r.result], attachments: [...dropAttachments(x.attachments, r.removedIds), ...r.attachments] }))} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
