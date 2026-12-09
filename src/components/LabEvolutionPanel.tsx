@@ -196,9 +196,9 @@ const LabReports: React.FC<{ patient: Patient; notify: Notify }> = ({ patient, n
 };
 
 /** Tabla de evolución: datos en filas, fechas en columnas. */
-const EvolutionTable: React.FC<{
+export const EvolutionTable: React.FC<{
   defs: LabDef[]; cols: LabColumn[]; gender?: string; targets?: Targets;
-  selected: string | null; onSelect: (k: string) => void; onEdit?: (c: LabColumn) => void;
+  selected?: string | null; onSelect?: (k: string) => void; onEdit?: (c: LabColumn) => void;
 }> = ({ defs, cols, gender: g, targets, selected, onSelect, onEdit }) => {
   const groups = [...new Set(defs.map(d => d.group))];
   return (
@@ -228,7 +228,7 @@ const EvolutionTable: React.FC<{
                 const own = hasTarget(d, targets);
                 const ref = refText(d, g, targets);
                 return (
-                  <tr key={d.key} onClick={() => onSelect(d.key)} className={'cursor-pointer hover:bg-slate-50 ' + (selected === d.key ? 'outline outline-2 outline-teal-400 -outline-offset-2' : '')}>
+                  <tr key={d.key} onClick={() => onSelect?.(d.key)} className={(onSelect ? 'cursor-pointer ' : '') + 'hover:bg-slate-50 ' + (selected && selected === d.key ? 'outline outline-2 outline-teal-400 -outline-offset-2' : '')}>
                     <td className="sticky left-0 z-10 bg-white px-2 py-1 border-r border-t border-slate-100 max-w-32 sm:max-w-none sm:whitespace-nowrap leading-tight" title={ref ? `${own ? 'Meta del paciente' : 'Meta / referencia'}: ${ref}` : undefined}>
                       {d.label} <span className="text-slate-400 text-[10px] sm:text-xs">{d.unit}</span>{d.auto && <span className="ml-1 text-[9px] font-bold text-teal-700">AUTO</span>}{own && <b className="ml-1 text-teal-700 sm:hidden" aria-label="meta propia">★</b>}
                     </td>
@@ -358,5 +358,25 @@ const LabForm: React.FC<{
         </div>
       ))}
     </ModalShell>
+  );
+};
+
+/**
+ * Tabla corta de laboratorio para el resumen de la ficha: las últimas tomas (columnas = fechas),
+ * solo los análisis que tienen valor, con los mismos colores que el menú Laboratorio.
+ */
+export const LabSummaryTable: React.FC<{ patient: Patient; maxCols?: number; onOpenAll?: () => void }> = ({ patient, maxCols = 4, onOpenAll }) => {
+  const all = useMemo(() => collectLabColumns(patient), [patient]);
+  if (!all.length) return null;
+  const cols = all.slice(-maxCols);
+  const defs = LAB_DEFS.filter(d => cols.some(c => c.values[d.key] !== undefined));
+  return (
+    <div className="mt-3 space-y-1.5" data-testid="resumen-laboratorio">
+      <div className="flex items-center justify-between gap-2">
+        <b className="text-sm text-slate-700 flex items-center gap-1.5"><FlaskConical size={15} className="text-teal-600" /> Laboratorio</b>
+        {onOpenAll && <button type="button" onClick={onOpenAll} className="text-xs font-bold text-teal-700 hover:underline">{all.length > cols.length ? `Ver las ${all.length} tomas y gráficos` : 'Ver gráficos'}</button>}
+      </div>
+      <EvolutionTable defs={defs} cols={cols} gender={patient.gender} targets={patient.targets?.values} />
+    </div>
   );
 };

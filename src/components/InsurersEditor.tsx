@@ -10,11 +10,11 @@ export const InsurersEditor: React.FC<{ value: Coverage[]; onChange: (v: Coverag
   const upd = (id: string, patch: Partial<Coverage>) => onChange(value.map(c => (c.id === id ? { ...c, ...patch } : c)));
   const add = () => onChange([...value, { id: newId('ins'), name: '', consult: 0, control: 0, inpatientDay: 0, paysLater: true }]);
   return (
-    <div className="space-y-2" id="ajustes-seguros">
+    <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="font-bold text-xs text-slate-700">Seguros médicos y lo que pagan</div>
-          <p className="text-[11px] text-slate-500">Aparecen en "Cobertura" al hacer una consulta, en todos sus lugares privados, y en las internaciones.</p>
+          <div className="font-bold text-sm text-slate-900">Seguros médicos y lo que pagan</div>
+          <p className="text-[11px] text-slate-500">Aparecen al final de cada consulta (botones Particular / seguro), en todos sus lugares privados, y en las internaciones. Después de cargarlos, toque «Guardar configuración».</p>
         </div>
         <button type="button" onClick={add} className="text-xs font-bold text-teal-700 flex items-center gap-1 shrink-0"><Plus size={14} /> Agregar seguro</button>
       </div>

@@ -5,7 +5,9 @@
  *   el resultado ordenado (diagnósticos, estudios, receta) con botones para agregarlo.
  * - "En su página": se copia el caso sin nombre ni C.I. y se abre la página de esa IA.
  *
- * Las claves se guardan solo en este equipo (no se sincronizan ni van en respaldos).
+ * La elección de IA, los modelos y las claves viajan entre los equipos del médico por su propio
+ * Google Drive (carpeta privada de la app, registro 'ai'). No van en los respaldos que se descargan
+ * ni en el archivo que se comparte con la secretaria.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { aiLocaleNote, appLocale } from '../i18n';
@@ -51,6 +53,8 @@ export interface AiPrefs {
   selected: EngineId[];
   keys: Partial<Record<EngineId, string>>;
   models: Partial<Record<EngineId, string>>;
+  /** Último cambio (para saber qué equipo tiene la versión más nueva). */
+  editedAt?: string;
 }
 
 const LS_AI = 'careapp_ai_v1';
@@ -60,16 +64,63 @@ export function loadAiPrefs(): AiPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_AI) || 'null');
     if (raw && Array.isArray(raw.selected)) {
-      return { selected: raw.selected.filter((x: string) => engineInfo(x)), keys: raw.keys || {}, models: raw.models || {} };
+      return { selected: raw.selected.filter((x: string) => engineInfo(x)), keys: raw.keys || {}, models: raw.models || {}, editedAt: raw.editedAt || '' };
     }
   } catch { /* sin datos guardados */ }
   return { ...DEFAULT_AI_PREFS, keys: {}, models: {} };
 }
 
-export function saveAiPrefs(p: AiPrefs) {
+const AI_RECORD = 'ai';
+const hasLocalPrefs = () => { try { return !!localStorage.getItem(LS_AI); } catch { return false; } };
+
+function writeLocal(p: AiPrefs) {
   try { localStorage.setItem(LS_AI, JSON.stringify(p)); } catch { /* almacenamiento bloqueado */ }
   window.dispatchEvent(new CustomEvent('careapp:ai-prefs'));
 }
+
+/** Guarda la elección en el registro 'ai', que se sube al Drive del médico con lo demás. */
+async function pushToRecord(p: AiPrefs) {
+  try {
+    const [{ upsertInRecord }, { emitLocalChange }] = await Promise.all([import('./localStore'), import('./dbService')]);
+    await upsertInRecord(AI_RECORD, { id: 'prefs', selected: p.selected, keys: p.keys, models: p.models, editedAt: p.editedAt });
+    emitLocalChange();
+  } catch { /* sin almacenamiento: queda solo en este equipo */ }
+}
+
+export function saveAiPrefs(p: AiPrefs) {
+  const next = { ...p, editedAt: new Date().toISOString() };
+  writeLocal(next);
+  void pushToRecord(next);
+}
+
+/**
+ * Une la elección de IA de este equipo con la que llegó de otro equipo del médico (gana la más nueva).
+ * Se llama al abrir la app y cada vez que la sincronización trae un cambio.
+ */
+export async function syncAiPrefs(): Promise<void> {
+  try {
+    const { getAllRecords } = await import('./localStore');
+    const rec = (await getAllRecords()).find(r => r.key === AI_RECORD && !r.deleted);
+    const remote = Array.isArray(rec?.data) ? rec!.data.find((x: any) => x?.id === 'prefs') : null;
+    const local = loadAiPrefs();
+    const localSaved = hasLocalPrefs();
+    const clean = (o: any) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'string' && v.trim()));
+    if (remote && Array.isArray(remote.selected) && localSaved && !local.editedAt) {
+      // Elección cargada antes de que existiera la sincronización: se suma lo de los dos equipos, sin perder claves.
+      const selected = ENGINES.map(e => e.id).filter(id => remote.selected.includes(id) || local.selected.includes(id));
+      const merged: AiPrefs = { selected, keys: { ...clean(remote.keys), ...clean(local.keys) }, models: { ...clean(remote.models), ...clean(local.models) }, editedAt: new Date().toISOString() };
+      writeLocal(merged);
+      await pushToRecord(merged);
+    } else if (remote && Array.isArray(remote.selected) && (!localSaved || (remote.editedAt || '') > (local.editedAt || ''))) {
+      writeLocal({ selected: remote.selected.filter((x: string) => engineInfo(x)), keys: remote.keys || {}, models: remote.models || {}, editedAt: remote.editedAt || '' });
+    } else if (localSaved && (!remote || (local.editedAt || '') > (remote.editedAt || ''))) {
+      // Este equipo tiene una elección que todavía no está en el Drive (por ejemplo, la cargada antes de este cambio).
+      await pushToRecord({ ...local, editedAt: local.editedAt || '0' });
+    }
+  } catch { /* sin almacenamiento */ }
+}
+
+if (typeof window !== 'undefined') window.addEventListener('careapp:ai-remote', () => { void syncAiPrefs(); });
 
 /** ¿Este motor responde dentro de la ficha con lo configurado? */
 export function runsInApp(id: EngineId, prefs: AiPrefs): boolean {

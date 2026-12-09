@@ -96,9 +96,13 @@ export function isLogKey(key: RecordKey): boolean {
 export function isExpenseKey(key: RecordKey): boolean {
   return key.startsWith('g:');
 }
+/** Elección de IA del médico ('ai'): viaja entre sus equipos por su Drive, pero no va en los respaldos. */
+export function isAiKey(key: RecordKey): boolean {
+  return key === 'ai';
+}
 /** Registros que se guardan por su cuenta (no forman parte de la foto de datos de la pantalla). */
 export function isSideKey(key: RecordKey): boolean {
-  return isLogKey(key) || isExpenseKey(key);
+  return isLogKey(key) || isExpenseKey(key) || isAiKey(key);
 }
 
 /** Arma la foto completa de los datos a partir de los registros guardados en el dispositivo. */

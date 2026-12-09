@@ -8,7 +8,8 @@ const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, ch
 );
 
 /** Resumen completo de una consulta: motivo, antecedentes, signos vitales, examen, estudios, resultados e indicación. */
-export const ConsultationSummary: React.FC<{ record: ConsultationRecord }> = ({ record: r }) => {
+/** labsInTable: el laboratorio ya se ve en la tabla de arriba; aquí solo se nombra. */
+export const ConsultationSummary: React.FC<{ record: ConsultationRecord; labsInTable?: boolean }> = ({ record: r, labsInTable }) => {
   const v = r.vitals || ({} as ConsultationRecord['vitals']);
   const vit: [string, string | undefined, string][] = [
     ['PA', v.bp_systolic || v.bp_diastolic ? `${v.bp_systolic || '?'}/${v.bp_diastolic || '?'}` : '', 'mmHg'],
@@ -29,7 +30,7 @@ export const ConsultationSummary: React.FC<{ record: ConsultationRecord }> = ({ 
       {r.physicalExam && <Row label="Examen físico">{r.physicalExam}</Row>}
       {r.diagnoses?.length > 0 && <Row label="Diagnósticos">{r.diagnoses.map(d => `${d.code ? d.code + ' - ' : ''}${d.name}`).join(' | ')}</Row>}
       {studies.length > 0 && <Row label="Estudios solicitados">{studies.map(s => `${s.type}: ${s.content}`).join(' | ')}</Row>}
-      {results.length > 0 && <Row label="Resultados de estudios">{results.map(s => `${s.type}: ${s.content}`).join(' | ')}</Row>}
+      {results.length > 0 && <Row label="Resultados de estudios">{results.map(s => (labsInTable && /laborat/i.test(s.type || '') ? `${tr(s.type)} (${tr("valores en la tabla de Laboratorio")})` : `${s.type}: ${s.content}`)).join(' | ')}</Row>}
       {r.medications?.length > 0 && (
         <Row label={`Tratamiento indicado${days ? ` (${days} días)` : ''}`}>
           {r.medications.map(m => `${m.drug} ${m.conc}`.trim() + ` ${m.dose || ''} ${m.freq || ''}${m.duration ? ' x ' + m.duration : ''}`.replace(/\s+/g, ' ')).join(' | ')}
