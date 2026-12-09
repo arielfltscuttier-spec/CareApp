@@ -23,6 +23,7 @@ export type SharedConsult = Pick<ConsultationRecord, 'id' | 'date' | 'placeId' |
 export interface SharedPatient {
   id: string; fullName: string; gender: Patient['gender']; birthDate?: string; age: Patient['age'];
   phone: string; origin: string; createdAt?: string; infoEditedAt?: string;
+  newborn?: Patient['newborn']; // recién nacido o paciente sin documento (datos de la madre o tutor)
   history: SharedConsult[];
 }
 export interface SharedOffice {
@@ -52,7 +53,7 @@ function sharedSettings(p: DoctorProfile): Partial<DoctorProfile> {
 export function sharedPatient(p: Patient): SharedPatient {
   return {
     id: p.id, fullName: p.fullName, gender: p.gender, birthDate: p.birthDate, age: p.age, phone: p.phone || '', origin: p.origin || '',
-    createdAt: p.createdAt, infoEditedAt: p.infoEditedAt,
+    createdAt: p.createdAt, infoEditedAt: p.infoEditedAt, newborn: p.newborn,
     history: (p.history || []).filter(h => h.paysLater).map(h => ({
       id: h.id, date: h.date, placeId: h.placeId, coverageId: h.coverageId, coverageName: h.coverageName, paysLater: h.paysLater,
       paidAt: h.paidAt, costTotal: h.costTotal, visitType: h.visitType, modality: h.modality, editedAt: h.editedAt,
@@ -90,7 +91,7 @@ export function applyToDoctor(patients: Patient[], appointments: Appointment[], 
     }
     let np = p;
     if ((sp.infoEditedAt || '') > (p.infoEditedAt || '')) {
-      np = { ...np, fullName: sp.fullName, gender: sp.gender, birthDate: sp.birthDate, age: sp.age, phone: sp.phone, origin: sp.origin, infoEditedAt: sp.infoEditedAt };
+      np = { ...np, fullName: sp.fullName, gender: sp.gender, birthDate: sp.birthDate, age: sp.age, phone: sp.phone, origin: sp.origin, newborn: sp.newborn ?? np.newborn, infoEditedAt: sp.infoEditedAt };
     }
     const sh = new Map((sp.history || []).map(h => [String(h.id), h]));
     if ([...sh.values()].some(h => { const l = np.history.find(x => String(x.id) === String(h.id)); return l && (h.editedAt || '') > (l.editedAt || '') && h.paidAt !== l.paidAt; })) {
@@ -122,7 +123,7 @@ export function mergeForSecretary(local: SharedOffice, remote: SharedOffice): Sh
     log: mergeById(remote.log || [], local.log || []),
   };
 }
-const pickInfo = (p: SharedPatient) => ({ fullName: p.fullName, gender: p.gender, birthDate: p.birthDate, age: p.age, phone: p.phone, origin: p.origin, infoEditedAt: p.infoEditedAt });
+const pickInfo = (p: SharedPatient) => ({ fullName: p.fullName, gender: p.gender, birthDate: p.birthDate, age: p.age, phone: p.phone, origin: p.origin, newborn: p.newborn, infoEditedAt: p.infoEditedAt });
 
 /** Lo que la secretaria ve como "pacientes" (con forma de ficha, para reusar Agenda y Cobros). */
 export const asPatients = (s: SharedOffice): Patient[] =>

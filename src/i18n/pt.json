@@ -5964,5 +5964,7 @@
 "Madre o tutor: {0}": "Mãe ou responsável: {0}",
 "Le volvemos a avisar el {0}.": "Vamos avisar de novo em {0}.",
 "Recién nacidos para actualizar ({0}).": "Recém-nascidos para atualizar ({0}).",
-"Pasaron 3 meses y falta cargar su nombre o C.I.: {0}": "Passaram 3 meses e falta cadastrar o nome ou o documento: {0}"
+"Pasaron 3 meses y falta cargar su nombre o C.I.: {0}": "Passaram 3 meses e falta cadastrar o nome ou o documento: {0}",
+"C.I. (si ya tiene)": "Documento (se já tiver)",
+"Cuando traiga la C.I., avise al médico para que la cargue en la ficha: los turnos pasan solos a la C.I. nueva.": "Quando trouxer o documento, avise o médico para cadastrá-lo na ficha: as consultas agendadas passam sozinhas para o documento novo."
 }
