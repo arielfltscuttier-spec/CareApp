@@ -15,6 +15,8 @@ import { logAccess, readLog, setActor } from '../services/accessLog';
 import { calculateAgeFromBirthDate } from '../types/clinical';
 import { isoToDisplay } from '../utils/format';
 import { appLocale } from '../i18n';
+import { Baby, Check, IdCard } from 'lucide-react';
+import { NEWBORN_MONTHS, isProvisionalId, isProvisionalName, motherLabel, newbornDue, newbornPending, provisionalId, provisionalName, todayIso } from '../data/newborn';
 
 const LS_LINK = 'careapp_secretaria';
 export interface SecretaryLink { fileId: string; email: string; doctor: string }
@@ -280,10 +282,15 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<{ p: SharedPatient; isNew: boolean } | null>(null);
   const [err, setErr] = useState('');
-  useEffect(() => { const p = focusId && patients.find(x => x.id === focusId); if (p) setEdit({ p, isNew: false }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [focusId]);
+  const [doc, setDoc] = useState<{ kind: '' | 'rn' | 'sin'; motherName: string; motherId: string }>({ kind: '', motherName: '', motherId: '' });
+  const openEdit = (p: SharedPatient, isNew: boolean) => {
+    setEdit({ p, isNew });
+    setDoc({ kind: p.newborn && !p.newborn.doneAt ? p.newborn.kind || 'rn' : '', motherName: p.newborn?.motherName || '', motherId: p.newborn?.motherId || '' });
+  };
+  useEffect(() => { const p = focusId && patients.find(x => x.id === focusId); if (p) openEdit(p, false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [focusId]);
   const today = new Date().toISOString().slice(0, 10);
   const list = patients
-    .filter(p => !q || norm(`${p.fullName} ${p.id} ${p.phone}`).includes(norm(q)))
+    .filter(p => !q || norm(`${p.fullName} ${p.id} ${p.phone} ${p.newborn?.motherName || ''} ${p.newborn?.motherId || ''}`).includes(norm(q)))
     .sort((a, b) => a.fullName.localeCompare(b.fullName))
     .slice(0, 200);
   const next = (id: string) => appointments.filter(a => a.patientId === id && !a.deleted && a.date >= today && a.status !== 'cancelado').sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -291,6 +298,15 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
   const save = () => {
     if (!edit) return;
     const p = { ...edit.p, id: edit.p.id.trim(), fullName: edit.p.fullName.trim() };
+    if (doc.kind) {
+      const rn = doc.kind === 'rn';
+      if (rn && !doc.motherName.trim()) { setErr('Ingrese el nombre de la madre.'); return; }
+      if (!rn && !p.fullName && !doc.motherName.trim()) { setErr('Ingrese el nombre del paciente o el de la madre o tutor.'); return; }
+      if (edit.isNew && !p.id) p.id = provisionalId(doc.motherId.trim(), patients.map(x => x.id), rn ? 'RN' : 'SD');
+      if (!p.fullName) p.fullName = rn ? provisionalName(doc.motherName) : `Paciente de ${doc.motherName.trim()}`;
+      const done = !isProvisionalId(p.id) && (!rn || !isProvisionalName(p.fullName));
+      p.newborn = { kind: rn ? undefined : 'sin', motherName: doc.motherName.trim(), motherId: doc.motherId.trim() || undefined, since: edit.p.newborn?.since || todayIso(), remindAt: edit.p.newborn?.remindAt, doneAt: done ? todayIso() : undefined };
+    }
     if (!p.id || !p.fullName) { setErr('Complete la C.I. y el nombre.'); return; }
     if (edit.isNew && patients.some(x => x.id === p.id)) { setErr('Ya hay un paciente con esa C.I.'); return; }
     const age = calculateAgeFromBirthDate(p.birthDate);
@@ -305,7 +321,7 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
           <h1 className="text-2xl font-extrabold text-slate-900">Pacientes</h1>
           <p className="text-sm text-slate-500">{patients.length} pacientes · solo datos personales</p>
         </div>
-        <button onClick={() => { setEdit({ p: { ...empty }, isNew: true }); setErr(''); }} className="bg-indigo-700 hover:bg-indigo-800 text-white font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><Plus size={16} /> Nuevo paciente</button>
+        <button onClick={() => { openEdit({ ...empty }, true); setErr(''); }} className="bg-indigo-700 hover:bg-indigo-800 text-white font-semibold rounded-xl px-4 py-2.5 text-sm flex items-center gap-1.5"><Plus size={16} /> Nuevo paciente</button>
       </div>
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -318,12 +334,14 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
           return (
             <div key={p.id} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
               <div className="min-w-0 flex-1 basis-48">
-                <div className="font-semibold text-sm text-slate-900">{p.fullName}</div>
-                <div className="text-xs text-slate-500">C.I. {p.id}{p.age !== '' && p.age != null ? ` · ${p.age} años` : ''}{p.phone ? ` · ${p.phone}` : ''}</div>
+                <div className="font-semibold text-sm text-slate-900 flex flex-wrap items-center gap-1.5">{p.fullName}{newbornPending(p as unknown as Patient) && (p.newborn?.kind === 'sin'
+                  ? <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-900">Sin documento</span>
+                  : <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${newbornDue(p as unknown as Patient) ? 'bg-amber-100 text-amber-900' : 'bg-pink-100 text-pink-800'}`}>{newbornDue(p as unknown as Patient) ? 'RN · actualizar datos' : 'RN'}</span>)}</div>
+                <div className="text-xs text-slate-500">{p.newborn && newbornPending(p as unknown as Patient) && motherLabel(p.newborn) ? `${motherLabel(p.newborn)} · ` : ''}C.I. {p.id}{p.age !== '' && p.age != null ? ` · ${p.age} años` : ''}{p.phone ? ` · ${p.phone}` : ''}</div>
               </div>
               {n ? <span className="text-[11px] bg-indigo-50 text-indigo-800 rounded-full px-2 py-0.5 font-semibold">Turno {isoToDisplay(n.date)}{n.time ? ` ${n.time}` : ''}</span> : null}
               {wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="p-2 text-slate-500 hover:text-green-700" title="WhatsApp" aria-label={`WhatsApp de ${p.fullName}`}><Phone size={16} /></a> : null}
-              <button onClick={() => { setEdit({ p, isNew: false }); setErr(''); logAccess('Abrió datos del paciente', { patientId: p.id, patient: p.fullName }); }} className="p-2 text-slate-500 hover:text-indigo-700" aria-label={`Editar ${p.fullName}`}><Pencil size={16} /></button>
+              <button onClick={() => { openEdit(p, false); setErr(''); logAccess('Abrió datos del paciente', { patientId: p.id, patient: p.fullName }); }} className="p-2 text-slate-500 hover:text-indigo-700" aria-label={`Editar ${p.fullName}`}><Pencil size={16} /></button>
             </div>
           );
         })}
@@ -336,8 +354,28 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
               <h3 className="font-bold text-slate-900">{edit.isNew ? 'Nuevo paciente' : 'Datos del paciente'}</h3>
               <button onClick={() => setEdit(null)} className="text-slate-400 hover:text-slate-800" aria-label="Cerrar"><X size={20} /></button>
             </div>
+            {(edit.isNew || edit.p.newborn) && (
+              <div className="flex flex-wrap gap-2" data-testid="sin-documento">
+                {([['rn', 'Recién nacido (RN)', Baby, 'pink'], ['sin', 'No tiene / no porta documento', IdCard, 'amber']] as const).map(([k, label, Icon, c]) => (
+                  <button key={k} type="button" disabled={!edit.isNew && edit.p.newborn?.kind !== (k === 'sin' ? 'sin' : undefined)} onClick={() => setDoc(d => ({ ...d, kind: d.kind === k ? '' : k }))}
+                    className={`px-3 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 ${doc.kind === k ? (c === 'pink' ? 'bg-pink-50 border-pink-400 text-pink-900' : 'bg-amber-50 border-amber-400 text-amber-900') : 'bg-white border-slate-200 text-slate-700'}`}>
+                    <Icon size={16} /> {label} {doc.kind === k && <Check size={14} />}
+                  </button>
+                ))}
+              </div>
+            )}
+            {doc.kind && (
+              <div className={`grid sm:grid-cols-2 gap-3 border rounded-xl p-3 ${doc.kind === 'rn' ? 'bg-pink-50/60 border-pink-200' : 'bg-amber-50/60 border-amber-200'}`}>
+                <label className="text-xs font-semibold text-slate-700">{doc.kind === 'rn' ? 'Nombre de la madre *' : 'Nombre de la madre o tutor'}<input className={inputCls} value={doc.motherName} onChange={e => setDoc({ ...doc, motherName: e.target.value })} /></label>
+                <label className="text-xs font-semibold text-slate-700">{doc.kind === 'rn' ? 'C.I. de la madre' : 'C.I. de la madre o tutor'}<input className={inputCls} inputMode="numeric" value={doc.motherId} onChange={e => setDoc({ ...doc, motherId: e.target.value })} /></label>
+                <p className="sm:col-span-2 text-[11px] text-slate-600">{doc.kind === 'rn'
+                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(doc.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses CareApp le avisa para cargar el nombre y la C.I. del bebé.`
+                  : 'La ficha se guarda con el nombre y, si los carga, los datos de la madre o tutor. Hasta que traiga su documento, la ficha le recuerda que falta la C.I.'}</p>
+                {!edit.isNew && <p className="sm:col-span-2 text-[11px] font-semibold text-slate-700">Cuando traiga la C.I., avise al médico para que la cargue en la ficha: los turnos pasan solos a la C.I. nueva.</p>}
+              </div>
+            )}
             <div className="grid sm:grid-cols-2 gap-3">
-              <label className="text-xs font-semibold text-slate-700">C.I.<input className={inputCls} value={edit.p.id} disabled={!edit.isNew} onChange={e => setEdit({ ...edit, p: { ...edit.p, id: e.target.value } })} /></label>
+              <label className="text-xs font-semibold text-slate-700">{doc.kind && edit.isNew ? 'C.I. (si ya tiene)' : 'C.I.'}<input className={inputCls} value={edit.p.id} disabled={!edit.isNew} onChange={e => setEdit({ ...edit, p: { ...edit.p, id: e.target.value } })} /></label>
               <label className="text-xs font-semibold text-slate-700">Nombre completo<input className={inputCls} value={edit.p.fullName} onChange={e => setEdit({ ...edit, p: { ...edit.p, fullName: e.target.value } })} /></label>
               <label className="text-xs font-semibold text-slate-700">Sexo
                 <select className={inputCls} value={edit.p.gender} onChange={e => setEdit({ ...edit, p: { ...edit.p, gender: e.target.value as SharedPatient['gender'] } })}>

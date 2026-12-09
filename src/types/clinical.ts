@@ -134,6 +134,7 @@ export interface Patient {
   packages?: import('./packages').SessionPackage[]; // paquetes de sesiones vendidos
   intakes?: import('../data/intake').IntakeRecord[]; // fichas previas que llenó el paciente
   reviews?: import('../data/booking').PatientReview[]; // opiniones del paciente sobre la consulta
+  newborn?: import('../data/newborn').NewbornInfo; // recién nacido cargado sin C.I. propia (pediatría)
   infoEditedAt?: string; // última vez que se cambiaron los datos personales (nombre, teléfono…), para unir con la secretaria
 }
 
