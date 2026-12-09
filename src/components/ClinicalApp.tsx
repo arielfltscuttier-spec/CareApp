@@ -26,7 +26,7 @@ import type { AestheticRecord } from '../types/aesthetic';
 import type { LabResult, PatientTargets } from '../data/labs';
 import type { FollowUp } from '../data/programs';
 import { ProgramsPanel } from './ProgramsPanel';
-import { LabEvolutionPanel } from './LabEvolutionPanel';
+import { LabEvolutionPanel, LabSummaryTable } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
 import { PatientInsights } from './PatientInsights';
 import { IntakeSummary } from './IntakeModals';
@@ -59,7 +59,7 @@ import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
 import { PatientPapersModal } from './PatientPapers';
 import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
-import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, coverageFee, dateFromIso, ddmmToIso, listPlaces, moneyNumber, parseGs, placeSettings, todayWorkplace } from '../config/practice';
+import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, Coverage, newId, coverageFee, dateFromIso, ddmmToIso, listPlaces, moneyNumber, parseGs, placeSettings, todayWorkplace } from '../config/practice';
 import { todayStr, genderLabel } from '../utils/format';
 
 type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -1155,14 +1155,31 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               </>)}
             </div>
           )}
-          {patient.history.some(h => (h.studyResults || []).some(x => x.content)) && (
-            <div className="mt-3 text-sm text-slate-700">
-              <b>Resultados de estudios:</b>
-              <ul className="list-disc ml-5 mt-1">
-                {patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x }))).slice(0, 8).map(({ date, x }, i) => <li key={i}>{date} — {x.type}: {x.content}</li>)}
-              </ul>
-            </div>
-          )}
+          {(() => {
+            // Laboratorio en tabla (como en el menú Laboratorio). Los demás estudios (imágenes, etc.) siguen como lista corta.
+            const hasLabTable = collectLabColumns(patient).length > 0;
+            const isLab = (t: string) => /laborat/i.test(t || '');
+            const rows = patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x })));
+            const others = rows.filter(r => !(hasLabTable && isLab(r.x.type)));
+            const labText = hasLabTable ? rows.filter(r => isLab(r.x.type)) : [];
+            return (<>
+              <LabSummaryTable patient={patient} onOpenAll={() => setPatientTab('laboratorio')} />
+              {labText.length > 0 && (
+                <details className="mt-1 text-xs text-slate-500">
+                  <summary className="cursor-pointer font-semibold text-teal-700">{`Ver el laboratorio como texto (${labText.length})`}</summary>
+                  <ul className="list-disc ml-5 mt-1 text-slate-600">{labText.slice(0, 8).map(({ date, x }, i) => <li key={i}>{date}: {x.content}</li>)}</ul>
+                </details>
+              )}
+              {others.length > 0 && (
+                <div className="mt-3 text-sm text-slate-700">
+                  <b>{hasLabTable ? 'Otros estudios:' : 'Resultados de estudios:'}</b>
+                  <ul className="list-disc ml-5 mt-1">
+                    {others.slice(0, 6).map(({ date, x }, i) => <li key={i}>{date} — {x.type}: {x.content.length > 160 ? x.content.slice(0, 160) + '…' : x.content}</li>)}
+                  </ul>
+                </div>
+              )}
+            </>);
+          })()}
               {!patient.allergies && !patient.antecedents && patient.structuredAntecedents.length === 0 && (patient.admissions || []).length === 0 && (
                 <p className="mt-4 text-sm text-slate-500">Sin alergias ni antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
               )}
@@ -1185,7 +1202,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                     <button onClick={() => startConsult(last)} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
                   </div>
                 </div>
-                <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} /></div>
+                <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} labsInTable={collectLabColumns(patient).length > 0} /></div>
               </>
             ) : (
               <div className="text-center py-8 text-slate-500 text-sm flex flex-col items-center gap-3">
@@ -1526,6 +1543,20 @@ const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfil
     }
     onPatch({ ...next, consultationFee: feeFor(profile, next.placeId, next.coverageId, next.visitType, next.modality) });
   };
+  const [adding, setAdding] = useState(false);
+  const [nw, setNw] = useState({ name: '', consult: '', control: '', day: '', later: true });
+  const addInsurer = () => {
+    const name = nw.name.trim();
+    if (!name) return;
+    const existing = ps.coverages.find(c => c.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) { change({ coverageId: existing.id }); setAdding(false); return; }
+    const c: Coverage = { id: newId('ins'), name, consult: parseGs(nw.consult), control: parseGs(nw.control), inpatientDay: parseGs(nw.day), paysLater: nw.later };
+    window.dispatchEvent(new CustomEvent('careapp:add-insurer', { detail: c }));
+    const fee = coverageFee(c, draft.visitType, draft.modality || 'presencial');
+    onPatch({ coverageId: c.id, consultationFee: fee ? moneyNumber(fee) : '' });
+    setAdding(false);
+    setNw({ name: '', consult: '', control: '', day: '', later: true });
+  };
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
       <h3 className="font-bold text-slate-900 text-sm">Atención y cobro</h3>
@@ -1553,20 +1584,46 @@ const BillingSection: React.FC<{ draft: ConsultationDraft; profile: DoctorProfil
           </div>
         </div>
         {isPublic ? (
-          <p className="text-xs text-slate-500 self-end pb-2">Lugar público: queda registrado como atendido, sin cobro.</p>
-        ) : (
-          <div>
-            <label className={labelCls}>Cobertura</label>
-            {ps.coverages.length ? (
-              <select className={inputCls} value={draft.coverageId} onChange={e => change({ coverageId: e.target.value })}>
-                {ps.coverages.map(c => <option key={c.id} value={c.id}>{c.name || 'Sin nombre'}{c.paysLater ? ' (paga después)' : ''}</option>)}
-              </select>
-            ) : (
-              <p className="text-xs text-slate-500 pt-2">Sin precios cargados. Los seguros se agregan en Configuración → "Seguros médicos y lo que pagan".</p>
-            )}
+          <div className="self-end pb-1 text-xs text-slate-500 space-y-1">
+            <p>Lugar público: queda registrado como atendido, sin cobro.</p>
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('careapp:place-private', { detail: draft.placeId }))} className="font-bold text-teal-700 hover:underline">Este lugar es privado: cobrar aquí</button>
           </div>
+        ) : (
+          <p className="text-xs text-slate-500 self-end pb-2">{cov ? <>Cobra: <b className="text-slate-800">{cov.name}</b>{cov.paysLater ? ' (paga después)' : ''}</> : 'Elija abajo: Particular o el seguro.'}</p>
         )}
       </div>
+      {!isPublic ? (
+        <div data-testid="cobertura">
+          <label className={labelCls}>¿Particular o seguro?</label>
+          <div className="flex flex-wrap gap-2">
+            {ps.coverages.map(c => (
+              <button key={c.id} type="button" onClick={() => change({ coverageId: c.id })}
+                className={`h-10 px-4 rounded-full text-sm font-semibold ring-1 ${draft.coverageId === c.id ? 'bg-teal-600 text-white ring-teal-600' : 'bg-white text-slate-700 ring-slate-300 hover:ring-teal-400'}`}>
+                {c.name || 'Sin nombre'}
+              </button>
+            ))}
+            <button type="button" onClick={() => setAdding(a => !a)} className="h-10 px-4 rounded-full text-sm font-semibold ring-1 ring-dashed ring-emerald-400 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-1"><Plus size={14} /> Agregar seguro</button>
+          </div>
+          {adding ? (
+            <div className="mt-3 border border-emerald-300 bg-emerald-50/60 rounded-xl p-3 space-y-2" data-testid="nuevo-seguro">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="col-span-2 sm:col-span-1"><label className={labelCls}>Seguro</label><input className={inputCls} value={nw.name} onChange={e => setNw({ ...nw, name: e.target.value })} placeholder="Ej.: UNIMED" autoFocus /></div>
+                <div><label className={labelCls}>Consulta</label><input className={inputCls} inputMode="numeric" value={nw.consult} onChange={e => setNw({ ...nw, consult: e.target.value })} /></div>
+                <div><label className={labelCls}>Control</label><input className={inputCls} inputMode="numeric" value={nw.control} onChange={e => setNw({ ...nw, control: e.target.value })} /></div>
+                <div><label className={labelCls}>Internación por día</label><input className={inputCls} inputMode="numeric" value={nw.day} onChange={e => setNw({ ...nw, day: e.target.value })} /></div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" className="accent-teal-700 h-4 w-4" checked={nw.later} onChange={e => setNw({ ...nw, later: e.target.checked })} /> El seguro paga después (queda en Cobros de seguros hasta que pague)</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">Queda guardado en Configuración → Seguros y precios, para todas sus consultas.</span>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setAdding(false)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Cancelar</button>
+                  <button type="button" onClick={addInsurer} disabled={!nw.name.trim()} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold disabled:opacity-50">Guardar seguro</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {!isPublic ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div><label className={labelCls}>Honorarios {draft.visitType} (Gs.)</label><input className={inputCls} value={draft.consultationFee} onChange={e => onPatch({ consultationFee: e.target.value })} inputMode="numeric" /></div>

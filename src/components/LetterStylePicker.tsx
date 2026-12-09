@@ -64,7 +64,7 @@ export const LetterStylePicker: React.FC<{ form: DoctorProfile; onChange: (st: L
   };
 
   return (
-    <div className="border border-sky-200 bg-sky-50/40 rounded-xl p-3 space-y-3" id="ajustes-membrete">
+    <div className="border border-sky-200 bg-sky-50/40 rounded-xl p-3 space-y-3 scroll-mt-32" id="ajustes-membrete">
       <div>
         <div className="font-bold text-xs text-slate-800 flex items-center gap-1.5"><Palette size={14} /> Diseño del membrete</div>
         <p className="text-[11px] text-slate-500">Elija la forma del encabezado y del pie de sus recetas, indicaciones, informes y consentimientos. Toque un diseño y después el color.</p>

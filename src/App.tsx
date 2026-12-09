@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Baby, Pencil } from 'lucide-react';
 import { newbornDue, NEWBORN_MONTHS } from './data/newborn';
-import { formatGs } from './config/practice';
+import { formatGs, placeSettings } from './config/practice';
 import { PhoneCapture } from './components/PhoneCapture';
 import { IntakeImportModal, IntakeSendModal, IntakeTabletOverlay } from './components/IntakeModals';
 import { arrivedIntake, arrivedReview, clearArrivedIntake, clearArrivedReview } from './services/intakeInbox';
@@ -53,6 +53,7 @@ import {
   loadDb, saveDb, restoreDb, downloadBackup, normalizePatient, stripDemoData, DbSnapshot, onLocalChange,
 } from './services/dbService';
 import { DriveSync, RemoteChanges, SyncStatus } from './services/driveSync';
+import { syncAiPrefs } from './services/aiEngines';
 import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin, trySilentReconnect } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
@@ -225,7 +226,7 @@ function DoctorApp() {
   // Plantillas de documentos y especialidad elegida (se guardan en la configuración y se sincronizan)
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  useEffect(() => { startAttachmentUploader(); }, []);
+  useEffect(() => { startAttachmentUploader(); void syncAiPrefs(); }, []);
   // Idioma y moneda: lo elegido en Configuración; si nunca eligió, Brasil = portugués y reales.
   useEffect(() => {
     const br = settings.country === 'BR';
@@ -256,9 +257,19 @@ function DoctorApp() {
     const spec = (e: Event) => persist({ settings: { ...settingsRef.current, docSpecialty: (e as CustomEvent).detail } });
     const lots = (e: Event) => persist({ settings: { ...settingsRef.current, lots: (e as CustomEvent).detail } });
     window.addEventListener('careapp:lots', lots);
+    // Seguro nuevo cargado desde el final de la consulta.
+    const ins = (e: Event) => persist({ settings: { ...settingsRef.current, insurers: [...(settingsRef.current.insurers || []), (e as CustomEvent).detail] } });
+    window.addEventListener('careapp:add-insurer', ins);
+    // Un lugar que se tomó por público (por su nombre) y en realidad cobra.
+    const priv = (e: Event) => {
+      const id = (e as CustomEvent).detail as string;
+      const own = placeSettings(settingsRef.current, id, false);
+      persist({ settings: { ...settingsRef.current, places: { ...(settingsRef.current.places || {}), [id]: { ...own, kind: 'privado', coverages: own.coverages.length ? own.coverages : [{ id: 'particular', name: 'Particular', consult: settingsRef.current.defaultFee || 0, control: settingsRef.current.defaultFee || 0, paysLater: false }] } } } });
+    };
+    window.addEventListener('careapp:place-private', priv);
     window.addEventListener('careapp:doc-templates', tpl);
     window.addEventListener('careapp:doc-specialty', spec);
-    return () => { window.removeEventListener('careapp:lots', lots); window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
+    return () => { window.removeEventListener('careapp:place-private', priv); window.removeEventListener('careapp:add-insurer', ins); window.removeEventListener('careapp:lots', lots); window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
   });
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };

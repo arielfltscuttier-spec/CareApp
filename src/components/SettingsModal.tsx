@@ -31,13 +31,30 @@ const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string 
   </label>
 );
 
+/** Botones de arriba para ir directo a cada parte de Configuración. */
+const SECTIONS: Array<[string, string]> = [
+  ['cfg-datos', 'Mis datos'], ['ajustes-seguros', 'Seguros y precios'], ['cfg-especialidad', 'Especialidades'],
+  ['ajustes-membrete', 'Membretes'], ['cfg-ia', 'Motor de IA'], ['cfg-secretaria', 'Secretaria'], ['cfg-respaldos', 'Respaldos'],
+];
+
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm';
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify, focus }) => {
   useEffect(() => {
-    if (focus === 'ia' || focus === 'seguros' || focus === 'membrete') setTimeout(() => document.getElementById(`ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
+    if (focus === 'ia' || focus === 'seguros' || focus === 'membrete') setTimeout(() => document.getElementById(focus === 'ia' ? 'cfg-ia' : `ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
   }, [focus]);
   const [form, setForm] = useState<DoctorProfile>(profile);
+  const changed = JSON.stringify(form) !== JSON.stringify(profile);
+  const saveAndClose = () => {
+    // El equipo de trabajo se guarda en su propia sección: se conserva lo último guardado.
+    onSave({ ...form, staff: profile.staff, sharedFileId: profile.sharedFileId });
+    onClose();
+  };
+  const close = () => {
+    if (changed && !window.confirm('Hay cambios sin guardar en Configuración (por ejemplo, seguros o precios). ¿Salir sin guardarlos?')) return;
+    onClose();
+  };
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   const [busy, setBusy] = useState(false);
   const restoreRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<DoctorProfile>) => setForm(prev => ({ ...prev, ...patch }));
@@ -108,15 +125,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
   return (
     <div className="fixed inset-0 bg-slate-950/70 flex items-center justify-center z-50 p-3">
       <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
-        <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center sticky top-0 z-10">
-          <h2 className="font-bold text-base">Configuración del consultorio y respaldos</h2>
-          <button onClick={onClose} className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800">
-            <X size={20} />
-          </button>
+        <div className="sticky top-0 z-10">
+          <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center">
+            <h2 className="font-bold text-base">Configuración del consultorio y respaldos</h2>
+            <button onClick={close} className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800" aria-label="Cerrar">
+              <X size={20} />
+            </button>
+          </div>
+          <nav className="bg-white border-b border-slate-200 px-4 py-2 flex gap-1.5 overflow-x-auto" aria-label="Secciones de Configuración" data-testid="cfg-secciones">
+            {SECTIONS.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => jump(id)} className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 hover:bg-teal-50 hover:text-teal-800">{label}</button>
+            ))}
+          </nav>
         </div>
 
         <div className="p-6 space-y-6">
-          <section className="space-y-3">
+          <section className="space-y-3 scroll-mt-32" id="cfg-datos">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Datos que salen impresos en recetas, informes y certificados</h3>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="País donde atiende" hint="Sugiere los textos legales del certificado laboral y la lista de medicamentos (Brasil: RENAME, y también la de Paraguay). Puede cambiar los textos abajo.">
@@ -165,7 +189,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <input type="number" step="any" className={inputCls} value={form.defaultFee} onChange={e => set({ defaultFee: Number(e.target.value) || 0 })} />
               </Field>
             </div>
-            <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3 space-y-2" id="cfg-especialidad">
+            <div className="border-2 border-emerald-300 bg-emerald-50/50 rounded-xl p-3 scroll-mt-32" id="ajustes-seguros">
+              <InsurersEditor value={form.insurers || []} onChange={v => set({ insurers: v })} />
+            </div>
+            <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3 space-y-2 scroll-mt-32" id="cfg-especialidad">
               <div>
                 <div className="font-bold text-xs text-slate-800">Mis especialidades</div>
                 <p className="text-[11px] text-slate-500">Deciden qué fichas ve en cada paciente (por ejemplo, la ficha estética o el seguimiento de crónicos), y qué calculadoras y documentos aparecen primero. La primera que marque es la principal. Si quita una, lo ya cargado en sus pacientes no se borra.</p>
@@ -177,9 +204,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               <input type="checkbox" className="mt-0.5 accent-teal-700" checked={!!form.researchMode} onChange={e => set({ researchMode: e.target.checked })} />
               <span><b>Hago estudios científicos con mis pacientes.</b> Agrega en la consulta y en la internación la "Ficha basal" y los "Datos para el estudio" (dolor, Glasgow, días de evolución…), y en Inicio el panel "Mi estudio" con el Excel anónimo. Si lo desmarca, lo cargado no se borra: solo se oculta.</span>
             </label>
-            <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3">
-              <InsurersEditor value={form.insurers || []} onChange={v => set({ insurers: v })} />
-            </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Línea legal en la cabecera del certificado laboral" hint="Verifique que la normativa citada sea la que usted necesita.">
                 <input className={inputCls} value={form.legalHeader} onChange={e => set({ legalHeader: e.target.value })} />
@@ -242,11 +266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
             </div>
             <div className="flex justify-end">
               <button
-                onClick={() => {
-                  // El equipo de trabajo se guarda en su propia sección: se conserva lo último guardado.
-                  onSave({ ...form, staff: profile.staff, sharedFileId: profile.sharedFileId });
-                  onClose();
-                }}
+                onClick={saveAndClose}
                 className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-5 py-2 rounded-xl flex items-center gap-1.5 shadow"
               >
                 <Save size={14} /> Guardar configuración
@@ -254,11 +274,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
             </div>
           </section>
 
-          <AiEngineSettings notify={notify} />
+          <div className="scroll-mt-32" id="cfg-ia"><AiEngineSettings notify={notify} /></div>
 
-          <StaffSettings profile={profile} onSave={onSave} notify={notify} />
+          <div className="scroll-mt-32" id="cfg-secretaria"><StaffSettings profile={profile} onSave={onSave} notify={notify} /></div>
 
-          <section className="space-y-3">
+          <section className="space-y-3 scroll-mt-32" id="cfg-respaldos">
             <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Respaldos</h3>
             <p className="text-xs text-slate-600">
               Si conectó Google Drive, sus datos se copian solos a su cuenta. Igual conviene <b>descargar un respaldo a un pendrive al menos una vez por semana</b>. Para pasar sus pacientes desde MediGestión o desde otro equipo, use "Importar respaldo" con el archivo descargado: se une con lo que ya hay, no borra nada.
@@ -275,6 +295,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
             </div>
           </section>
         </div>
+        {changed ? (
+          <div className="sticky bottom-0 z-10 bg-amber-50 border-t border-amber-300 px-6 py-3 flex items-center justify-between gap-3" data-testid="cfg-sin-guardar">
+            <span className="text-xs font-semibold text-amber-900">Tiene cambios sin guardar.</span>
+            <button onClick={saveAndClose} className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-5 py-2 rounded-xl flex items-center gap-1.5 shadow"><Save size={14} /> Guardar configuración</button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

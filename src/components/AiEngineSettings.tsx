@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, ExternalLink, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
 import { ENGINES, loadAiPrefs, saveAiPrefs, runsInApp, testEngine } from '../services/aiEngines';
 import type { AiPrefs, EngineId } from '../services/aiEngines';
@@ -10,6 +10,12 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
   const [prefs, setPrefs] = useState<AiPrefs>(loadAiPrefs);
   const [show, setShow] = useState<Partial<Record<EngineId, boolean>>>({});
   const [testing, setTesting] = useState<EngineId | null>(null);
+  // Si llega la elección hecha en otro equipo (celular, tablet), se muestra al instante.
+  useEffect(() => {
+    const reload = () => setPrefs(loadAiPrefs());
+    window.addEventListener('careapp:ai-prefs', reload);
+    return () => window.removeEventListener('careapp:ai-prefs', reload);
+  }, []);
 
   const update = (next: AiPrefs) => { setPrefs(next); saveAiPrefs(next); };
   const toggle = (id: EngineId) => {
@@ -38,7 +44,7 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
       <p className="text-[11px] text-slate-500">
         Marque las IA que quiere usar. Cada una aparece como un botón en la consulta y en internados.
         Gemini, Claude y ChatGPT responden <b>dentro de la ficha</b> si pega su clave; sin clave, el botón copia el caso (sin nombre ni C.I.) y abre su página.
-        Las claves quedan guardadas <b>solo en este equipo</b>: no se sincronizan ni van en los respaldos.
+        Lo que elija aquí (y las claves) <b>pasa solo a sus otros equipos</b> (PC, celular, tablet) por su propio Google Drive, en la carpeta privada de CareApp. Las claves no van en los respaldos que descarga ni se comparten con la secretaria.
       </p>
       <div className="space-y-2">
         {ENGINES.map(e => {
