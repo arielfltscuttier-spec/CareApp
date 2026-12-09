@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -48,6 +48,9 @@ import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
 import { tr } from '../i18n';
+import { doctorSpecialties } from '../config/specialties';
+import { addDays, isProvisionalId, isProvisionalName, motherLabel, newbornDue, newbornMissing, newbornPending, provisionalId, provisionalName, todayIso, addMonths, NEWBORN_MONTHS } from '../data/newborn';
+import type { NewbornInfo } from '../data/newborn';
 import { showsPanel } from '../config/specialties';
 import { SurgeriesPanel } from './SurgeriesPanel';
 import type { Surgery } from '../types/surgery';
@@ -63,6 +66,7 @@ type Notify = (msg: string, type?: 'success' | 'error' | 'info') => void;
 interface Props {
   patients: Patient[];
   onSavePatients: (patients: Patient[]) => void;
+  onRenamePatient?: (fromId: string, toId: string) => void; // la C.I. cambió (p. ej. el RN ya tiene la suya): mover sus turnos
   notify: Notify;
   onOpenHospital?: (f?: HospitalFocus) => void;
   initialPatientId?: string; // abrir directamente la ficha (desde la agenda)
@@ -279,6 +283,45 @@ const Cie10Search: React.FC<{ onAdd: (d: ClinicalDiagnosis) => void; learned: Ci
 };
 
 // ---------------------------------------------------------------
+// Aviso del recién nacido (RN) cargado sin C.I. propia
+// ---------------------------------------------------------------
+const NewbornBanner: React.FC<{ p: Patient; onEdit: () => void; onPostpone: () => void }> = ({ p, onEdit, onPostpone }) => {
+  const nb = p.newborn!;
+  if (!newbornPending(p)) {
+    return motherLabel(nb) ? <div className="mt-4 text-xs text-slate-500 flex items-center gap-1.5"><Baby size={14} /> {motherLabel(nb)}</div> : null;
+  }
+  if (nb.kind === 'sin') {
+    return (
+      <div data-testid="sd-aviso" className="mt-4 rounded-xl px-3 py-2.5 text-sm flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-300 text-amber-950">
+        <div className="flex items-start gap-2 min-w-0">
+          <IdCard size={18} className="shrink-0 mt-0.5" />
+          <div><b>Sin documento.</b> {motherLabel(nb) && <span>{`${motherLabel(nb)}.`} </span>}<span>Pida la C.I. en la próxima consulta y cárguela aquí.</span></div>
+        </div>
+        <button onClick={onEdit} data-testid="sd-actualizar" className="px-3 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1 bg-amber-600 hover:bg-amber-700"><Pencil size={13} /> Cargar documento</button>
+      </div>
+    );
+  }
+  const due = newbornDue(p);
+  const when = (nb.remindAt || addMonths(nb.since, NEWBORN_MONTHS)).split('-').reverse().join('/');
+  return (
+    <div data-testid="rn-aviso" className={`mt-4 rounded-xl px-3 py-2.5 text-sm flex flex-wrap items-center justify-between gap-2 ${due ? 'bg-amber-50 border border-amber-300 text-amber-950' : 'bg-pink-50 border border-pink-200 text-pink-950'}`}>
+      <div className="flex items-start gap-2 min-w-0">
+        <Baby size={18} className="shrink-0 mt-0.5" />
+        <div>
+          <b>{due ? newbornMissing(p) : 'Recién nacido con datos provisorios.'}</b>{' '}
+          <span>{`${motherLabel(nb)}.`}</span>{' '}
+          {due ? <span>{`Ya pasaron ${NEWBORN_MONTHS} meses: actualice los datos.`}</span> : <span>{`Le avisaremos el ${when} para cargar nombre y C.I.`}</span>}
+        </div>
+      </div>
+      <div className="flex gap-2">
+        {due && <button onClick={onPostpone} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold text-amber-900">Recordar en 1 mes</button>}
+        <button onClick={onEdit} data-testid="rn-actualizar" className={`px-3 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1 ${due ? 'bg-amber-600 hover:bg-amber-700' : 'bg-pink-600 hover:bg-pink-700'}`}><Pencil size={13} /> Actualizar datos</button>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------
 // Formulario de paciente (nuevo / editar)
 // ---------------------------------------------------------------
 const PatientFormModal: React.FC<{
@@ -287,8 +330,14 @@ const PatientFormModal: React.FC<{
   onClose: () => void;
   onSubmit: (p: Patient, originalId: string | null) => void;
 }> = ({ initial, existingIds, onClose, onSubmit }) => {
+  const doctor = useDoctor();
+  const specs = doctorSpecialties(doctor);
+  const rnAllowed = specs.includes('pediatria') || specs.includes('gineco') || initial?.newborn?.kind !== 'sin' && !!initial?.newborn;
   const [f, setF] = useState(() => ({
-    id: initial?.id || '',
+    id: initial && isProvisionalId(initial.id) ? '' : initial?.id || '',
+    doc: (initial?.newborn && !initial.newborn.doneAt ? initial.newborn.kind || 'rn' : '') as '' | 'rn' | 'sin',
+    motherName: initial?.newborn?.motherName || '',
+    motherId: initial?.newborn?.motherId || '',
     fullName: initial?.fullName || '',
     gender: (initial?.gender || 'M') as 'M' | 'F' | 'O',
     birthDate: initial?.birthDate || '',
@@ -301,19 +350,43 @@ const PatientFormModal: React.FC<{
   }));
   const [err, setErr] = useState('');
   const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
+  const pickDoc = (d: 'rn' | 'sin') => setF(p => ({ ...p, doc: p.doc === d ? '' : d, ...(d === 'rn' && p.doc !== 'rn' && !initial && !p.age ? { age: '0' } : {}) }));
+  const rn = f.doc === 'rn', sin = f.doc === 'sin';
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const id = f.id.trim();
+    let id = f.id.trim();
+    let fullName = f.fullName.trim();
+    let newborn: NewbornInfo | undefined = initial?.newborn;
+    const today = todayIso();
+    if (f.doc) {
+      if (rn && !f.motherName.trim()) return setErr('Ingrese el nombre de la madre.');
+      if (sin && !fullName && !f.motherName.trim()) return setErr('Ingrese el nombre del paciente o el de la madre o tutor.');
+      const prefix = rn ? 'RN' : 'SD';
+      if (!id) id = initial && isProvisionalId(initial.id) && initial.id.toUpperCase().startsWith(prefix) ? initial.id : provisionalId(f.motherId.trim(), existingIds.filter(x => x !== initial?.id), prefix);
+      if (!fullName) fullName = rn ? provisionalName(f.motherName) : `Paciente de ${f.motherName.trim()}`;
+      const done = !isProvisionalId(id) && (sin || !isProvisionalName(fullName));
+      newborn = {
+        kind: rn ? undefined : 'sin',
+        motherName: f.motherName.trim(),
+        motherId: f.motherId.trim() || undefined,
+        since: initial?.newborn?.since || today,
+        remindAt: initial?.newborn?.remindAt,
+        doneAt: done ? today : undefined,
+      };
+    } else if (newborn && !newborn.doneAt) {
+      newborn = { ...newborn, doneAt: today };
+    }
     if (!id) return setErr('Ingrese la C.I. del paciente.');
-    if (!f.fullName.trim()) return setErr('Ingrese el nombre completo.');
+    if (!f.doc && isProvisionalId(id)) return setErr('Ingrese la C.I. propia del paciente, o deje marcado «Recién nacido» o «No tiene / no porta».');
+    if (!fullName) return setErr('Ingrese el nombre completo.');
     if (id !== initial?.id && existingIds.includes(id)) return setErr('Ya existe un paciente con esa C.I.');
     const age = f.birthDate ? calculateAgeFromBirthDate(f.birthDate) : f.age.trim();
     const base: Patient = initial || { id, fullName: '', gender: 'M', age: '', phone: '', origin: '', allergies: '', antecedents: '', structuredAntecedents: [], history: [] };
     onSubmit({
       ...base,
       id,
-      fullName: f.fullName.trim(),
+      fullName,
       gender: f.gender,
       birthDate: f.birthDate || undefined,
       age,
@@ -322,6 +395,7 @@ const PatientFormModal: React.FC<{
       allergies: f.allergies.trim(),
       antecedents: f.antecedents.trim(),
       source: f.source || undefined,
+      newborn,
       createdAt: base.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }, initial ? initial.id : null);
@@ -335,8 +409,31 @@ const PatientFormModal: React.FC<{
           <button type="button" onClick={onClose} className="p-1 text-slate-500 hover:text-slate-900"><X size={20} /></button>
         </div>
         <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><label className={labelCls}>C.I. *</label><input className={inputCls} value={f.id} onChange={e => set('id', e.target.value)} autoFocus /></div>
-          <div><label className={labelCls}>Nombre completo *</label><input className={inputCls} value={f.fullName} onChange={e => set('fullName', e.target.value)} /></div>
+          <div className="sm:col-span-2 flex flex-wrap gap-2" data-testid="sin-documento">
+            {rnAllowed && (
+              <button type="button" onClick={() => pickDoc('rn')} data-testid="rn-toggle" aria-pressed={rn}
+                className={`px-4 py-2.5 rounded-xl border-2 text-sm font-bold flex items-center gap-2 ${rn ? 'bg-pink-50 border-pink-400 text-pink-900' : 'bg-white border-slate-200 text-slate-700 hover:border-pink-300'}`}>
+                <Baby size={18} /> Recién nacido (RN) {rn && <Check size={16} />}
+              </button>
+            )}
+            <button type="button" onClick={() => pickDoc('sin')} data-testid="sd-toggle" aria-pressed={sin}
+              className={`px-4 py-2.5 rounded-xl border-2 text-sm font-bold flex items-center gap-2 ${sin ? 'bg-amber-50 border-amber-400 text-amber-900' : 'bg-white border-slate-200 text-slate-700 hover:border-amber-300'}`}>
+              <IdCard size={18} /> No tiene / no porta documento {sin && <Check size={16} />}
+            </button>
+          </div>
+          {f.doc && (
+            <div className={`sm:col-span-2 border rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 ${rn ? 'bg-pink-50/60 border-pink-200' : 'bg-amber-50/60 border-amber-200'}`} data-testid="rn-datos">
+              <div><label className={labelCls}>{rn ? 'Nombre de la madre *' : 'Nombre de la madre o tutor'}</label><input className={inputCls} value={f.motherName} onChange={e => set('motherName', e.target.value)} autoFocus placeholder="Ej.: María Benítez" /></div>
+              <div><label className={labelCls}>{rn ? 'C.I. de la madre' : 'C.I. de la madre o tutor'}</label><input className={inputCls} value={f.motherId} onChange={e => set('motherId', e.target.value)} inputMode="numeric" /></div>
+              <p className={`sm:col-span-2 text-xs ${rn ? 'text-pink-900' : 'text-amber-900'}`}>
+                {rn
+                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(f.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses CareApp le avisa para cargar el nombre y la C.I. del bebé.`
+                  : <>La ficha se guarda con el nombre y, si los carga, los datos de la madre o tutor. Hasta que traiga su documento, la ficha le recuerda que falta la C.I.</>}
+              </p>
+            </div>
+          )}
+          <div><label className={labelCls}>{rn ? 'C.I. del bebé (si ya tiene)' : sin ? 'C.I. (cuando la traiga)' : 'C.I. *'}</label><input className={inputCls} value={f.id} onChange={e => set('id', e.target.value)} autoFocus={!f.doc} placeholder={f.doc ? (initial && isProvisionalId(initial.id) ? `Provisoria: ${initial.id}` : 'Aún no tiene') : ''} /></div>
+          <div><label className={labelCls}>{rn ? 'Nombre del bebé (si ya tiene)' : sin ? 'Nombre completo' : 'Nombre completo *'}</label><input className={inputCls} value={f.fullName} onChange={e => set('fullName', e.target.value)} placeholder={rn ? provisionalName(f.motherName || '…') : ''} /></div>
           <div>
             <label className={labelCls}>Sexo</label>
             <select className={inputCls} value={f.gender} onChange={e => set('gender', e.target.value)}>
@@ -381,7 +478,7 @@ const patientInitials = (n: string) => {
   return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
 };
 
-export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId, initialNewPatient, initialAction }) => {
+export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify, onOpenHospital, initialPatientId, initialNewPatient, initialAction, onRenamePatient }) => {
   const profile = useDoctor();
   /** Pestañas de la ficha: solo las que sirven para la especialidad del médico (o que ya tienen datos). */
   const patientTabs = (pt: Patient) => {
@@ -449,7 +546,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const s = norm(search.trim());
     const list = [...patients].sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
     if (!s) return list;
-    return list.filter(p => norm(p.fullName).includes(s) || p.id.toLowerCase().includes(s) || norm(p.phone || '').includes(s));
+    return list.filter(p => norm(p.fullName).includes(s) || p.id.toLowerCase().includes(s) || norm(p.phone || '').includes(s) || (p.newborn ? norm(p.newborn.motherName).includes(s) || (p.newborn.motherId || '').toLowerCase().includes(s) : false));
   }, [patients, search]);
 
   const learn = (d: ClinicalDiagnosis) => {
@@ -476,11 +573,20 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         updated = { ...p, occupationalHistory: p.occupationalHistory.map(ev => ({ ...ev, patientId: p.id } as any)) };
       }
       onSavePatients(patients.map(x => (x.id === originalId ? updated : x)));
+      if (originalId !== p.id) onRenamePatient?.(originalId, p.id);
       logAccess('Editó datos del paciente', { patientId: p.id, patient: p.fullName });
       setSelectedId(p.id);
       notify('Datos del paciente actualizados.', 'success');
     }
     setFormModal({ open: false, patient: null });
+  };
+
+  /** "Recordar en 1 mes": pospone el aviso del RN. */
+  const postponeNewborn = (p: Patient) => {
+    if (!p.newborn) return;
+    const remindAt = addDays(todayIso(), 30);
+    onSavePatients(patients.map(x => (x.id === p.id ? { ...x, newborn: { ...p.newborn!, remindAt }, updatedAt: new Date().toISOString() } : x)));
+    notify(`Le volvemos a avisar el ${remindAt.split('-').reverse().join('/')}.`, 'info');
   };
 
   const deletePatient = (p: Patient) => {
@@ -930,9 +1036,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <button key={p.id} onClick={() => { setSelectedId(p.id); setPatientTab('resumen'); setView('patient'); }} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-teal-50/60 transition">
                 <span className="h-10 w-10 shrink-0 rounded-full bg-teal-50 text-teal-800 text-xs font-bold flex items-center justify-center">{patientInitials(p.fullName)}</span>
                 <div className="flex-1 min-w-0">
-                  <div className="font-bold text-slate-900">{p.fullName}</div>
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">{p.fullName}{newbornPending(p) && (p.newborn!.kind === 'sin'
+                    ? <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-900">Sin documento</span>
+                    : <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${newbornDue(p) ? 'bg-amber-100 text-amber-900' : 'bg-pink-100 text-pink-800'}`}>{newbornDue(p) ? 'RN · actualizar datos' : 'RN'}</span>)}</div>
                   <div className="text-xs text-slate-500">
-                    C.I. {p.id}{patientAgeLabel(p) ? ` · ${patientAgeLabel(p)} años` : ''} · {genderLabel(p.gender)}{p.phone ? ` · ${p.phone}` : ''}
+                    {p.newborn && newbornPending(p) && motherLabel(p.newborn) ? `${motherLabel(p.newborn)} · ` : ''}{p.newborn?.kind === 'sin' && newbornPending(p) ? 'Sin documento' : <>C.I. {p.id}</>}{patientAgeLabel(p) ? ` · ${patientAgeLabel(p)} años` : ''} · {genderLabel(p.gender)}{p.phone ? ` · ${p.phone}` : ''}
                   </div>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-500">
@@ -968,7 +1076,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <div className="min-w-0">
                 <h1 className="text-2xl sm:text-[28px] leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
                 <p className="text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
-                  <span>C.I. {patient.id}</span>
+                  <span>{newbornPending(patient) && patient.newborn?.kind === 'sin' ? 'Sin documento' : <>C.I. {patient.id}</>}</span>
                   {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
                   <span>{genderLabel(patient.gender)}</span>
                   {patient.phone && <span className="flex items-center gap-1"><Phone size={13} /> {patient.phone}</span>}
@@ -985,6 +1093,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <button onClick={() => deletePatient(patient)} className="h-11 w-11 rounded-full ring-1 ring-red-100 hover:bg-red-50 text-red-500 flex items-center justify-center" title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={17} /></button>
             </div>
           </div>
+          {patient.newborn && <NewbornBanner p={patient} onEdit={() => setFormModal({ open: true, patient })} onPostpone={() => postponeNewborn(patient)} />}
           {patient.allergies && (
             <div className="mt-4 bg-red-50 text-red-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
           )}

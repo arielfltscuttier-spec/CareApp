@@ -6,6 +6,8 @@ import {
   Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
   Camera, Mic, FileText, UserRoundCheck,
 } from 'lucide-react';
+import { Baby, Pencil } from 'lucide-react';
+import { newbornDue, NEWBORN_MONTHS } from './data/newborn';
 import { formatGs } from './config/practice';
 import { PhoneCapture } from './components/PhoneCapture';
 import { IntakeImportModal, IntakeSendModal, IntakeTabletOverlay } from './components/IntakeModals';
@@ -583,6 +585,12 @@ function DoctorApp() {
     if (why) { blockedAt.current = Date.now(); notify(why, 'error'); setPatients([...latest.current.patients]); return; }
     persist({ patients: list });
   }, [persist, notify]);
+  /** La C.I. de un paciente cambió (p. ej. el recién nacido ya tiene la suya): sus turnos pasan a la C.I. nueva. */
+  const handleRenamePatient = useCallback((from: string, to: string) => {
+    const appts = latest.current.appointments || [];
+    if (!appts.some(a => a.patientId === from)) return;
+    persist({ appointments: appts.map(a => (a.patientId === from ? { ...a, patientId: to } : a)) });
+  }, [persist]);
   const handleSaveCompanies = useCallback((list: CompanyPreset[]) => persist({ companies: list }), [persist]);
 
   const handleDownloadBackup = () => {
@@ -741,6 +749,7 @@ function DoctorApp() {
 
   const stats = homeStats(patients);
   const reactivateCount = reactivateList(patients, appointments, 6).length;
+  const newbornsDue = patients.filter(p => newbornDue(p));
   const todayIso = isoDay();
   const todayAppts = appointments
     .filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado')
@@ -913,6 +922,18 @@ function DoctorApp() {
                 </div>
               )}
 
+              {newbornsDue.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3" data-testid="rn-inicio">
+                  <div className="text-xs text-amber-900 flex items-start gap-2">
+                    <Baby size={18} className="shrink-0" />
+                    <span><b>{`Recién nacidos para actualizar (${newbornsDue.length}).`}</b> {`Pasaron ${NEWBORN_MONTHS} meses y falta cargar su nombre o C.I.: ${newbornsDue.slice(0, 3).map(p => p.fullName).join(', ')}${newbornsDue.length > 3 ? '…' : ''}`}</span>
+                  </div>
+                  <button onClick={() => { setClinicalFocus(f => ({ id: newbornsDue[0].id, n: f.n + 1 })); setActiveModule('clinical'); }} className="bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5">
+                    <Pencil size={14} /> Actualizar datos
+                  </button>
+                </div>
+              )}
+
               {backupIsOverdue() && patients.length > 0 && (syncStatus.state === 'off' || !savedEmail()) && (
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-amber-900">
@@ -1005,7 +1026,7 @@ function DoctorApp() {
           )}
 
           {activeModule === 'clinical' && (
-            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} initialNewPatient={clinicalFocus.create} initialAction={clinicalFocus.action} patients={patients} onSavePatients={handleSavePatients} notify={notify} onOpenHospital={openHospital} />
+            <ClinicalApp key={clinicalFocus.n} initialPatientId={clinicalFocus.id} initialNewPatient={clinicalFocus.create} initialAction={clinicalFocus.action} patients={patients} onSavePatients={handleSavePatients} onRenamePatient={handleRenamePatient} notify={notify} onOpenHospital={openHospital} />
           )}
 
           {activeModule === 'agenda' && (
