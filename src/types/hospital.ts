@@ -43,6 +43,9 @@ export const PREOP_LAB_KEYS = [
   ['otros', 'Otros'],
 ] as const;
 
+/** Signos vitales de la evaluación pre-quirúrgica (se completan solos desde la consulta o la internación). */
+export interface PreopVitals { pa?: string; pulse?: string; fr?: string; temp?: string; sat?: string; glu?: string; weight?: string; height?: string; bmi?: string }
+
 export interface PreopEvaluation {
   id: number | string;
   date: string; // dd/mm/aaaa
@@ -65,6 +68,11 @@ export interface PreopEvaluation {
   caprini?: string;    // riesgo de trombosis (puntos)
   bleedRisk?: '' | 'Bajo' | 'Alto'; // riesgo de sangrado del procedimiento
   meds?: string[];     // remedios a revisar antes de operar
+  vitals?: PreopVitals;          // signos vitales del día de la evaluación
+  highRiskSurgery?: boolean;     // cirugía de alto riesgo (para el índice de Lee)
+  origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
+  admissionId?: number | string; // internación en la que se hizo
+  consultId?: number | string | null;   // consulta en la que se hizo
   createdAt: string;
   editedAt?: string;
 }

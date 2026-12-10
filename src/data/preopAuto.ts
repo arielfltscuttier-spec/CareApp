@@ -1,0 +1,451 @@
+/**
+ * Evaluación pre-quirúrgica automática:
+ *  - llena la hoja con lo que ya está en la ficha (signos vitales, examen físico, laboratorio, estudios, remedios);
+ *  - marca el laboratorio normal / anormal según los valores de referencia;
+ *  - sugiere ASA, Lee (Goldman revisado), STOP-Bang y Caprini a partir de los antecedentes (el médico decide);
+ *  - lo que se escribe en la hoja pasa a la ficha del paciente (cirugías, grupo sanguíneo, antecedentes y remedios).
+ */
+import type { Patient, StructuredAntecedent, VitalSigns } from '../types/clinical';
+import type { EvolutionSystems, NormalRow, PreopEvaluation, PreopVitals } from '../types/hospital';
+import { NORMAL_EXAM } from '../types/hospital';
+import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, limits, shortDate } from './labs';
+import { COMORBIDITIES, antecedentMatches, baselineFromPreop, bmi as calcBmi, num } from './baseline';
+import { PREOP_MEDS } from './specialtyForms';
+import { mergeAntecedents, findCie, dxNameOnly } from '../utils/episodes';
+import { parseDmy } from '../utils/format';
+
+// ---------------------------------------------------------------
+// De dónde sale la información (la pantalla que abrió la evaluación)
+// ---------------------------------------------------------------
+export interface PreopSource {
+  from: 'consulta' | 'internacion' | 'ficha';
+  date?: string;                 // dd/mm/aaaa de la consulta o del día de internación
+  vitals?: PreopVitals;
+  examText?: string;             // examen físico de la consulta (texto libre)
+  systems?: Partial<EvolutionSystems>; // examen por aparatos (internación)
+  studies?: { type: string; content: string }[]; // estudios con resultado (ECG, Rx, eco…)
+  meds?: string[];               // nombres de remedios que recibe ahora
+  diagnosis?: string;
+  admissionId?: number | string;
+  consultId?: number | string | null;
+}
+
+const clean = (s: unknown) => String(s ?? '').trim();
+
+/** Signos vitales de una consulta (formato de la consulta). */
+export function vitalsFromConsult(v?: VitalSigns): PreopVitals {
+  if (!v) return {};
+  const pa = v.bp_systolic || v.bp_diastolic ? `${clean(v.bp_systolic)}/${clean(v.bp_diastolic)}` : '';
+  const b = calcBmi(v.weight, v.height);
+  return { pa, pulse: clean(v.pulse), fr: clean(v.respRate), temp: clean(v.temp), sat: clean(v.satO2), glu: clean(v.glycemia), weight: clean(v.weight), height: clean(v.height), bmi: b ? String(b) : '' };
+}
+
+/** Si faltan signos en la pantalla actual, los toma de la última atención (consulta o internación). */
+export function completeVitals(p: Patient, v: PreopVitals): PreopVitals {
+  const out = { ...v };
+  const last = (p.history || [])[0]?.vitals;
+  if (!out.height) out.height = clean(last?.height) || clean([...(p.history || [])].find(h => clean(h.vitals?.height))?.vitals.height);
+  if (!out.weight) {
+    const cols = collectVitalColumns(p).filter(c => c.values.weight !== undefined);
+    const c = cols[cols.length - 1];
+    if (c) out.weight = c.raw.weight;
+  }
+  if (!out.bmi) { const b = calcBmi(out.weight, out.height); if (b) out.bmi = String(b); }
+  return out;
+}
+
+// ---------------------------------------------------------------
+// Examen físico
+// ---------------------------------------------------------------
+const NORMAL_WORDS = /(normal|conservad|sin (alteraci|particular|ruidos agreg|soplos|foco|edema|visceromeg)|blando|depresible|indoloro|r1 y r2|eupneic|l[uú]cido|orientad|glasgow 15|rhn?a?\s*\+|mv\s*\+|rcr)/i;
+const ABNORMAL_WORDS = /(anormal|soplo(?!s)|crepitant|crepitac|sibilan|roncus|estertor|hipoventila|abolid|disminuid|edema|ingurgit|galope|arr[ií]tmic|irregular|dolor(oso)? a la palp|defensa|ascitis|hepatomegal|esplenomeg|ictericia|cianosis|foco motor|paresia|pl[eé]jia|desorientad|somnolient|glasgow (1[0-4]|[3-9])\b|signos men[ií]ngeos)/i;
+
+/** Normal / anormal a partir del texto (null = que decida el médico). */
+export function judgeText(text: string, normalTemplate?: string): boolean | null {
+  const t = clean(text);
+  if (!t) return null;
+  if (normalTemplate && t === normalTemplate.trim()) return false;
+  // "sin edemas", "no soplos" no son anormales
+  const neg = t.replace(/\b(sin|no|niega|ausencia de)\s+[a-záéíóúñ ]{0,25}?(soplos?|edemas?|crepitantes?|sibilancias?|ingurgitaci[oó]n|galope|defensa|ascitis|visceromegalias?|ictericia|cianosis|foco motor|signos men[ií]ngeos|dolor)/gi, '');
+  if (ABNORMAL_WORDS.test(neg)) return true;
+  if (NORMAL_WORDS.test(t)) return false;
+  return null;
+}
+
+const EXAM_SPLIT: [string, RegExp][] = [
+  ['snc', /(neuro|snc|sistema nervioso|l[uú]cid|orientad|glasgow|vigil|pares craneales|foco motor|consciente)/i],
+  ['cardio', /(cardio|coraz|r1|r2|rcr|ruidos card|soplo|pulsos|latidos|ingurgit|edema)/i],
+  ['resp', /(respir|pulm|t[oó]rax|murmullo|\bmv\b|crepit|sibil|roncus|eupne|disne|taquipne|campos pulm)/i],
+  ['abdomen', /(abdom|blando|depresible|rha|rhn|ruidos hidro|visceromeg|hepatomeg|peritone|murphy|mc ?burney)/i],
+];
+
+/** Reparte el examen físico de la consulta (texto) en las filas de la hoja. */
+export function examFromText(text: string, base: Record<string, NormalRow>): Record<string, NormalRow> {
+  const out: Record<string, NormalRow> = JSON.parse(JSON.stringify(base));
+  const pieces = clean(text).split(/(?:\r?\n|\.\s+|;\s*)/).map(s => s.trim()).filter(Boolean);
+  const rest: string[] = [];
+  const add = (k: string, s: string) => { const r = out[k]; if (!r) return; r.obs = r.obs ? `${r.obs}. ${s}` : s; };
+  for (const s of pieces) {
+    const hit = EXAM_SPLIT.find(([, re]) => re.test(s));
+    if (hit) add(hit[0], s); else rest.push(s);
+  }
+  if (rest.length) add('otros', rest.join('. '));
+  for (const k of Object.keys(out)) if (out[k].obs && out[k].abnormal === null) out[k].abnormal = judgeText(out[k].obs);
+  return out;
+}
+
+/** Examen por aparatos de la internación → filas de la hoja. */
+export function examFromSystems(sys: Partial<EvolutionSystems>, base: Record<string, NormalRow>): Record<string, NormalRow> {
+  const out: Record<string, NormalRow> = JSON.parse(JSON.stringify(base));
+  const map: [keyof EvolutionSystems, string][] = [['nervioso', 'snc'], ['cardiovascular', 'cardio'], ['respiratorio', 'resp'], ['abdomen', 'abdomen']];
+  for (const [s, k] of map) {
+    const t = clean(sys[s]);
+    if (!t || !out[k]) continue;
+    out[k] = { obs: t, abnormal: judgeText(t, NORMAL_EXAM[s]) };
+  }
+  const others = (['genitourinario', 'osteoarticular', 'piel'] as (keyof EvolutionSystems)[]).filter(s => clean(sys[s]));
+  if (others.length && out.otros) {
+    const judged = others.map(s => judgeText(clean(sys[s]), NORMAL_EXAM[s]));
+    out.otros = { obs: others.map(s => clean(sys[s])).join(' '), abnormal: judged.some(j => j === true) ? true : judged.every(j => j === false) ? false : null };
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------
+// Laboratorio: normal / anormal automático
+// ---------------------------------------------------------------
+export const PREOP_LAB_GROUPS: Record<string, string[]> = {
+  hemograma: ['hb', 'hto', 'wbc', 'plt', 'neu', 'lin', 'eos', 'vcm', 'hcm'],
+  coagulograma: ['tp', 'ttpa', 'inr', 'fib'],
+  quimica: ['glu', 'hba1c', 'urea', 'creat', 'egfr', 'na', 'k', 'cl', 'ca', 'mg', 'uric', 'got', 'gpt', 'bt', 'alb'],
+};
+const LAB_WINDOW_DAYS = 180; // laboratorio de los últimos 6 meses
+
+const isoOf = (dmy?: string) => { const d = parseDmy(dmy); return d ? d.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10); };
+const daysBetweenIso = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
+export interface LabFinding { key: string; label: string; value: string; unit: string; date: string; status: 'ok' | 'alto' | 'bajo' | 'sin rango' }
+
+/** Último valor de cada análisis (hasta 6 meses antes de la evaluación). */
+export function recentLabs(p: Patient, onDmy?: string): Record<string, LabFinding> {
+  const ref = isoOf(onDmy);
+  const cols = collectLabColumns(p).filter(c => { const d = daysBetweenIso(c.date, ref); return d >= -1 && d <= LAB_WINDOW_DAYS; });
+  const out: Record<string, LabFinding> = {};
+  for (const c of cols) {
+    for (const [k, v] of Object.entries(c.values)) {
+      const d = ALL_DEFS[k];
+      if (!d) continue;
+      let status: LabFinding['status'] = 'sin rango';
+      if (k === 'inr') status = v > 1.5 ? 'alto' : 'ok';
+      else {
+        const lv = level(d, v, p.gender, p.targets?.values);
+        if (lv === 'ok') status = 'ok';
+        else if (lv === 'near' || lv === 'far') { const lo = limits(d, p.gender, p.targets?.values).low; status = lo !== undefined && v < lo ? 'bajo' : 'alto'; }
+      }
+      out[k] = { key: k, label: d.label, value: fmt(v, d.decimals), unit: d.unit, date: c.date, status };
+    }
+  }
+  return out;
+}
+
+/** Fila de la hoja para un grupo de análisis: Normal / Anormal y el detalle (lo anormal primero). */
+export function labRowFor(group: string, found: Record<string, LabFinding>): NormalRow | null {
+  const keys = PREOP_LAB_GROUPS[group] || [];
+  const list = keys.map(k => found[k]).filter(Boolean) as LabFinding[];
+  if (!list.length) return null;
+  const bad = list.filter(f => f.status === 'alto' || f.status === 'bajo');
+  const good = list.filter(f => f.status === 'ok' || f.status === 'sin rango');
+  const dates = [...new Set(list.map(f => f.date))].sort();
+  const txt = (f: LabFinding) => `${f.label} ${f.value}${f.unit && f.unit !== '%' ? ` ${f.unit}` : f.unit}`;
+  const parts: string[] = [];
+  if (bad.length) parts.push(`ANORMAL: ${bad.map(f => `${txt(f)} (${f.status})`).join(', ')}`);
+  if (good.length) parts.push(`${bad.length ? 'Resto normal' : 'Normal'}: ${good.map(txt).join(', ')}`);
+  const when = dates.length === 1 ? shortDate(dates[0]) : `${shortDate(dates[0])} a ${shortDate(dates[dates.length - 1])}`;
+  const anyRange = list.some(f => f.status !== 'sin rango');
+  return { abnormal: bad.length ? true : anyRange ? false : null, obs: `${when}: ${parts.join('. ')}` };
+}
+
+const STUDY_ROWS: [string, RegExp][] = [
+  ['ecg', /\b(ecg|electrocardio|ekg)/i],
+  ['rx', /\b(rx|radiograf)[^.]{0,30}t[oó]rax|t[oó]rax[^.]{0,20}\b(rx|radiograf)|\brx de t/i],
+  ['eco', /\b(eco|ecograf|ultrason)/i],
+];
+const STUDY_ABNORMAL = /(anormal|alterad|patol[oó]gic|bloqueo|isquemi|infarto|fibrilaci|flutter|extras[ií]stol|hipertrofia|cardiomegal|derrame|infiltrad|consolidaci|n[oó]dulo|masa|litiasis|c[aá]lculo|quiste|engrosamiento|dilataci|estenosis|insuficiencia|hidronefr|colecist|esteatosis|neumot|atelect)/i;
+const STUDY_NORMAL = /(normal|sin (alteraci|particular|hallazgos|lesiones)|ritmo sinusal|dentro de l[ií]mites|conservad)/i;
+
+export function judgeStudy(text: string): boolean | null {
+  const t = clean(text).replace(/\b(sin|no se observa[n]?|no hay)\s+[a-záéíóúñ ]{0,25}/gi, ' ');
+  if (STUDY_ABNORMAL.test(t)) return true;
+  if (STUDY_NORMAL.test(clean(text))) return false;
+  return null;
+}
+
+// ---------------------------------------------------------------
+// Remedios que toma → botones de "Remedios que toma"
+// ---------------------------------------------------------------
+const MED_RULES: [string, RegExp][] = [
+  ['Aspirina', /aspirin|acetilsalic|\baas\b|cardioaspirin/i],
+  ['Clopidogrel / prasugrel / ticagrelor', /clopidogrel|prasugrel|ticagrelor/i],
+  ['Warfarina / acenocumarol', /warfarin|acenocumarol|sintrom|coumadin/i],
+  ['Rivaroxabán / apixabán / edoxabán', /rivaroxab|apixab|edoxab|xarelto|eliquis/i],
+  ['Dabigatrán', /dabigatr|pradaxa/i],
+  ['Heparina de bajo peso', /enoxaparin|heparin|nadroparin|fondaparin|clexane/i],
+  ['Semaglutida / liraglutida / tirzepatida (GLP-1)', /semaglut|liraglut|tirzepat|dulaglut|exenat|ozempic|wegovy|saxenda|victoza|mounjaro|rybelsus|trulicity/i],
+  ['Dapagliflozina / empagliflozina (SGLT2)', /dapaglifl|empaglifl|canaglifl|ertuglifl|forxiga|jardiance/i],
+  ['Insulina', /insulin|glargin|detemir|degludec|lispro|aspart|glulisin|\bnph\b|lantus|tresiba/i],
+  ['Corticoides crónicos', /prednis|metilpredn|dexametas|deflazacort|hidrocortis|betametas/i],
+  ['AINEs', /ibuprof|diclofen|naprox|ketorol|meloxic|celecox|etoricox|piroxic|nimesul|indometac|ketoprof/i],
+];
+export function preopMedsFrom(names: string[]): string[] {
+  const out = new Set<string>();
+  for (const n of names) for (const [label, re] of MED_RULES) if (re.test(n)) out.add(label);
+  return PREOP_MEDS.filter(m => out.has(m));
+}
+
+/** Todo lo que el paciente recibe: tratamientos de sus antecedentes + receta de la última consulta + lo de la pantalla. */
+export function currentMedNames(p: Patient, extra: string[] = []): string[] {
+  const fromAnts = (p.structuredAntecedents || []).filter(a => a.treatment && a.medication).map(a => a.medication as string);
+  const last = (p.history || [])[0]?.medications?.map(m => m.drug) || [];
+  return [...extra, ...fromAnts, ...last].filter(Boolean);
+}
+
+// ---------------------------------------------------------------
+// Llenar la hoja
+// ---------------------------------------------------------------
+/** Completa la evaluación con lo que hay en la ficha y en la pantalla de origen. No pisa lo que ya escribió el médico. */
+export function autofillPreop(p: Patient, e: PreopEvaluation, src: PreopSource): PreopEvaluation {
+  const next: PreopEvaluation = JSON.parse(JSON.stringify(e));
+  next.origin = src.from;
+  if (src.admissionId != null) next.admissionId = src.admissionId;
+  if (src.consultId != null) next.consultId = src.consultId;
+  if (src.diagnosis && !next.diagnosis) next.diagnosis = src.diagnosis;
+
+  // Signos vitales
+  next.vitals = completeVitals(p, { ...(src.vitals || {}), ...Object.fromEntries(Object.entries(next.vitals || {}).filter(([, v]) => clean(v))) });
+
+  // Examen físico
+  const emptyExam = Object.values(next.exam).every(r => r.abnormal === null && !r.obs);
+  if (emptyExam) {
+    if (src.systems && Object.values(src.systems).some(v => clean(v))) next.exam = examFromSystems(src.systems, next.exam);
+    else if (clean(src.examText)) next.exam = examFromText(src.examText as string, next.exam);
+  }
+
+  // Laboratorio (últimos 6 meses), marcado normal / anormal
+  const found = recentLabs(p, next.date);
+  for (const g of Object.keys(PREOP_LAB_GROUPS)) {
+    const cur = next.labs[g];
+    if (!cur || cur.abnormal !== null || cur.obs) continue;
+    const row = labRowFor(g, found);
+    if (row) next.labs[g] = row;
+  }
+
+  // ECG, Rx de tórax, ecografía: resultados escritos en la consulta / internación y fotos adjuntas recientes
+  const studies = [...(src.studies || [])];
+  const ref = isoOf(next.date);
+  for (const a of p.attachments || []) {
+    if (a.deleted || !a.note) continue;
+    const d = daysBetweenIso(isoOf(a.date), ref);
+    if (d >= -1 && d <= LAB_WINDOW_DAYS) studies.push({ type: a.note, content: `foto adjunta del ${a.date}` });
+  }
+  for (const [k, re] of STUDY_ROWS) {
+    const cur = next.labs[k];
+    if (!cur || cur.abnormal !== null || cur.obs) continue;
+    const hits = studies.filter(s => re.test(`${s.type} ${s.content}`));
+    if (!hits.length) continue;
+    const obs = hits.map(s => (re.test(s.content) ? s.content : `${s.type}: ${s.content}`).trim()).join(' · ');
+    next.labs[k] = { obs, abnormal: judgeStudy(obs) };
+    if (k === 'eco' && !next.ecoLabel) { const m = /ecograf[ií]a\s+([a-záéíóúñ]+)/i.exec(obs); if (m) next.ecoLabel = m[1]; }
+  }
+
+  // Remedios que toma
+  if (!(next.meds || []).length) {
+    const m = preopMedsFrom(currentMedNames(p, src.meds || []));
+    if (m.length) next.meds = m;
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------
+// Sugerencia de puntajes según la ficha (el médico decide)
+// ---------------------------------------------------------------
+export interface ScoreHint<T = string> { value: T; why: string[]; missing?: string[] }
+export interface ScoreHints {
+  asa: ScoreHint<PreopEvaluation['asa']>;
+  rcri: ScoreHint<PreopEvaluation['rcri']>;
+  stopBang: ScoreHint<number>;
+  caprini: ScoreHint<number>;
+  highRiskGuess: boolean;
+}
+
+const HIGH_RISK_SURGERY = /(laparot|colect|gastrect|esofag|pancreat|hepatect|whipple|duodenopanc|toracot|lobect|neumonect|pulmon|a[oó]rt|bypass|vascular|amputaci|hemicolect|histerectom[ií]a radical|cistectom|nefrectom)/i;
+const COND = (k: string) => COMORBIDITIES.find(c => c.key === k)!;
+const TVP = /trombo(sis|embol)|\btvp\b|\btep\b|embolia pulmonar/i;
+const VARICES = /v[aá]rices|insuficiencia venosa/i;
+const APNEA = /apnea|sahos|\bsaos\b/i;
+
+function monthsAgo(dmy?: string): number | null {
+  const d = parseDmy(dmy);
+  return d ? (Date.now() - d.getTime()) / (30.4 * 86400000) : null;
+}
+
+export function suggestScores(p: Patient, e: PreopEvaluation, ants: StructuredAntecedent[] = p.structuredAntecedents || []): ScoreHints {
+  const b = p.baseline;
+  const has = (k: string) => {
+    if (b?.conditions?.[k] === true) return true;
+    const c = COND(k);
+    if (c && antecedentMatches(c, ants)) return true;
+    const row = e.history?.[k];
+    return !!row && row.yes === true;
+  };
+  const antHit = (re: RegExp, codes: string[] = []) => ants.some(a => re.test(a.name) || codes.some(c => String(a.code || '').toUpperCase().startsWith(c)));
+  const age = Number.parseInt(String(p.birthDate ? new Date().getFullYear() - Number(p.birthDate.slice(0, 4)) : p.age), 10);
+  const ageOk = Number.isFinite(age) ? age : null;
+  const v = e.vitals || {};
+  const bmiV = num(v.bmi) ?? calcBmi(v.weight, v.height);
+  const labs = recentLabs(p, e.date);
+  const creat = labs.creat ? num(labs.creat.value) : null;
+  const hba1c = labs.hba1c ? num(labs.hba1c.value) : null;
+  const pas = num(String(v.pa || '').split('/')[0]);
+  const smoker = b?.smoking === 'activo' || e.history?.fuma?.yes === true;
+  const alcohol = (b?.alcohol && b.alcohol !== 'no') || e.history?.alcohol?.yes === true;
+  const irregular = (re: RegExp) => ants.some(a => re.test(a.name) && a.adherence === 'Irregular');
+  const meds = e.meds || [];
+
+  // ----- ASA -----
+  const iv: string[] = [], iii: string[] = [], ii: string[] = [];
+  for (const k of ['cardiopatia', 'acv']) {
+    const recent = ants.find(a => antecedentMatches(COND(k), [a]) && (monthsAgo(a.dxDate) ?? 99) < 3);
+    if (recent) iv.push(`${COND(k).label} hace menos de 3 meses`);
+  }
+  const iiiMap: [string, string][] = [['icc', 'insuficiencia cardíaca'], ['cardiopatia', 'cardiopatía isquémica'], ['acv', 'ACV previo'], ['epoc', 'EPOC'], ['erc', 'enfermedad renal crónica'], ['cirrosis', 'cirrosis'], ['dmdano', 'diabetes con daño de órgano'], ['metastasis', 'cáncer con metástasis'], ['hemiplejia', 'hemiplejía']];
+  for (const [k, l] of iiiMap) if (has(k)) iii.push(l);
+  if (bmiV !== null && bmiV >= 40) iii.push(`IMC ${fmt(bmiV, 1)} (≥ 40)`);
+  if (has('diabetes') && ((hba1c !== null && hba1c >= 9) || irregular(COND('diabetes').re))) iii.push('diabetes mal controlada');
+  if (has('hta') && ((pas !== null && pas >= 180) || irregular(COND('hta').re))) iii.push('HTA mal controlada');
+  if (antHit(/marcapas|desfibrilador/i)) iii.push('marcapasos');
+  if (creat !== null && creat > 2 && !iii.includes('enfermedad renal crónica')) iii.push(`creatinina ${labs.creat.value}`);
+  const iiMap: [string, string][] = [['hta', 'HTA'], ['diabetes', 'diabetes'], ['asma', 'asma'], ['arritmia', 'arritmia'], ['hipotiroidismo', 'hipotiroidismo'], ['hepatopatia', 'hepatopatía'], ['cancer', 'cáncer'], ['vih', 'VIH'], ['chagas', 'Chagas'], ['obesidad', 'obesidad']];
+  for (const [k, l] of iiMap) if (has(k) && !iii.some(x => x.toLowerCase().startsWith(l.toLowerCase()))) ii.push(l);
+  if (bmiV !== null && bmiV >= 30 && bmiV < 40 && !ii.includes('obesidad')) ii.push(`IMC ${fmt(bmiV, 1)}`);
+  if (smoker) ii.push('fuma');
+  if (alcohol) ii.push('bebe alcohol');
+  const asa: ScoreHint<PreopEvaluation['asa']> = iv.length ? { value: 'IV', why: iv } : iii.length ? { value: 'III', why: iii } : ii.length ? { value: 'II', why: ii } : { value: 'I', why: ants.length || b?.conditions ? ['sin enfermedades cargadas en la ficha'] : ['no hay antecedentes cargados: revise'] };
+
+  // ----- Lee (Goldman revisado) -----
+  const highRiskGuess = HIGH_RISK_SURGERY.test(`${e.procedure} ${e.diagnosis}`);
+  const highRisk = e.highRiskSurgery ?? highRiskGuess;
+  const lee: string[] = [];
+  if (highRisk) lee.push('cirugía de alto riesgo');
+  if (has('cardiopatia')) lee.push('cardiopatía isquémica');
+  if (has('icc')) lee.push('insuficiencia cardíaca');
+  if (has('acv') || antHit(/\bait\b|isquemia transitoria/i, ['G45'])) lee.push('ACV / AIT');
+  if (meds.includes('Insulina') || antHit(/insulin/i) || ants.some(a => /insulin|glargin|nph|degludec|detemir/i.test(a.medication || ''))) lee.push('diabetes con insulina');
+  if (creat !== null && creat > 2) lee.push(`creatinina ${labs.creat.value} (> 2)`);
+  const rcri: ScoreHint<PreopEvaluation['rcri']> = { value: (['I', 'II', 'III', 'IV'] as const)[Math.min(lee.length, 3)], why: lee.length ? lee : ['ningún factor'], missing: creat === null ? ['creatinina reciente'] : [] };
+
+  // ----- STOP-Bang (lo que se sabe por la ficha) -----
+  const sb: string[] = [];
+  if (has('hta')) sb.push('P: hipertensión');
+  if (bmiV !== null && bmiV > 35) sb.push(`B: IMC ${fmt(bmiV, 1)} > 35`);
+  if (ageOk !== null && ageOk > 50) sb.push(`A: ${ageOk} años`);
+  if (p.gender === 'M') sb.push('G: varón');
+  const sbMissing = ['S: ¿ronca fuerte?', 'T: ¿cansancio de día?', 'O: ¿le vieron dejar de respirar?', 'N: ¿cuello > 40 cm?'];
+  if (bmiV === null) sbMissing.push('B: peso y talla');
+  if (antHit(APNEA, ['G47.3'])) sb.push('ya tiene diagnóstico de apnea del sueño');
+  const stopBang: ScoreHint<number> = { value: sb.filter(x => /^[PBAG]:/.test(x)).length, why: sb, missing: sbMissing };
+
+  // ----- Caprini (lo que se sabe por la ficha; falta la cirugía) -----
+  const cp: [number, string][] = [];
+  if (ageOk !== null) { if (ageOk >= 75) cp.push([3, `${ageOk} años`]); else if (ageOk >= 61) cp.push([2, `${ageOk} años`]); else if (ageOk >= 41) cp.push([1, `${ageOk} años`]); }
+  if (bmiV !== null && bmiV > 25) cp.push([1, `IMC ${fmt(bmiV, 1)} > 25`]);
+  if (has('cancer') || has('metastasis') || has('leucemia')) cp.push([2, 'cáncer']);
+  if (antHit(TVP, ['I26', 'I80', 'I82', 'Z86.7'])) cp.push([3, 'trombosis o embolia previa']);
+  if (has('icc')) cp.push([1, 'insuficiencia cardíaca']);
+  if (has('epoc')) cp.push([1, 'EPOC']);
+  if (antHit(VARICES, ['I83', 'I87.2'])) cp.push([1, 'várices']);
+  if (has('conectivo') && antHit(/lupus/i, ['M32'])) cp.push([3, 'lupus (anticoagulante lúpico posible)']);
+  const caprini: ScoreHint<number> = { value: cp.reduce((s, [n]) => s + n, 0), why: cp.map(([n, t]) => `${t} (+${n})`), missing: ['tipo de cirugía: menor +1, mayor o laparoscópica > 45 min +2, artroplastia +5', 'reposo en cama, yeso, anticonceptivos o embarazo'] };
+
+  return { asa, rcri, stopBang, caprini, highRiskGuess };
+}
+
+// ---------------------------------------------------------------
+// Lo escrito en la hoja queda fijo en la ficha del paciente
+// ---------------------------------------------------------------
+const ROW_COND: Record<string, string> = { diabetes: 'diabetes', hta: 'hta', asma: 'asma', acv: 'acv', cardiopatia: 'cardiopatia' };
+const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d|no)$/i;
+const normTxt = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+export function applyPreopToPatient(p: Patient, e: PreopEvaluation, isNew: boolean, antsIn?: StructuredAntecedent[]): Patient {
+  let ants = [...(antsIn ?? (p.structuredAntecedents || []))].map(a => ({ ...a }));
+
+  // Enfermedades marcadas "Sí" en la grilla: se agregan a los antecedentes con su tratamiento.
+  for (const [row, key] of Object.entries(ROW_COND)) {
+    const r = e.history?.[row];
+    if (!r || r.yes !== true) continue;
+    const c = COND(key);
+    const idx = ants.findIndex(a => antecedentMatches(c, [a]));
+    const obs = clean(r.obs);
+    if (idx >= 0) {
+      const a = ants[idx];
+      // El tratamiento escrito en la hoja se guarda si el antecedente no tenía ninguno.
+      if (obs && !clean(a.medication) && !normTxt(obs).includes(normTxt(a.name))) ants[idx] = { ...a, treatment: true, medication: obs };
+    } else {
+      ants = mergeAntecedents(ants, [{ code: c.code, name: c.name, time: '', treatment: !!obs, medication: obs, dxDate: '' }]);
+    }
+  }
+  // "Otras" con diagnóstico CIE-10
+  const other = clean(e.historyOtherLabel);
+  if (e.history?.otras?.yes === true && other) {
+    const adds = other.split(';').map(s => s.trim()).filter(Boolean).map(s => {
+      const m = /^([A-Z]\d{2}(?:\.\d{1,2})?)\s*[-–:]\s*(.+)$/i.exec(s);
+      return { code: m ? m[1].toUpperCase() : findCie(s), name: m ? m[2].trim() : dxNameOnly(s), time: '', treatment: false, medication: '', dxDate: '' };
+    });
+    ants = mergeAntecedents(ants, adds);
+  }
+  // Cirugías previas escritas en "Antecedentes quirúrgicos" + la cirugía propuesta
+  const surg: StructuredAntecedent[] = [];
+  if (e.history?.quirurgicos?.yes === true) {
+    for (const s of clean(e.history.quirurgicos.obs).split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
+      const name = /^cirug/i.test(s) ? s : `Cirugía: ${s}`;
+      if (!ants.some(a => normTxt(a.name).includes(normTxt(s)))) surg.push({ code: '', name, time: '', treatment: false, medication: '', dxDate: '', chronic: true });
+    }
+  }
+  if (clean(e.procedure)) surg.push({ code: '', name: `Cirugía: ${clean(e.procedure)}`, time: '', treatment: false, medication: '', dxDate: e.date, chronic: true });
+  ants = mergeAntecedents(ants, surg);
+
+  // Alergias
+  let allergies = p.allergies || '';
+  const al = clean(e.history?.alergia?.obs);
+  if (e.history?.alergia?.yes === true && al) {
+    if (!clean(allergies) || NEG_ALLERGY.test(clean(allergies))) allergies = al;
+    else if (!normTxt(allergies).includes(normTxt(al))) allergies = `${allergies}; ${al}`;
+  }
+
+  return {
+    ...p,
+    structuredAntecedents: ants,
+    allergies,
+    bloodGroup: clean(e.bloodGroup) || p.bloodGroup,
+    baseline: baselineFromPreop(p.baseline, e.history),
+    preopEvaluations: isNew ? [e, ...(p.preopEvaluations || [])] : (p.preopEvaluations || []).map(x => (x.id === e.id ? e : x)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Línea corta de signos vitales para la hoja. */
+export function vitalsLine(v?: PreopVitals): string {
+  if (!v) return '';
+  const parts: string[] = [];
+  if (clean(v.pa) && clean(v.pa) !== '/') parts.push(`PA ${v.pa} mmHg`);
+  if (clean(v.pulse)) parts.push(`FC ${v.pulse} lpm`);
+  if (clean(v.fr)) parts.push(`FR ${v.fr} rpm`);
+  if (clean(v.temp)) parts.push(`T ${v.temp} °C`);
+  if (clean(v.sat)) parts.push(`SatO₂ ${v.sat} %`);
+  if (clean(v.glu)) parts.push(`Glucemia ${v.glu} mg/dL`);
+  if (clean(v.weight)) parts.push(`Peso ${v.weight} kg`);
+  if (clean(v.height)) parts.push(`Talla ${v.height} cm`);
+  if (clean(v.bmi)) parts.push(`IMC ${String(v.bmi).replace('.', ',')}`);
+  return parts.join(' · ');
+}
+

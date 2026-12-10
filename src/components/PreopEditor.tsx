@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save, Printer, CheckCheck } from 'lucide-react';
+import { Save, Printer, CheckCheck, Sparkles } from 'lucide-react';
 import type { Patient, StructuredAntecedent } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import {
@@ -9,6 +9,9 @@ import { todayStr } from '../utils/format';
 import { preopHistoryFromBaseline } from '../data/baseline';
 import { ModalShell, AntecedentsEditor, CieTextInput, inputCls, labelCls, newId } from './HospitalShared';
 import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
+import { autofillPreop, suggestScores } from '../data/preopAuto';
+import type { PreopSource } from '../data/preopAuto';
+import type { PreopVitals } from '../types/hospital';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
 
@@ -22,12 +25,15 @@ export function historyFromAntecedents(ants: StructuredAntecedent[], allergies: 
     ['asma', /asma/i],
     ['acv', /\bacv\b|ictus|accidente cerebro/i],
     ['cardiopatia', /isquem|infarto|\biam\b|cardiopat|coronari/i],
-    ['quirurgicos', /cirug|operad|\bop\.|ectom|plast[ií]a|ces[aá]rea|laparot|hernio/i],
+    ['quirurgicos', /cirug|operad|\bop\.|ectom|plast[ií]a|ces[aá]rea|laparot|hernio|^z9[08]/i],
   ];
   const others: string[] = [];
+  // Por código CIE-10 primero (I10, E11, I25…) y después por el texto sin tildes ("isquémica" = "isquemica").
+  const byCode: [string, string[]][] = [['diabetes', ['E10', 'E11', 'E12', 'E13', 'E14']], ['hta', ['I10', 'I11', 'I12', 'I13', 'I15']], ['asma', ['J45', 'J46']], ['acv', ['I60', 'I61', 'I62', 'I63', 'I64', 'I69', 'G45']], ['cardiopatia', ['I20', 'I21', 'I22', 'I23', 'I24', 'I25']]];
   ants.forEach(a => {
-    const text = `${a.name} ${a.code || ''}`;
-    const hit = rules.find(([, re]) => re.test(text));
+    const text = `${a.name} ${a.code || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const code = String(a.code || '').toUpperCase();
+    const hit = byCode.find(([, cs]) => code && cs.some(c => code.startsWith(c))) || rules.find(([, re]) => re.test(text));
     const detail = [a.name, a.time ? `(${a.time})` : '', a.treatment && a.medication ? `— ${a.medication}` : '', a.adherence ? `(tratamiento ${a.adherence.toLowerCase()})` : ''].filter(Boolean).join(' ');
     if (hit) {
       const r = history[hit[0]];
@@ -45,7 +51,7 @@ export function historyFromAntecedents(ants: StructuredAntecedent[], allergies: 
 }
 
 /** Arma una evaluación nueva precargando lo que ya se sabe del paciente (diagnósticos, antecedentes, tratamiento). */
-export function newPreopFor(patient: Patient): PreopEvaluation {
+export function newPreopFor(patient: Patient, src: PreopSource = { from: 'ficha' }): PreopEvaluation {
   const exam: Record<string, NormalRow> = {};
   PREOP_EXAM_KEYS.forEach(([k]) => (exam[k] = { abnormal: null, obs: '' }));
   const labs: Record<string, NormalRow> = {};
@@ -53,9 +59,9 @@ export function newPreopFor(patient: Patient): PreopEvaluation {
 
   const history = preopHistoryFromBaseline(historyFromAntecedents(patient.structuredAntecedents || [], patient.allergies || ''), patient.baseline);
   const lastDx = patient.history && patient.history[0] ? patient.history[0].diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; ') : '';
-  return {
+  const base: PreopEvaluation = {
     id: newId(),
-    date: todayStr(),
+    date: src.date || todayStr(),
     bloodGroup: patient.bloodGroup || '',
     diagnosis: lastDx,
     procedure: '',
@@ -66,6 +72,8 @@ export function newPreopFor(patient: Patient): PreopEvaluation {
     recommendations: '',
     createdAt: new Date().toISOString(),
   };
+  // Signos vitales, examen físico, laboratorio (normal / anormal), estudios y remedios: desde la ficha y la pantalla de origen.
+  return autofillPreop(patient, base, src);
 }
 
 const Choice: React.FC<{ on: boolean; label: string; onClick: () => void; tone?: 'ok' | 'bad' }> = ({ on, label, onClick, tone }) => (
@@ -107,6 +115,13 @@ export const PreopEditor: React.FC<{
     Object.keys(src).forEach(k => (next[k] = src[k].abnormal === null && !src[k].obs ? { ...src[k], abnormal: false } : src[k]));
     patch(which === 'exam' ? { exam: next } : { labs: next });
   };
+
+  const setVit = (k: keyof PreopVitals, v: string) => patch({ vitals: { ...(d.vitals || {}), [k]: v } });
+  const hints = suggestScores(patient, d, ants);
+  const useAll = () => patch({
+    asa: d.asa || hints.asa.value, rcri: d.rcri || hints.rcri.value,
+    stopBang: d.stopBang || String(hints.stopBang.value), caprini: d.caprini || String(hints.caprini.value),
+  });
 
   const finalize = (): PreopEvaluation => ({ ...d, editedAt: isNew ? undefined : new Date().toISOString() });
 
@@ -163,6 +178,12 @@ export const PreopEditor: React.FC<{
           <h4 className="font-bold text-sm">Examen físico</h4>
           <button type="button" onClick={() => markNormal('exam')} className="text-xs font-bold text-emerald-700 flex items-center gap-1"><CheckCheck size={14} /> Marcar los vacíos como normales</button>
         </div>
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 bg-slate-50 rounded-lg p-2" data-testid="preop-signos">
+          {([['pa', 'PA', 'mmHg'], ['pulse', 'FC', 'lpm'], ['fr', 'FR', 'rpm'], ['temp', 'Temp', '°C'], ['sat', 'SatO₂', '%'], ['glu', 'Glucemia', 'mg/dL'], ['weight', 'Peso', 'kg'], ['height', 'Talla', 'cm'], ['bmi', 'IMC', '']] as [keyof PreopVitals, string, string][]).map(([k, l, u]) => (
+            <div key={k}><label className={labelCls}>{l}{u ? <span className="font-normal text-slate-400"> {u}</span> : null}</label><input className={inputCls} value={d.vitals?.[k] || ''} onChange={e => setVit(k, e.target.value)} /></div>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500">Los signos vitales y el examen se trajeron de {d.origin === 'internacion' ? 'la internación' : d.origin === 'consulta' ? 'la consulta' : 'la última atención'}. Revise y corrija lo que haga falta.</p>
         {PREOP_EXAM_KEYS.map(([k, label]) => (
           <div key={k} className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-12 sm:col-span-3 text-sm font-semibold">
@@ -173,7 +194,7 @@ export const PreopEditor: React.FC<{
               <Choice on={d.exam[k].abnormal === false} label="Normal" tone="ok" onClick={() => setExam(k, { abnormal: d.exam[k].abnormal === false ? null : false })} />
               <Choice on={d.exam[k].abnormal === true} label="Anormal" tone="bad" onClick={() => setExam(k, { abnormal: d.exam[k].abnormal === true ? null : true })} />
             </div>
-            <input className={inputCls + ' col-span-7 sm:col-span-6'} placeholder="Observaciones" value={d.exam[k].obs} onChange={e => setExam(k, { obs: e.target.value })} />
+            <input className={inputCls + ' col-span-7 sm:col-span-6' + (d.exam[k].abnormal ? ' border-red-400 bg-red-50 text-red-900' : '')} placeholder="Observaciones" value={d.exam[k].obs} onChange={e => setExam(k, { obs: e.target.value })} />
           </div>
         ))}
       </div>
@@ -183,6 +204,7 @@ export const PreopEditor: React.FC<{
           <h4 className="font-bold text-sm">Exámenes auxiliares</h4>
           <button type="button" onClick={() => markNormal('labs')} className="text-xs font-bold text-emerald-700 flex items-center gap-1"><CheckCheck size={14} /> Marcar los vacíos como normales</button>
         </div>
+        <p className="text-[11px] text-slate-500">Hemograma, coagulograma y química se marcan solos con el laboratorio de los últimos 6 meses (cargado a mano o leído de la foto). Lo que está fuera de rango aparece como <b className="text-red-700">ANORMAL</b>.</p>
         {PREOP_LAB_KEYS.map(([k, label]) => (
           <div key={k} className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-12 sm:col-span-3 text-sm font-semibold">
@@ -194,13 +216,37 @@ export const PreopEditor: React.FC<{
               <Choice on={d.labs[k].abnormal === false} label="Normal" tone="ok" onClick={() => setLab(k, { abnormal: d.labs[k].abnormal === false ? null : false })} />
               <Choice on={d.labs[k].abnormal === true} label="Anormal" tone="bad" onClick={() => setLab(k, { abnormal: d.labs[k].abnormal === true ? null : true })} />
             </div>
-            <input className={inputCls + ' col-span-7 sm:col-span-6'} placeholder="Observaciones / resultado" value={d.labs[k].obs} onChange={e => setLab(k, { obs: e.target.value })} />
+            <input className={inputCls + ' col-span-7 sm:col-span-6' + (d.labs[k].abnormal ? ' border-red-400 bg-red-50 text-red-900 font-semibold' : '')} placeholder="Observaciones / resultado" value={d.labs[k].obs} onChange={e => setLab(k, { obs: e.target.value })} />
           </div>
         ))}
       </div>
 
       <div className="bg-white border rounded-xl p-4 space-y-3">
         <h4 className="font-bold text-sm">Conclusión: niveles de riesgo</h4>
+        <div className="border border-sky-200 bg-sky-50/70 rounded-xl p-3 space-y-1.5 text-xs" data-testid="preop-sugerencias">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-sky-900 flex items-center gap-1"><Sparkles size={14} /> Sugerencia según la ficha del paciente (no es definitiva: usted elige)</div>
+            <button type="button" onClick={useAll} className="text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-lg px-3 py-1.5" title="Llena solo los puntajes que todavía están vacíos">Usar las sugerencias</button>
+          </div>
+          {([
+            ['ASA', `ASA ${hints.asa.value}`, hints.asa.why, undefined, () => patch({ asa: hints.asa.value }), d.asa === hints.asa.value],
+            ['Lee (Goldman revisado)', `Clase ${hints.rcri.value}`, hints.rcri.why, hints.rcri.missing, () => patch({ rcri: hints.rcri.value }), d.rcri === hints.rcri.value],
+            ['STOP-Bang', `al menos ${hints.stopBang.value} de 8`, hints.stopBang.why, hints.stopBang.missing, () => patch({ stopBang: String(hints.stopBang.value) }), d.stopBang === String(hints.stopBang.value)],
+            ['Caprini', `al menos ${hints.caprini.value} puntos`, hints.caprini.why, hints.caprini.missing, () => patch({ caprini: String(hints.caprini.value) }), d.caprini === String(hints.caprini.value)],
+          ] as [string, string, string[], string[] | undefined, () => void, boolean][]).map(([name, val, why, missing, use, on]) => (
+            <div key={name} className="bg-white border border-sky-100 rounded-lg px-2 py-1.5 flex flex-wrap items-start gap-2">
+              <div className="flex-1 min-w-[12rem]">
+                <b>{name}: {val}</b> <span className="text-slate-600">— {why.join(', ')}</span>
+                {missing && missing.length ? <div className="text-[11px] text-slate-500">Falta: {missing.join(' · ')}</div> : null}
+              </div>
+              <button type="button" onClick={use} className={`text-[11px] font-bold rounded-md px-2 py-1 border ${on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-sky-300 text-sky-800 hover:bg-sky-100'}`}>{on ? 'Elegido' : 'Usar'}</button>
+            </div>
+          ))}
+          <label className="flex items-center gap-2 text-[11px] text-slate-700">
+            <input type="checkbox" checked={d.highRiskSurgery ?? hints.highRiskGuess} onChange={e => patch({ highRiskSurgery: e.target.checked })} />
+            Cirugía de alto riesgo (intraperitoneal, intratorácica o vascular suprainguinal) — cuenta para Lee
+          </label>
+        </div>
         <div><label className={labelCls}>Status físico (valoración pre-anestésica)</label><Radio options={['I', 'II', 'III', 'IV', 'V']} prefix="ASA " value={d.asa} onChange={v => patch({ asa: v as any })} /></div>
         <div><label className={labelCls}>Índice de Lee (riesgo cardíaco revisado, RCRI): clase I = 0 factores, II = 1, III = 2, IV = 3 o más</label><Radio options={['I', 'II', 'III', 'IV']} prefix="Clase " value={d.rcri} onChange={v => patch({ rcri: v as any })} />
           <p className="text-[11px] text-slate-500 mt-1">Factores: cirugía de alto riesgo, cardiopatía isquémica, insuficiencia cardíaca, ACV/AIT, diabetes con insulina, creatinina &gt; 2. Riesgo cardíaco 3,9 % · 6 % · 10,1 % · 15 % o más.</p></div>

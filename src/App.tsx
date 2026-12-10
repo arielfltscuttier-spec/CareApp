@@ -1012,7 +1012,7 @@ function DoctorApp() {
                 {[
                   { title: 'Consultorio', desc: 'Fichas, consultas y recetas', Icon: HeartPulse, go: () => setActiveModule('clinical') },
                   { title: 'Agenda', desc: 'Turnos y recordatorios', Icon: CalendarDays, go: () => setActiveModule('agenda') },
-                  { title: 'Internación', desc: 'Evolución, alta y pre-quirúrgico', Icon: BedDouble, go: () => openHospital() },
+                  { title: 'Internación', desc: 'Evolución, alta y evaluación pre-quirúrgica', Icon: BedDouble, go: () => openHospital() },
                   { title: 'Salud laboral', desc: 'Empresas y aptitud', Icon: HardHat, go: () => setActiveModule('occupational') },
                   { title: 'Cobros de seguros', desc: 'Pendiente y cobrado', Icon: Receipt, go: () => setActiveModule('billing') },
                   { title: 'Estudios científicos', desc: settings.researchMode ? 'Su estudio y base anónima' : 'Desactivado', Icon: FlaskConical, go: () => (settings.researchMode ? setShowPlan(true) : setAskResearch(true)) },
