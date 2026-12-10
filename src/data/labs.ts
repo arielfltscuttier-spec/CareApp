@@ -312,6 +312,13 @@ export function collectVitalColumns(p: Patient): LabColumn[] {
     rows.push({ date: displayToIso(a.date), source: 'Internación', height: a.entry?.research?.height,
       vals: { pas: s, pad: d, pulse: v.pulse, weight: v.weight, capglu: v.hgt, sat: v.so2 } });
   }
+  // Examen médico laboral: sus signos también quedan en la ficha (solo los dictámenes guardados, no borradores).
+  for (const e of p.occupationalHistory || []) {
+    const v = e.vitals;
+    if (!v || e.status === 'draft') continue;
+    rows.push({ date: displayToIso(e.date), source: 'Laboral', height: v.height,
+      vals: { pas: v.bp_systolic, pad: v.bp_diastolic, pulse: v.pulse, weight: v.weight } });
+  }
   rows.sort((x, y) => x.date.localeCompare(y.date) || (x.source === 'En casa' ? -1 : 0) - (y.source === 'En casa' ? -1 : 0));
   const byDate = new Map<string, LabColumn>();
   let lastHeight: number | null = null;
