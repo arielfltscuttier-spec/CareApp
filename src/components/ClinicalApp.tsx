@@ -1,12 +1,17 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
 import { calculateAgeFromBirthDate, patientAgeLabel, patientAgeYears } from '../types/clinical';
 import { BaselineEditor } from './BaselineEditor';
+import { PreopEditor, newPreopFor } from './PreopEditor';
+import { applyPreopToPatient, vitalsFromConsult } from '../data/preopAuto';
+import type { PreopEvaluation } from '../types/hospital';
+import { DocumentModal } from './DocumentModal';
+import { PreopDocument } from './documents/HospitalDocuments';
 import type { Baseline, EncounterData } from '../data/baseline';
 import { EncounterDataEditor } from './EncounterDataEditor';
 import type { HospitalFocus } from './HospitalModule';
@@ -496,6 +501,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
+  // Evaluación pre-quirúrgica dentro de la consulta (y desde la ficha)
+  const [preop, setPreop] = useState<{ value: PreopEvaluation; isNew: boolean } | null>(null);
+  const [preopPrint, setPreopPrint] = useState<number | string | null>(null);
   const [view, setView] = useState<'home' | 'patient' | 'consult'>(initialPatientId ? 'patient' : 'home');
   const [patientTab, setPatientTab] = useState<PatientTabId>('resumen');
   const [selectedId, setSelectedId] = useState<string | null>(initialPatientId || null);
@@ -752,6 +760,54 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     notify('Consulta guardada.', 'success');
     return rec;
   };
+
+  /** El paciente como se ve en esta consulta (con lo escrito y todavía sin guardar: signos, laboratorio, antecedentes, receta). */
+  const patientNow = (): Patient | undefined => {
+    if (!patient) return undefined;
+    if (!draft) return patient;
+    const rec = buildRecord(draft);
+    return { ...patient, structuredAntecedents: draft.activeAntecedents, history: [rec, ...patient.history.filter(h => h.id !== draft.id)] };
+  };
+
+  const openPreop = () => {
+    const pn = patientNow();
+    if (!pn) return;
+    const src = draft ? {
+      from: 'consulta' as const, date: draft.date, consultId: draft.id,
+      vitals: vitalsFromConsult(draft.vitals), examText: draft.physicalExam,
+      studies: (draft.studyResults || []).filter(x => x.content.trim()).map(x => ({ type: x.type, content: x.content })),
+      meds: draft.medications.map(m => m.drug).filter(Boolean),
+      diagnosis: draft.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; '),
+    } : { from: 'ficha' as const, vitals: vitalsFromConsult(patient?.history[0]?.vitals), examText: patient?.history[0]?.physicalExam };
+    setPreop({ value: newPreopFor(pn, src), isNew: true });
+  };
+
+  const savePreop = (e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[]): void => {
+    if (!patient) return;
+    const updated = applyPreopToPatient(patient, e, isNew, ants);
+    onSavePatients(patients.map(p => (p.id === patient.id ? updated : p)));
+    // La consulta abierta sigue con la lista de antecedentes actualizada (para no perder lo de la hoja al guardar la consulta).
+    if (draft) setDraft({ ...draft, activeAntecedents: updated.structuredAntecedents });
+    logAccess('Guardó evaluación pre-quirúrgica', { patientId: patient.id, patient: patient.fullName, detail: e.date });
+    setPreop(null);
+    notify('Evaluación pre-quirúrgica guardada. Los datos pasaron a la ficha del paciente.', 'success');
+  };
+
+  const preopModals = patient && (
+    <>
+      {preop && (
+        <PreopEditor
+          patient={patientNow() || patient} initial={preop.value} isNew={preop.isNew} onClose={() => setPreop(null)}
+          onSave={(e, ants) => savePreop(e, preop.isNew, ants)}
+          onPrint={(e, ants) => { savePreop(e, preop.isNew, ants); setPreopPrint(e.id); }}
+        />
+      )}
+      {preopPrint != null && (() => {
+        const e = (patient.preopEvaluations || []).find(x => x.id === preopPrint);
+        return e ? <DocumentModal title="Evaluación pre-quirúrgica" subtitle={patient.fullName} onClose={() => setPreopPrint(null)} document={<PreopDocument patient={patient} data={e} profile={profile} />} fileTitle={`Evaluacion_prequirurgica_${patient.fullName.replace(/[^\w]+/g, '_')}`} sendTo={{ name: patient.fullName, phone: patient.phone, what: 'su evaluación pre-quirúrgica' }} /> : null;
+      })()}
+    </>
+  );
 
   const saveAndPrint = () => {
     const rec = saveConsult();
@@ -1081,6 +1137,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
                   <span>{genderLabel(patient.gender)}</span>
                   {patient.phone && <span className="flex items-center gap-1"><Phone size={13} /> {patient.phone}</span>}
+                  {patient.bloodGroup && <span className="font-semibold text-red-800" data-testid="grupo-sanguineo">Grupo {patient.bloodGroup}</span>}
                   {patient.source && <span>Llegó por: {patient.source}</span>}
                 </p>
               </div>
@@ -1135,13 +1192,17 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                 <div key={String(u.id)}>🚑 Urgencia {u.date}: {u.diagnosis || u.motive || 'sin diagnóstico'}</div>
               ))}
               {(patient.preopEvaluations || []).map(e => (
-                <div key={String(e.id)}>📋 Pre-quirúrgico {e.date}: {e.procedure || 'procedimiento sin especificar'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.surgicalRisk ? ` · riesgo ${e.surgicalRisk}` : ''}</div>
+                <div key={String(e.id)} className="flex flex-wrap items-center gap-2">
+                  <span>📋 Pre-quirúrgico {e.date}: {e.procedure || 'procedimiento sin especificar'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.rcri ? ` · Lee ${e.rcri}` : ''}{e.surgicalRisk ? ` · riesgo ${e.surgicalRisk}` : ''}</span>
+                  <button onClick={() => setPreopPrint(e.id)} className="font-bold text-indigo-700 underline">imprimir</button>
+                  <button onClick={() => setPreop({ value: e, isNew: false })} className="font-bold text-indigo-700 underline">editar</button>
+                </div>
               ))}
             </div>
           )}
           {onOpenHospital && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button onClick={() => onOpenHospital({ tab: 'internados' })} className="text-xs font-bold text-indigo-700 border border-indigo-200 rounded-lg px-3 py-1.5 hover:bg-indigo-50">Ir a Internación / pre-quirúrgico</button>
+              <button onClick={() => onOpenHospital({ tab: 'internados' })} className="text-xs font-bold text-indigo-700 border border-indigo-200 rounded-lg px-3 py-1.5 hover:bg-indigo-50">Ir a Internación</button>
             </div>
           )}
           {(patient.antecedents || patient.structuredAntecedents.length > 0) && (
@@ -1248,6 +1309,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {printModal}
         {labReadModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
+        {preopModals}
       </div>
     );
   }
@@ -1275,6 +1337,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           <button onClick={() => setDrawerOpen(true)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><History size={14} /> Consultas anteriores</button>
           <button onClick={() => { const r = previewRecord(); if (r) setPrintState({ open: true, consultation: r, tab: 'prescription' }); }} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><Printer size={14} /> Vista previa</button>
           <button onClick={() => saveConsult()} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center gap-1"><Save size={14} /> Guardar</button>
+          <button onClick={openPreop} className="px-3 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-800 text-xs font-bold flex items-center gap-1 hover:bg-indigo-50" title="Se completa sola con los antecedentes, signos vitales, examen físico, laboratorio y remedios de esta consulta" data-testid="preop-consulta"><ClipboardCheck size={14} /> Pre-quirúrgico</button>
           <button onClick={dischargeFromConsult} className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
           <button onClick={admitFromConsult} className="px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
           <button onClick={saveAndPrint} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1"><Printer size={14} /> Guardar e imprimir</button>
@@ -1284,7 +1347,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <div className="bg-slate-900 text-white rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="font-bold">{patient.fullName}</div>
-          <div className="text-xs text-slate-300">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}</div>
+          <div className="text-xs text-slate-300">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}{patient.bloodGroup ? ` · Grupo ${patient.bloodGroup}` : ''}</div>
         </div>
         <div className="text-xs text-slate-300">{draft.id !== null ? 'Editando consulta del' : 'Consulta del'} <b className="text-white">{draft.date}</b></div>
       </div>
@@ -1525,6 +1588,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       {printModal}
       {labReadModal}
       {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
+        {preopModals}
     </div>
   );
 };

@@ -27,7 +27,8 @@ import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { LabReadModal, dropAttachments } from './LabReadModal';
 import { logAccess } from '../services/accessLog';
-import { baselineFromPreop } from '../data/baseline';
+import { applyPreopToPatient } from '../data/preopAuto';
+import type { PreopSource } from '../data/preopAuto';
 import { buildAdmissionDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { genderLabel } from '../utils/format';
 import { ClinicalDocument } from './documents/ClinicalDocument';
@@ -81,7 +82,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const [labRead, setLabRead] = useState<{ pid: string; date: string; admissionId: string | number; attachments?: Attachment[] } | null>(null);
   const labPatient = labRead ? patients.find(x => x.id === labRead.pid) : undefined;
   const profile = useDoctor();
-  const [tab, setTab] = useState<Tab>(focus?.tab || 'internados');
+  // La evaluación pre-quirúrgica ya no es una pestaña aparte: está dentro de cada internación (y de la consulta).
+  const [tab, setTab] = useState<Tab>('internados');
   const [openAdm, setOpenAdm] = useState<{ patientId: string; admissionId: number | string } | null>(
     focus?.patientId && focus?.admissionId ? { patientId: focus.patientId, admissionId: focus.admissionId } : null
   );
@@ -322,16 +324,32 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   };
 
   const savePreop = (patientId: string, e: PreopEvaluation, isNew: boolean, ants?: StructuredAntecedent[]) => {
-    update(patientId, p => ({
-      ...p,
-      // La lista de antecedentes editada en la evaluación pasa a la ficha; la cirugía propuesta queda como antecedente quirúrgico.
-      structuredAntecedents: mergeAntecedents(ants ?? (p.structuredAntecedents || []), e.procedure.trim() ? [{ code: '', name: `Cirugía: ${e.procedure.trim()}`, time: '', treatment: false, medication: '', dxDate: e.date }] : []),
-      bloodGroup: e.bloodGroup || p.bloodGroup,
-      baseline: baselineFromPreop(p.baseline, e.history),
-      preopEvaluations: isNew ? [e, ...(p.preopEvaluations || [])] : (p.preopEvaluations || []).map(x => (x.id === e.id ? e : x)),
-    }));
+    // Lo escrito en la hoja queda en la ficha: antecedentes, cirugías, alergias, grupo sanguíneo y tratamientos.
+    update(patientId, p => applyPreopToPatient(p, e, isNew, ants));
     setEditing(null);
-    notify('Evaluación pre-quirúrgica guardada.', 'success');
+    notify('Evaluación pre-quirúrgica guardada. Los datos pasaron a la ficha del paciente.', 'success');
+  };
+
+  /** Evaluación pre-quirúrgica desde la internación: toma los signos y el examen del día elegido. */
+  const preopFromAdmission = (p: Patient, a: Admission, dayKey: string): PreopEvaluation => {
+    const evo = dayKey === 'entry' ? undefined : a.evolutions.find(e => String(e.id) === dayKey) || [...a.evolutions].sort((x, y) => dmyKey(y.date).localeCompare(dmyKey(x.date)))[0];
+    const en = a.entry;
+    const ev = evo?.vitals;
+    const env = en?.vitals;
+    const vit = { pa: ev?.pa || env?.pa || '', pulse: ev?.pulse || env?.pulse || '', fr: ev?.fr || env?.fr || '', temp: ev?.temp || env?.temp || '', sat: ev?.so2 || env?.so2 || '', glu: ev?.hgt || env?.hgt || '', weight: env?.weight || '', height: en?.research?.height || '' };
+    const lastOrders = evo?.orders || a.entryOrders;
+    const studies = [
+      ...(en ? [{ type: 'Imágenes', content: en.imaging }, { type: 'Laboratorio', content: en.labs }] : []),
+      ...a.evolutions.map(x => ({ type: 'Imágenes', content: x.imaging })),
+    ].filter(x => x.content && x.content.trim());
+    const src: PreopSource = {
+      from: 'internacion', admissionId: a.id, vitals: vit,
+      systems: evo?.systems && Object.values(evo.systems).some(v => v && v.trim()) ? evo.systems : en?.systems,
+      examText: en?.exam, studies,
+      meds: (lastOrders?.meds || []).map(m => m.drug).filter(Boolean),
+      diagnosis: (evo?.diagnoses?.length ? evo.diagnoses : a.diagnoses).join('; '),
+    };
+    return newPreopFor(p, src);
   };
 
   const reopen = (patientId: string, admissionId: number | string) => {
@@ -408,6 +426,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'constancia' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><FileText size={14} /> Constancia de internación</button>
             <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, place: a.sanatorium })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
             <button onClick={() => setReferFor(p.id)} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Pedido de interconsulta o derivación a otra especialidad"><Send size={14} /> Interconsulta</button>
+            <button onClick={() => setEditing({ kind: 'preop', patientId: p.id, value: preopFromAdmission(p, a, sel.key), isNew: true })} className={btn + ' bg-white border-indigo-300 text-indigo-700'} title="Se completa sola con los antecedentes, signos vitales, examen físico y laboratorio del paciente" data-testid="preop-internacion"><ClipboardCheck size={14} /> Evaluación pre-quirúrgica</button>
             {a.discharge ? <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'epicrisis' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><Printer size={14} /> Epicrisis / órdenes de alta</button> : null}
             <button
               onClick={() => askDelete(`la internación de ${p.fullName} del ${a.date} (con todos sus días)`, () => {
@@ -418,6 +437,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             ><Trash2 size={13} /> Eliminar internación</button>
           </div>
         </div>
+
+        {(p.preopEvaluations || []).length > 0 && listPreops(p)}
 
         <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
           onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
@@ -539,10 +560,11 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     );
   };
 
-  const listPreops = () => {
-    const rows = allPreops.filter(r => match(r.p));
+  const listPreops = (only?: Patient) => {
+    const rows = only ? (only.preopEvaluations || []).map(e => ({ p: only, e })) : allPreops.filter(r => match(r.p));
     return (
       <div className="space-y-2">
+        {only ? <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5"><ClipboardCheck size={15} /> Evaluaciones pre-quirúrgicas</h3> : null}
         {rows.length === 0 && <p className="text-xs text-slate-500 bg-white border border-dashed border-slate-300 rounded-xl p-4">No hay evaluaciones pre-quirúrgicas guardadas.</p>}
         {rows.map(({ p, e }) => (
           <div key={`${p.id}-${e.id}`} className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
@@ -705,7 +727,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Internación y pre-quirúrgico</h1>
+          <h1 className="text-xl font-extrabold text-slate-900">Internación</h1>
           <p className="text-xs text-slate-500">Todo queda en la ficha del paciente y se ve en las consultas posteriores.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -719,8 +741,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
 
       <div className="flex flex-wrap gap-2">
         {tabBtn('internados', 'Internados', <BedDouble size={14} />, allAdmissions.filter(r => r.a.status === 'active').length)}
-        {tabBtn('preop', 'Pre-quirúrgico', <ClipboardCheck size={14} />, allPreops.length)}
       </div>
+      <p className="text-[11px] text-slate-500">La evaluación pre-quirúrgica se hace dentro de cada internación o de la consulta (botón «Evaluación pre-quirúrgica»), y se completa sola con lo que ya está en la ficha.</p>
 
       {!(tab === 'internados' && openAdmission) && (
         <div className="space-y-2">
