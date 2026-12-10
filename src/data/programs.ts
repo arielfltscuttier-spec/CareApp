@@ -2,6 +2,7 @@ import type { Patient } from '../types/clinical';
 import { num } from './baseline';
 import { ageAt, collectLabColumns, collectVitalColumns, displayToIso } from './labs';
 import type { Level } from './labs';
+import { DIET_TYPES, SIDE_EFFECTS, WEIGHT_DRUG_NAMES, bodySeries, dosesFor, homaIr, metabolicSyndrome, startWeight, treatmentAdvice } from './metabolic';
 
 /**
  * Seguimiento por enfermedad (diabetes, pie diabético, arteriopatía, EPOC, ICC…).
@@ -19,6 +20,7 @@ export interface FollowUp {
   createdAt: string;
   editedAt: string;
   deleted?: boolean;
+  consultId?: number | string; // control cargado dentro de una consulta
 }
 
 interface Base { key: string; label: string; section?: string; hint?: string; showIf?: (v: Values) => boolean; summary?: boolean; carry?: boolean /* número que se copia al próximo control (ej. dosis) */ }
@@ -29,6 +31,8 @@ export type FieldDef = Base & (
   | { type: 'yesno' }
   | { type: 'date' }
   | { type: 'text' }
+  /** Texto libre con botones de sugerencia (ej. la dosis según el remedio elegido). */
+  | { type: 'combo'; optionsFrom: (v: Values) => string[] }
 );
 
 export interface Ctx { patient: Patient; date: string; age: number | null; sex: 'M' | 'F' | null; weight: number | null; bmi: number | null; vitals: Record<string, number>; labs: Record<string, number> }
@@ -44,6 +48,7 @@ export interface ProgramDef {
   guide: string;                 // guía en la que se basa
   codes: string[];               // prefijos CIE-10 que lo activan
   minAge?: number;               // también aparece solo desde esta edad
+  auto?: (p: Patient) => boolean; // también aparece solo con este dato (ej. IMC ≥ 30)
   color: string;                 // clases de color del borde/título
   fields: FieldDef[];
   compute?: (v: Values, ctx: Ctx) => Computed[];
@@ -451,33 +456,58 @@ export const PROGRAMS: ProgramDef[] = [
     },
   },
   {
-    key: 'obes', title: 'Obesidad', guide: 'ADA 2025 · AACE', codes: ['E66'], color: 'border-lime-400 text-lime-900',
+    key: 'obes', title: 'Síndrome metabólico y obesidad', guide: 'ADA 2025 · AACE · IDF', codes: ['E66', 'E88.8', 'E88.9', 'R73'], color: 'border-lime-400 text-lime-900',
+    auto: p => { const w = bodySeries(p).bmi; return !!w?.length && w[w.length - 1].value >= 30; },
     fields: [
-      { key: 'startW', label: 'Peso al inicio del tratamiento', type: 'number', unit: 'kg', section: 'Inicio', carry: true },
-      { key: 'startDate', label: 'Fecha de inicio', type: 'date', section: 'Inicio' },
-      { key: 'plan', label: 'Tratamiento', type: 'multi', options: ['Plan alimentario', 'Actividad física', 'Psicología', 'Semaglutida', 'Tirzepatida', 'Liraglutida', 'Orlistat', 'Cirugía bariátrica'], section: 'Tratamiento', summary: true },
-      { key: 'activity', label: 'Actividad física', type: 'number', unit: 'min/semana', low: 150, section: 'Tratamiento', summary: true },
-      { key: 'comorb', label: 'Complicaciones', type: 'multi', options: ['Prediabetes o diabetes', 'Hipertensión', 'Dislipemia', 'Hígado graso', 'Apnea del sueño', 'Artrosis', 'Enfermedad cardiovascular'], section: 'Complicaciones' },
+      { key: 'startW', label: 'Peso al inicio del tratamiento', type: 'number', unit: 'kg', section: 'Inicio y meta', carry: true },
+      { key: 'startDate', label: 'Fecha de inicio', type: 'date', section: 'Inicio y meta' },
+      { key: 'goalW', label: 'Peso meta', type: 'number', unit: 'kg', section: 'Inicio y meta', carry: true },
+      { key: 'weight', label: 'Peso', type: 'number', unit: 'kg', section: 'Medidas de hoy', hint: 'si lo pesó en la consulta ya está; acá para controles sin consulta' },
+      { key: 'waist', label: 'Cintura', type: 'number', unit: 'cm', section: 'Medidas de hoy' },
+      { key: 'hip', label: 'Cadera', type: 'number', unit: 'cm', section: 'Medidas de hoy' },
+      { key: 'fat', label: '% de grasa (bioimpedancia)', type: 'number', unit: '%', section: 'Medidas de hoy' },
+      { key: 'muscle', label: 'Masa muscular', type: 'number', unit: 'kg', section: 'Medidas de hoy' },
+      { key: 'visceral', label: 'Grasa visceral (nivel)', type: 'number', unit: 'nivel', section: 'Medidas de hoy' },
+      { key: 'med1', label: 'Medicamento', type: 'choice', options: WEIGHT_DRUG_NAMES, section: 'Medicación para bajar de peso', summary: true },
+      { key: 'dose1', label: 'Dosis', type: 'combo', optionsFrom: v => dosesFor(v.med1), section: 'Medicación para bajar de peso', showIf: v => !!v.med1, summary: true },
+      { key: 'med2', label: 'Segundo medicamento (si usa)', type: 'choice', options: WEIGHT_DRUG_NAMES, section: 'Medicación para bajar de peso', showIf: v => !!v.med1, summary: true },
+      { key: 'dose2', label: 'Dosis del segundo', type: 'combo', optionsFrom: v => dosesFor(v.med2), section: 'Medicación para bajar de peso', showIf: v => !!v.med2, summary: true },
+      { key: 'medStart', label: 'Desde cuándo con esta medicación', type: 'date', section: 'Medicación para bajar de peso', showIf: v => !!v.med1 },
+      { key: 'medAdh', label: 'Cumplimiento', type: 'choice', options: ['Toma bien', 'Se olvida a veces', 'Dejó de tomar'], section: 'Medicación para bajar de peso', showIf: v => !!v.med1 },
+      { key: 'sideFx', label: 'Efectos adversos', type: 'multi', options: SIDE_EFFECTS, section: 'Medicación para bajar de peso', showIf: v => !!v.med1 },
+      { key: 'sideFxOther', label: 'Otro efecto o detalle', type: 'text', section: 'Medicación para bajar de peso', showIf: v => !!v.med1 },
+      { key: 'diet', label: 'Plan de alimentación', type: 'multi', options: DIET_TYPES, section: 'Dieta y actividad', summary: true },
+      { key: 'kcal', label: 'Calorías del plan', type: 'number', unit: 'kcal/día', section: 'Dieta y actividad', carry: true },
+      { key: 'dietAdh', label: 'Cumple la dieta', type: 'choice', options: ['Bien', 'Regular', 'Mal'], section: 'Dieta y actividad', summary: true },
+      { key: 'hunger', label: 'Hambre o ansiedad por comer', type: 'choice', options: ['Poca', 'Moderada', 'Mucha'], section: 'Dieta y actividad' },
+      { key: 'activity', label: 'Actividad física', type: 'number', unit: 'min/semana', low: 150, section: 'Dieta y actividad', summary: true },
+      { key: 'plan', label: 'Otros apoyos', type: 'multi', options: ['Nutricionista', 'Psicología', 'Entrenador o fisioterapia', 'Cirugía bariátrica'], section: 'Dieta y actividad' },
+      { key: 'comorb', label: 'Complicaciones', type: 'multi', options: ['Prediabetes o diabetes', 'Hipertensión', 'Dislipemia', 'Hígado graso', 'Apnea del sueño', 'Artrosis', 'Enfermedad cardiovascular', 'Ovario poliquístico'], section: 'Complicaciones' },
     ],
     compute: (v, c) => {
       const out: Computed[] = [];
       if (c.bmi !== null) out.push({ key: 'bmiC', label: 'IMC', value: `${String(c.bmi).replace('.', ',')} · ${c.bmi >= 40 ? 'obesidad III' : c.bmi >= 35 ? 'obesidad II' : c.bmi >= 30 ? 'obesidad I' : c.bmi >= 25 ? 'sobrepeso' : 'normal'}`, level: c.bmi >= 35 ? 'far' : c.bmi >= 25 ? 'near' : 'ok' });
-      const s = n(v, 'startW');
-      if (s && c.weight) { const p = r1(((s - c.weight) / s) * 100); out.push({ key: 'lost', label: 'Bajó', value: `${String(r1(s - c.weight)).replace('.', ',')} kg · ${String(p).replace('.', ',')} %`, level: p >= 10 ? 'ok' : p >= 5 ? 'ok' : p > 0 ? 'near' : 'far', note: p >= 5 ? 'meta inicial de 5–10 % lograda' : 'meta inicial: bajar 5–10 %' }); }
+      const s = n(v, 'startW') ?? startWeight(c.patient);
+      const w = c.weight ?? n(v, 'weight');
+      if (s && w && s !== w) { const p = r1(((s - w) / s) * 100); out.push({ key: 'lost', label: p >= 0 ? 'Bajó' : 'Subió', value: `${String(Math.abs(r1(s - w))).replace('.', ',')} kg · ${String(Math.abs(p)).replace('.', ',')} %`, level: p >= 5 ? 'ok' : p > 0 ? 'near' : 'far', note: p >= 15 ? 'más de 15 %: excelente respuesta' : p >= 10 ? 'más de 10 %' : p >= 5 ? 'meta inicial de 5–10 % lograda' : 'meta inicial: bajar 5–10 %' }); }
+      const g = n(v, 'goalW');
+      if (g && w && w > g) out.push({ key: 'toGoal', label: 'Falta para la meta', value: `${String(r1(w - g)).replace('.', ',')} kg`, level: 'none' });
+      const waist = c.vitals.waist ?? n(v, 'waist'), hip = n(v, 'hip');
+      if (waist && hip) { const x = r2(waist / hip); out.push({ key: 'whr', label: 'Cintura/cadera', value: String(x).replace('.', ','), level: x > (c.sex === 'F' ? 0.85 : 0.9) ? 'far' : 'ok' }); }
+      const ms = metabolicSyndrome(c.patient, { ...c.vitals, ...(waist ? { waist } : {}) }, c.labs);
+      if (ms.known >= 3 || ms.count >= 3) out.push({ key: 'sm', label: 'Síndrome metabólico', value: `${ms.count} de 5 criterios`, level: ms.count >= 3 ? 'far' : ms.count === 2 ? 'near' : 'ok', note: ms.count >= 3 ? 'cumple (3 o más)' : ms.known < 5 ? `faltan datos (${5 - ms.known})` : 'no cumple' });
+      const h = homaIr(c.labs.glu, c.labs.insulin);
+      if (h !== null) out.push({ key: 'homa', label: 'HOMA-IR', value: String(h).replace('.', ','), level: h > 2.5 ? 'far' : 'ok', note: h > 2.5 ? 'resistencia a la insulina' : undefined });
       return out;
     },
-    checks: [{ label: 'Peso', months: 3, vital: 'weight' }, { label: 'Cintura', months: 6, vital: 'waist' }, { label: 'Glucemia o HbA1c', months: 12, lab: 'glu' }, { label: 'Perfil lipídico', months: 12, lab: 'ldl' }, { label: 'TGP (hígado graso)', months: 12, lab: 'gpt' }],
+    checks: [{ label: 'Peso', months: 1, vital: 'weight' }, { label: 'Cintura', months: 3, vital: 'waist' }, { label: 'Glucemia', months: 6, lab: 'glu' }, { label: 'HbA1c', months: 6, lab: 'hba1c' }, { label: 'Perfil lipídico', months: 6, lab: 'tg' }, { label: 'TGP (hígado graso)', months: 12, lab: 'gpt' }, { label: 'Creatinina', months: 12, lab: 'creat' }],
     advice: (v, c) => {
-      const tips: string[] = [];
-      const plan = (v.plan as string[]) || [];
-      const s = n(v, 'startW');
-      const med = plan.some(x => ['Semaglutida', 'Tirzepatida', 'Liraglutida', 'Orlistat'].includes(x));
-      if (med && s && c.weight && (s - c.weight) / s < 0.05 && v.startDate && typeof v.startDate === 'string') {
-        const months = (Date.parse(c.date) - Date.parse(v.startDate)) / 2.63e9;
-        if (months >= 3) tips.push('Con medicación y menos de 5 % en 3 meses (a dosis plena): revisar adherencia o cambiar de estrategia.');
-      }
+      const tips: string[] = treatmentAdvice(v, { patient: c.patient, date: c.date, vitals: c.vitals, labs: c.labs });
+      const fx = (v.sideFx as string[]) || [];
+      if (fx.includes('Vómitos') || fx.includes('Dolor abdominal')) tips.push('Vómitos o dolor abdominal: no subir la dosis; si el dolor es intenso y va a la espalda, descartar pancreatitis o vesícula.');
+      if (v.medAdh === 'Dejó de tomar') tips.push('Dejó la medicación: preguntar el motivo (costo, efectos, falta en farmacia).');
       if (c.bmi !== null && (c.bmi >= 40 || (c.bmi >= 35 && ((v.comorb as string[]) || []).length))) tips.push('IMC ≥ 40, o ≥ 35 con complicaciones: puede evaluarse cirugía bariátrica.');
-      if ((n(v, 'activity') ?? 999) < 150) tips.push('Menos de 150 minutos por semana de actividad física.');
+      if ((n(v, 'activity') ?? 999) < 150) tips.push('Menos de 150 minutos por semana de actividad física (sumar fuerza 2 veces por semana para no perder músculo).');
       return tips;
     },
   },
@@ -498,7 +528,7 @@ export function activePrograms(p: Patient): { def: ProgramDef; byDx: boolean }[]
   const on = p.programs?.on || [], off = p.programs?.off || [];
   const used = new Set((p.followups || []).filter(f => !f.deleted).map(f => f.program));
   const age = ageAt(p, new Date().toISOString().slice(0, 10));
-  const hit = (def: ProgramDef) => codes.some(c => def.codes.some(pre => c.startsWith(pre.toUpperCase()))) || (def.minAge !== undefined && age !== null && age >= def.minAge);
+  const hit = (def: ProgramDef) => codes.some(c => def.codes.some(pre => c.startsWith(pre.toUpperCase()))) || (def.minAge !== undefined && age !== null && age >= def.minAge) || !!def.auto?.(p);
   return PROGRAMS.filter(def => {
     const byDx = hit(def);
     if (off.includes(def.key) && !on.includes(def.key)) return false;
@@ -531,7 +561,12 @@ export function checkStatuses(p: Patient, def: ProgramDef, today: string, comp: 
   return (def.checks || []).filter(ch => !ch.when || ch.when(lastVals)).map(ch => {
     let last: string | null = null;
     if (ch.lab) last = [...labCols].reverse().find(c => c.values[ch.lab!] !== undefined)?.date || null;
-    else if (ch.vital) last = [...vitCols].reverse().find(c => c.values[ch.vital!] !== undefined)?.date || null;
+    else if (ch.vital) {
+      last = [...vitCols].reverse().find(c => c.values[ch.vital!] !== undefined)?.date || null;
+      // También cuenta la medida cargada en un control (sin consulta)
+      const fu = followupsOf(p, def.key).filter(f => num(f.values[ch.vital!]) !== null).at(-1);
+      if (fu && (!last || fu.date > last)) last = fu.date;
+    }
     else if (ch.field === '@self') last = followupsOf(p, def.key).at(-1)?.date || null;
     else if (ch.field?.startsWith('@')) last = followupsOf(p, ch.field.slice(1)).at(-1)?.date || null;
     else if (ch.field) {
@@ -546,4 +581,27 @@ export function checkStatuses(p: Patient, def: ProgramDef, today: string, comp: 
     const state: CheckStatus['state'] = !last ? 'never' : due! < today ? 'late' : due! <= soonLimit ? 'soon' : 'ok';
     return { label: ch.label, last, due, state, months };
   });
+}
+
+// ---------------------------------------------------------------
+// Control cargado desde la consulta
+// ---------------------------------------------------------------
+/** Lo que se copia al próximo control: todo menos los números (salvo los marcados "carry"). */
+export function carryValues(p: Patient, program: string): Values {
+  const def = PROGRAM_BY_KEY[program];
+  const prev = followupsOf(p, program).at(-1);
+  const values: Values = {};
+  if (prev && def) for (const f of def.fields) if ((f.type !== 'number' || f.carry) && f.type !== 'text' && !(f.type === 'multi' && f.key === 'sideFx')) values[f.key] = prev.values[f.key];
+  return values;
+}
+export const consultFollowup = (p: Patient, program: string, consultId: number | string | null): FollowUp | undefined =>
+  consultId === null ? undefined : (p.followups || []).find(f => f.program === program && !f.deleted && f.consultId === consultId);
+
+/** Guarda (o actualiza) el control de la consulta dentro de la lista de controles. */
+export function upsertConsultFollowup(list: FollowUp[], program: string, consultId: number | string, date: string, values: Values): FollowUp[] {
+  const now = new Date().toISOString();
+  const clean = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)));
+  const old = list.find(f => f.program === program && f.consultId === consultId && !f.deleted);
+  if (old) return list.map(f => (f === old ? { ...f, date, values: clean, editedAt: now } : f));
+  return [...list, { id: `fuc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, program, date, values: clean, createdAt: now, editedAt: now, consultId }];
 }

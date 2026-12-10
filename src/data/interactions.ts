@@ -51,6 +51,18 @@ const GROUPS: Record<string, string[]> = {
   metformina: ['metformina'],
   colchicina: ['colchicina'],
   betabloq: ['propranolol', 'atenolol', 'metoprolol', 'bisoprolol', 'carvedilol', 'nebivolol'],
+  // Remedios para bajar de peso
+  anorexigeno: ['fentermina', 'anfepramona', 'dietilpropion', 'mazindol', 'sibutramina'],
+  sibutramina: ['sibutramina'],
+  imao: ['selegilina', 'rasagilina', 'moclobemida', 'tranilcipromina', 'fenelzina'],
+  naltrexona: ['naltrexona'],
+  bupropion: ['bupropion'],
+  tramadol: ['tramadol'],
+  topiramato: ['topiramato'],
+  glp1: ['semaglutida', 'tirzepatida', 'liraglutida', 'dulaglutida', 'exenatida', 'ozempic', 'wegovy', 'mounjaro', 'saxenda', 'victoza', 'rybelsus'],
+  insulina: ['insulina', 'glargina', 'degludec', 'detemir', 'nph', 'lispro', 'aspart', 'glulisina'],
+  orlistat: ['orlistat', 'xenical'],
+  levotiroxina: ['levotiroxina', 'eutirox', 'synthroid'],
 };
 
 const inGroup = (drug: string, g: string) => { const d = ` ${norm(drug)} `; return GROUPS[g].some(w => d.includes(norm(w))); };
@@ -117,6 +129,22 @@ const RULES: Rule[] = [
   { a: 'colchicina', b: 'azolFuerte', sev: 'grave', text: 'Toxicidad por colchicina.' },
   { a: 'verapamilo', b: 'betabloq', sev: 'moderada', text: 'Pulso muy lento o bloqueo cardíaco.' },
   { a: 'amiodarona', b: 'betabloq', sev: 'moderada', text: 'Pulso lento: controlar.' },
+  // Remedios para bajar de peso
+  { a: 'anorexigeno', b: 'anorexigeno', sev: 'grave', text: 'Dos anorexígenos juntos: no se combinan (presión, pulso y arritmias).' },
+  { a: 'anorexigeno', b: 'imao', sev: 'grave', text: 'Crisis hipertensiva: contraindicado (esperar 14 días sin el IMAO).' },
+  { a: 'sibutramina', b: 'isrs', sev: 'grave', text: 'Riesgo de síndrome serotoninérgico: no combinar.' },
+  { a: 'sibutramina', b: 'serotonin', sev: 'grave', text: 'Riesgo de síndrome serotoninérgico: no combinar.' },
+  { a: 'naltrexona', b: 'opioide', sev: 'grave', text: 'La naltrexona bloquea el opioide y puede dar abstinencia: no combinar.' },
+  { a: 'bupropion', b: 'imao', sev: 'grave', text: 'Crisis hipertensiva: contraindicado.' },
+  { a: 'bupropion', b: 'tramadol', sev: 'moderada', text: 'Más riesgo de convulsiones.' },
+  { a: 'bupropion', b: 'betabloq', sev: 'moderada', text: 'Bupropión sube el metoprolol/carvedilol (CYP2D6): controlar pulso y presión.' },
+  { a: 'topiramato', b: 'anticonceptivo', sev: 'moderada', text: 'Topiramato puede bajar el efecto del anticonceptivo: usar además un método de barrera.' },
+  { a: 'glp1', b: 'glp1', sev: 'grave', text: 'Dos agonistas GLP-1 juntos: no se combinan.' },
+  { a: 'glp1', b: 'sulfonilurea', sev: 'moderada', text: 'Riesgo de hipoglucemia: bajar la sulfonilurea al empezar.' },
+  { a: 'glp1', b: 'insulina', sev: 'moderada', text: 'Riesgo de hipoglucemia: bajar la insulina al empezar.' },
+  { a: 'glp1', b: 'anticonceptivo', sev: 'moderada', text: 'Tirzepatida baja el efecto del anticonceptivo oral (y los vómitos también): método de barrera 4 semanas al iniciar y en cada aumento.' },
+  { a: 'orlistat', b: 'levotiroxina', sev: 'moderada', text: 'Separar 4 horas: el orlistat baja la absorción de la levotiroxina.' },
+  { a: 'orlistat', b: 'antivitK', sev: 'moderada', text: 'Puede cambiar el RIN (INR): controlar.' },
 ];
 
 export interface DrugAlert { sev: Severity; title: string; text: string }
