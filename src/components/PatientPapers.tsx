@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import type { ClinicalDiagnosis, Patient } from '../types/clinical';
+import type { ClinicalDiagnosis, Medication, Patient } from '../types/clinical';
+import { doseHours, doseSlots, homeTasks, planGoalsText, planMeds } from '../data/homePlan';
+import type { PlanConsult } from '../data/homePlan';
 import type { DoctorProfile } from '../config/doctor';
 import { useDoctor } from '../config/doctor';
 import { todayStr } from '../utils/format';
@@ -74,12 +76,69 @@ function upcoming(p: Patient) {
   return out.slice(0, 10);
 }
 
-export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorProfile }> = ({ patient: p, profile }) => {
-  const goals = goalRows(p);
-  const meds = currentMeds(p);
-  const names = dxNames(p);
-  const next = upcoming(p);
+/** Tabla única de remedios: qué tomar, cuánto, a qué hora y para qué (sin repetir la indicación aparte). */
+export const MedsPlanTable: React.FC<{ meds: Medication[]; names: Map<string, string>; minRows?: number }> = ({ meds, names, minRows = 3 }) => {
+  const heads = ['☀ Mañana', 'Mediodía', 'Tarde', '☾ Noche'];
   return (
+    <table style={table} data-testid="plan-remedios"><thead><tr><th style={th}>Remedio</th><th style={th}>Cuánto</th>{heads.map(h => <th key={h} style={{ ...th, textAlign: 'center' }}>{h}</th>)}<th style={th}>Horario</th><th style={th}>Para qué</th></tr></thead>
+      <tbody>
+        {meds.map((m, i) => {
+          const s = doseSlots(m.freq);
+          const hours = doseHours(m.freq);
+          return (
+            <tr key={i}>
+              <td style={td}><b>{m.drug}</b> {m.conc}{m.duration ? <div style={{ fontSize: '8pt', color: '#555' }}>{posology({ ...m, dose: '', freq: '' })}</div> : null}</td>
+              <td style={td}>{m.dose}{(!s || !hours.length) && m.freq ? <div style={{ fontSize: '8pt' }}>{m.freq}</div> : null}</td>
+              {[0, 1, 2, 3].map(j => <td key={j} style={{ ...td, textAlign: 'center', fontSize: '12pt' }}>{s ? (s[j] ? '✔' : '') : ''}</td>)}
+              <td style={{ ...td, fontWeight: 700, whiteSpace: 'nowrap' }}>{hours.join(' · ')}</td>
+              <td style={td}>{(m.forDx || []).map(k => names.get(k) || '').filter(Boolean).join(', ')}</td>
+            </tr>
+          );
+        })}
+        {blankRows(Math.max(0, minRows - meds.length), 8)}
+      </tbody></table>
+  );
+};
+
+/**
+ * Hoja "Mi control en casa": el paciente anota sus tomas y marca cada día si cumplió.
+ * Al volver, el médico le saca una foto y la app la carga en la ficha (marcado "En casa").
+ */
+export const HomeControlSheet: React.FC<{ patient: Patient; profile: DoctorProfile; consult?: PlanConsult | null }> = ({ patient: p, profile, consult }) => {
+  const tasks = homeTasks(p, consult);
+  const days = 7;
+  return (
+    <div className="doc-sheet doc-flow" data-testid="control-en-casa">
+      <DocHeader profile={profile} tag="Mi control en casa" date={todayStr()} />
+      <PatientBox patient={p} />
+      <p className="doc-text">Anote cada día lo que mide y marque <b>✔ si lo hizo</b> o <b>✘ si no lo hizo</b>. Traiga esta hoja a la consulta: su médico le saca una foto y queda guardada en su ficha.</p>
+      <div className="doc-h">Mis mediciones</div>
+      <table style={table}><thead><tr>{['Fecha', 'Hora', 'Presión (máx/mín)', 'Pulso', 'Azúcar', 'Peso (kg)', 'Cómo me sentí / notas'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+        <tbody>{blankRows(10, 7, 22)}</tbody></table>
+      <div className="doc-h">¿Lo hice? (✔ sí · ✘ no)</div>
+      <table style={table}><thead>
+        <tr><th style={th}>Fecha →</th>{Array.from({ length: days }).map((_, i) => <th key={i} style={{ ...th, width: '9%', textAlign: 'center', color: '#888', fontWeight: 400 }}>__/__</th>)}</tr>
+      </thead>
+        <tbody>
+          {tasks.map(t => <tr key={t}><td style={td}>{t}</td>{Array.from({ length: days }).map((_, i) => <td key={i} style={{ ...td, height: 20 }} />)}</tr>)}
+          {blankRows(2, days + 1)}
+        </tbody></table>
+      <p className="doc-small">Presión: sentado, después de 5 minutos de descanso, con el brazo apoyado. Azúcar: anote si fue en ayunas o después de comer. Si algún día no tomó un remedio, márquelo con ✘: ayuda a su médico a ajustar el tratamiento.</p>
+      <DocFooter profile={profile} />
+    </div>
+  );
+};
+
+export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorProfile; consult?: PlanConsult | null; withHomeSheet?: boolean }> = ({ patient: p, profile, consult, withHomeSheet = true }) => {
+  const goals = goalRows(p);
+  const meds = planMeds(p, consult);
+  const names = dxNames(p);
+  for (const d of consult?.diagnoses || []) names.set(dxKey(d), d.name);
+  const next = upcoming(p);
+  if (consult?.nextVisit && !next.some(n => n.what === 'Próxima consulta')) next.unshift({ what: 'Próxima consulta', when: shortDate(consult.nextVisit), late: false });
+  const indications = planGoalsText(p, consult);
+  return (
+    <>
     <div className="doc-sheet doc-flow">
       <DocHeader profile={profile} tag="Mi plan de salud" date={todayStr()} />
       <PatientBox patient={p} />
@@ -94,14 +153,13 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
       ) : <p className="doc-muted">Todavía no hay metas ni valores cargados.</p>}
       <p className="doc-small">Verde: en la meta · Amarillo: cerca · Rojo: lejos.</p>
 
-      <div className="doc-h">Mis remedios</div>
-      <table style={table}><thead><tr><th style={th}>Remedio</th><th style={th}>Cómo tomarlo</th><th style={th}>Para qué</th></tr></thead>
-        <tbody>
-          {meds.map((m, i) => (
-            <tr key={i}><td style={td}><b>{m.drug}</b> {m.conc}</td><td style={td}>{posology(m)}</td><td style={td}>{(m.forDx || []).map(k => names.get(k) || '').filter(Boolean).join(', ')}</td></tr>
-          ))}
-          {Array.from({ length: Math.max(0, 4 - meds.length) }).map((_, i) => <tr key={`e${i}`}><td style={{ ...td, height: 20 }} /><td style={td} /><td style={td} /></tr>)}
-        </tbody></table>
+      <div className="doc-h">Mis remedios y cómo tomarlos</div>
+      <MedsPlanTable meds={meds} names={names} />
+
+      {indications ? (<>
+        <div className="doc-h">Lo que tengo que hacer</div>
+        <p className="doc-text" style={{ whiteSpace: 'pre-line' }}>{indications}</p>
+      </>) : null}
 
       <div className="doc-h">Mis próximos controles y estudios</div>
       <table style={table}><thead><tr><th style={th}>Qué</th><th style={th}>Cuándo</th></tr></thead>
@@ -119,7 +177,7 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
             <li>Caminar o moverme 30 minutos, 5 días por semana.</li>
             <li>No fumar.</li>
             <li>No tomar antiinflamatorios (ibuprofeno, diclofenac) sin preguntar.</li>
-            <li>Traer a cada consulta mis tomas de presión o azúcar.</li>
+            <li>Llenar la hoja "Mi control en casa" y traerla a cada consulta.</li>
           </ul>
         </div>
         <div style={{ border: '1px solid #ef4444', borderRadius: 6, padding: '6px 8px', background: '#fef2f2' }}>
@@ -133,13 +191,10 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
           </ul>
         </div>
       </div>
-
-      <div className="doc-h" style={{ marginTop: 8 }}>Mis tomas en casa</div>
-      <table style={table}><thead><tr>{['Fecha', 'Hora', 'Presión', 'Pulso', 'Azúcar', 'Fecha', 'Hora', 'Presión', 'Pulso', 'Azúcar'].map((h, i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
-        <tbody>{Array.from({ length: 6 }).map((_, i) => <tr key={i}>{Array.from({ length: 10 }).map((__, j) => <td key={j} style={{ ...td, height: 18 }} />)}</tr>)}</tbody></table>
-      <p className="doc-small">Tómese la presión sentado, después de 5 minutos de descanso, con el brazo apoyado. Puede mandar una foto de esta hoja por WhatsApp.</p>
       <DocFooter profile={profile} />
     </div>
+    {withHomeSheet ? <HomeControlSheet patient={p} profile={profile} consult={consult} /> : null}
+    </>
   );
 };
 
@@ -467,23 +522,8 @@ export const HomeGlucoseDocument: React.FC<{ patient: Patient; profile: DoctorPr
   );
 };
 
-/** De "cada 8 horas" / "2 veces al día" / "a la noche" a los momentos del día. */
-function slots(freq: string): boolean[] | null {
-  const f = (freq || '').toLowerCase();
-  const night = /noche|acostar/.test(f), morning = /mañana|ayunas|desayuno/.test(f);
-  const h = /cada\s*(\d+)\s*h/.exec(f)?.[1];
-  const times = /(\d+)\s*(vez|veces)/.exec(f)?.[1] || (/una vez|1 vez|diari|por d[ií]a/.test(f) ? '1' : '');
-  const n = h ? Math.round(24 / Number(h)) : times ? Number(times) : 0;
-  if (n === 1) return night && !morning ? [false, false, false, true] : [true, false, false, false];
-  if (n === 2) return [true, false, false, true];
-  if (n === 3) return [true, false, true, true];
-  if (n >= 4) return [true, true, true, true];
-  if (night || morning) return [morning, false, false, night];
-  return null;
-}
-
-export const MedsScheduleDocument: React.FC<{ patient: Patient; profile: DoctorProfile }> = ({ patient: p, profile }) => {
-  const meds = currentMeds(p);
+export const MedsScheduleDocument: React.FC<{ patient: Patient; profile: DoctorProfile; consult?: PlanConsult | null }> = ({ patient: p, profile, consult }) => {
+  const meds = planMeds(p, consult);
   const names = dxNames(p);
   const heads = ['☀ Mañana', 'Mediodía', 'Tarde', '☾ Noche'];
   return (
@@ -494,7 +534,7 @@ export const MedsScheduleDocument: React.FC<{ patient: Patient; profile: DoctorP
         <thead><tr><th style={th}>Remedio</th><th style={th}>Para qué</th><th style={th}>Cuánto</th>{heads.map(h => <th key={h} style={{ ...th, textAlign: 'center' }}>{h}</th>)}</tr></thead>
         <tbody>
           {meds.map((m, i) => {
-            const s = slots(m.freq);
+            const s = doseSlots(m.freq);
             return (
               <tr key={i}>
                 <td style={td}><b>{m.drug}</b> {m.conc}{m.duration ? <div style={{ fontSize: '8pt', color: '#555' }}>durante {m.duration}</div> : null}</td>
@@ -664,7 +704,7 @@ export const ChildAlarmDocument: React.FC<{ patient: Patient; profile: DoctorPro
 export type PaperId = 'plan' | 'metas' | 'presion' | 'azucar' | 'remedios' | 'evolucion' | 'derivacion' | 'embarazo' | 'vacunas' | 'desarrollo' | 'alarma-nino';
 
 const PAPER_LABEL: Record<PaperId, string> = {
-  plan: 'Mi plan de salud (todo junto)', metas: 'Mis metas', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
+  plan: 'Mi plan de salud y control en casa', metas: 'Mis metas', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
   evolucion: 'Evolución (laboratorio y signos)', derivacion: 'Derivación a otra especialidad', embarazo: 'Mi embarazo: signos de alarma',
   vacunas: 'Carné de vacunas', desarrollo: 'Desarrollo y cómo estimularlo', 'alarma-nino': 'Signos de alarma y fiebre',
 };
@@ -679,7 +719,7 @@ export function papersFor(p: Patient): PaperId[] {
   return ['plan', 'metas', 'presion', 'azucar', 'remedios', 'evolucion', ...(preg ? ['embarazo' as PaperId] : [])];
 }
 
-export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => void; initialTab?: PaperId }> = ({ patient, onClose, initialTab }) => {
+export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => void; initialTab?: PaperId; consult?: PlanConsult | null }> = ({ patient, onClose, initialTab, consult }) => {
   const profile = useDoctor();
   const targets = referralTargetsFor(doctorSpecialties(profile));
   const [choice, setChoice] = useState<ReferralChoice>({ target: targets[0]?.id || 'otra', otherName: '', reasons: [], otherReason: '', question: '', urgent: false });
@@ -691,11 +731,11 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const tabs = ids.map(id => ({ id, label: PAPER_LABEL[id] }));
   const [tab, setTab] = useState<PaperId>(initialTab && ids.includes(initialTab) ? initialTab : initialTab === 'derivacion' ? 'derivacion' : ids[0]);
   const P = { patient, profile };
-  const doc = tab === 'plan' ? <HealthPlanDocument {...P} />
+  const doc = tab === 'plan' ? <HealthPlanDocument {...P} consult={consult} />
     : tab === 'metas' ? <GoalsDocument {...P} />
     : tab === 'presion' ? <HomeBpDocument {...P} />
     : tab === 'azucar' ? <HomeGlucoseDocument {...P} />
-    : tab === 'remedios' ? <MedsScheduleDocument {...P} />
+    : tab === 'remedios' ? <MedsScheduleDocument {...P} consult={consult} />
     : tab === 'evolucion' ? <EvolutionTableDocument {...P} />
     : tab === 'derivacion' ? <ReferralDocument {...P} choice={choice} />
     : tab === 'vacunas' ? <VaccineCardDocument {...P} />
@@ -703,7 +743,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
     : tab === 'alarma-nino' ? <ChildAlarmDocument {...P} />
     : <PregnancyAlarmDocument {...P} />;
   const tgt = REFERRAL_TARGETS.find(x => x.id === choice.target);
-  const label = tab === 'derivacion' ? `Derivación a ${tgt?.id === 'otra' ? (choice.otherName || 'especialista') : tgt?.label || ''}` : PAPER_LABEL[tab].replace(' (todo junto)', '').replace(' (horario)', '');
+  const label = tab === 'derivacion' ? `Derivación a ${tgt?.id === 'otra' ? (choice.otherName || 'especialista') : tgt?.label || ''}` : PAPER_LABEL[tab].replace(' y control en casa', '').replace(' (horario)', '');
   return (
     <DocumentModal
       title="Papeles para el paciente"

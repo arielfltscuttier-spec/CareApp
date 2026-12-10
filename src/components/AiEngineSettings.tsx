@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ExternalLink, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
-import { ENGINES, loadAiPrefs, saveAiPrefs, runsInApp, testEngine } from '../services/aiEngines';
+import { ArrowDown, ArrowUp, Check, ExternalLink, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
+import { ENGINES, engineInfo, fallbackOrder, loadAiPrefs, saveAiPrefs, runsInApp, testEngine } from '../services/aiEngines';
 import type { AiPrefs, EngineId } from '../services/aiEngines';
 
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-violet-500 text-sm';
@@ -20,10 +20,22 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
   const update = (next: AiPrefs) => { setPrefs(next); saveAiPrefs(next); };
   const toggle = (id: EngineId) => {
     const on = prefs.selected.includes(id);
-    // se respeta el orden de la lista
-    const selected = on ? prefs.selected.filter(x => x !== id) : ENGINES.map(e => e.id).filter(x => x === id || prefs.selected.includes(x));
+    // la nueva IA queda al final del orden de respaldo
+    const selected = on ? prefs.selected.filter(x => x !== id) : [...prefs.selected, id];
     update({ ...prefs, selected });
   };
+  /** Sube o baja una IA en el orden de respaldo (cambia su lugar entre las elegidas). */
+  const move = (id: EngineId, dir: -1 | 1) => {
+    const order = fallbackOrder(prefs);
+    const i = order.indexOf(id);
+    const other = order[i + dir];
+    if (!other) return;
+    const sel = [...prefs.selected];
+    const a = sel.indexOf(id), b = sel.indexOf(other);
+    [sel[a], sel[b]] = [sel[b], sel[a]];
+    update({ ...prefs, selected: sel });
+  };
+  const order = fallbackOrder(prefs);
   const setKey = (id: EngineId, v: string) => update({ ...prefs, keys: { ...prefs.keys, [id]: v.trim() } });
   const setModel = (id: EngineId, v: string) => update({ ...prefs, models: { ...prefs.models, [id]: v.trim() } });
 
@@ -46,6 +58,25 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
         Gemini, Claude y ChatGPT responden <b>dentro de la ficha</b> si pega su clave; sin clave, el botón copia el caso (sin nombre ni C.I.) y abre su página.
         Lo que elija aquí (y las claves) <b>pasa solo a sus otros equipos</b> (PC, celular, tablet) por su propio Google Drive, en la carpeta privada de CareApp. Las claves no van en los respaldos que descarga ni se comparten con la secretaria.
       </p>
+      {order.length > 0 && (
+        <div className="border border-violet-200 bg-violet-50/50 rounded-xl p-3" data-testid="ai-fallback-order">
+          <p className="text-xs font-bold text-slate-800">Orden de respaldo</p>
+          <p className="text-[11px] text-slate-500 mb-2">
+            Responde la primera. Si falla (sin saldo, sin internet o error), la app pasa sola a la siguiente, sin que usted haga nada.
+          </p>
+          <ol className="space-y-1">
+            {order.map((id, i) => (
+              <li key={id} className="flex items-center gap-2 text-sm bg-white border border-slate-200 rounded-lg px-2 py-1">
+                <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[11px] font-bold flex items-center justify-center">{i + 1}</span>
+                <span className="flex-1 font-bold text-slate-800">{engineInfo(id)?.name}</span>
+                <button type="button" onClick={() => move(id, -1)} disabled={i === 0} className="p-1 rounded border border-slate-300 text-slate-600 disabled:opacity-30" title="Subir" aria-label={`Subir ${engineInfo(id)?.name}`}><ArrowUp size={13} /></button>
+                <button type="button" onClick={() => move(id, 1)} disabled={i === order.length - 1} className="p-1 rounded border border-slate-300 text-slate-600 disabled:opacity-30" title="Bajar" aria-label={`Bajar ${engineInfo(id)?.name}`}><ArrowDown size={13} /></button>
+              </li>
+            ))}
+          </ol>
+          {order.length === 1 && <p className="text-[11px] text-amber-700 mt-1">Hay una sola IA que responde en la ficha: si falla, no hay respaldo. Pegue la clave de otra IA para tener uno.</p>}
+        </div>
+      )}
       <div className="space-y-2">
         {ENGINES.map(e => {
           const on = prefs.selected.includes(e.id);

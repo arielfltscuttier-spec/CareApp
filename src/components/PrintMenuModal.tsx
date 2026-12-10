@@ -9,6 +9,7 @@ import { useDoctor, licenseText } from '../config/doctor';
 import { DocumentModal } from './DocumentModal';
 import { ClinicalDocument, ClinicalDocMode, posology, medQuantity } from './documents/ClinicalDocument';
 import { HistoryDocument } from './documents/HistoryDocument';
+import { HealthPlanDocument } from './PatientPapers';
 import { isoToDisplay, safeFileName, todayStr } from '../utils/format';
 import { TemplateDocument } from './documents/TemplateDocument';
 import { DocGeneratorPanel } from './DocGeneratorPanel';
@@ -18,7 +19,7 @@ import { placeName, todayWorkplace } from '../config/practice';
 import { doctorSpecialties, specialtyInfo } from '../config/specialties';
 import { tr } from '../i18n';
 
-export type PrintTab = ClinicalDocMode | 'history' | 'otros';
+export type PrintTab = ClinicalDocMode | 'history' | 'otros' | 'homeplan';
 
 interface PrintMenuModalProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
           { id: 'prescription', label: 'Receta + indicación' },
           { id: 'rx', label: 'Solo receta' },
           { id: 'indications', label: 'Solo indicación' },
+          { id: 'homeplan', label: 'Plan y control en casa' },
           { id: 'studies', label: 'Solicitud de estudios' },
           { id: 'summary', label: 'Resumen de consulta' },
           { id: 'discharge', label: 'Alta médica' },
@@ -86,13 +88,15 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const doc =
     activeTab === 'otros' ? (
       <TemplateDocument patient={patient} profile={profile} tag={tpl.tag} date={data.date || todayStr()} lines={renderTemplate(tpl, ctx, tplValues)} patientBox={tpl.patientBox} signs={signs[tpl.id]} />
+    ) : activeTab === 'homeplan' ? (
+      <HealthPlanDocument patient={patient} profile={profile} consult={data} />
     ) : activeTab === 'history' ? (
       <HistoryDocument patient={patient} profile={profile} />
     ) : (
       <ClinicalDocument patient={patient} data={data} mode={activeTab} profile={profile} />
     );
 
-  const label = activeTab === 'otros' ? safeFileName(tpl.title) : safeFileName(tr({ prescription: 'Receta', rx: 'Receta', indications: 'Indicaciones', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia clínica' }[activeTab]));
+  const label = activeTab === 'otros' ? safeFileName(tpl.title) : safeFileName(tr({ prescription: 'Receta', rx: 'Receta', indications: 'Indicaciones', homeplan: 'Plan en casa', studies: 'Estudios', summary: 'Resumen', discharge: 'Alta', history: 'Historia clínica' }[activeTab]));
   const fileTitle = `${label}_${safeFileName(patient.fullName)}_${safeFileName(data.date || todayStr())}`;
 
   const copyWhatsApp = async () => {
@@ -101,8 +105,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
     text += `----------------------\n`;
     text += `*Paciente:* ${patient.fullName}\n*C.I.:* ${patient.id}${age ? ` (${age} años)` : ''}\n*Fecha:* ${data.date || todayStr()}\n\n`;
     const meds = (data.medications || []).filter(m => m.drug);
-    if (activeTab === 'prescription' || activeTab === 'rx' || activeTab === 'indications') {
-      text += `*${activeTab === 'indications' ? 'INDICACIONES' : 'RECETA (Rp)'}:*\n`;
+    if (activeTab === 'prescription' || activeTab === 'rx' || activeTab === 'indications' || activeTab === 'homeplan') {
+      text += `*${activeTab === 'indications' || activeTab === 'homeplan' ? 'INDICACIONES' : 'RECETA (Rp)'}:*\n`;
       if (meds.length) {
         meds.forEach((m, i) => {
           text += `${i + 1}. *${m.drug}* ${m.conc}${medQuantity(m) ? ` (${medQuantity(m)})` : ''}\n   ${posology(m)}\n`;
@@ -139,7 +143,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
       fileTitle={fileTitle}
-      sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', rx: 'su receta', indications: 'sus indicaciones', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', rx: 'su receta', indications: 'sus indicaciones', homeplan: 'su plan de salud y la hoja para anotar en casa', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
       onSaveToChart={onAttach ? async (blob, fileName) => {
         const f = new File([blob], fileName, { type: 'application/pdf' });
         const a = await attachFile(f, patient.id, todayStr(), { note: activeTab === 'otros' ? `${tpl.title}${signs[tpl.id]?.patient ? ' (firmado)' : ''}` : label.replace(/_/g, ' ') });
