@@ -11,6 +11,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
   if (lh) {
     const lines = (lh.lines || '').split('\n').map(l => l.trim()).filter(Boolean);
     return (
+      <div className="doc-head">
       <div className="doc-header-lh">
         <div className="doc-lh-row">
           {lh.logo ? <img src={lh.logo} alt="" className="doc-lh-logo" /> : null}
@@ -27,12 +28,14 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
           <span className="doc-small">{sub ? sub + ' • ' : ''}{dateLabel}: {date}</span>
         </div>
       </div>
+      </div>
     );
   }
   const st = activeLetterStyle(profile);
   const k = st ? letterColors(st) : null;
+  // «doc-head»: en hojas largas el membrete se repite arriba de cada página (impresión y PDF).
   return (
-    <>
+    <div className="doc-head">
     {st && st.watermark && profile.logo ? <img src={watermarkSrc(profile.logo)} alt="" className="lhs-wm" aria-hidden="true" /> : null}
     <div className={st ? `doc-header lhs lhs-${st.id}` : 'doc-header'} style={k ? letterVars(k) : undefined}>
       {st && k ? <HeaderDeco id={st.id} k={k} /> : null}
@@ -57,7 +60,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
         </p>
       </div>
     </div>
-    </>
+    </div>
   );
 };
 
@@ -120,6 +123,20 @@ export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({
   return (
     <div className={`lhs-foot lhs-${st.id}`} style={letterVars(k)}>
       {footer}
+      <FooterDeco id={st.id} k={k} />
+    </div>
+  );
+};
+
+/** Pie con el adorno del membrete elegido (para hojas que arman su propio pie, como el certificado laboral). */
+export const LetterFoot: React.FC<{ profile: DoctorProfile; children: React.ReactNode }> = ({ profile, children }) => {
+  const lh = useLetterhead();
+  const st = lh ? null : activeLetterStyle(profile);
+  const k = st ? letterColors(st) : null;
+  if (!st || !k) return <>{children}</>;
+  return (
+    <div className={`lhs-foot lhs-${st.id}`} style={letterVars(k)}>
+      {children}
       <FooterDeco id={st.id} k={k} />
     </div>
   );

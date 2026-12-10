@@ -146,6 +146,9 @@
   }
   #print-root .doc-sheet:last-child { break-after: auto; page-break-after: auto; }
   #print-root .doc-sheet.doc-flow { min-height: 0; }
+  /* Hojas largas: el membrete se repite arriba de cada página impresa (como el encabezado de una tabla). */
+  #print-root .doc-sheet.doc-flow { display: table; width: 100%; border-collapse: collapse; }
+  #print-root .doc-sheet.doc-flow > .doc-head { display: table-header-group; break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 

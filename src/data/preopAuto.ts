@@ -127,9 +127,9 @@ const daysBetweenIso = (a: string, b: string) => Math.round((Date.parse(b) - Dat
 export interface LabFinding { key: string; label: string; value: string; unit: string; date: string; status: 'ok' | 'alto' | 'bajo' | 'sin rango' }
 
 /** Último valor de cada análisis (hasta 6 meses antes de la evaluación). */
-export function recentLabs(p: Patient, onDmy?: string): Record<string, LabFinding> {
+export function recentLabs(p: Patient, onDmy?: string, windowDays = LAB_WINDOW_DAYS): Record<string, LabFinding> {
   const ref = isoOf(onDmy);
-  const cols = collectLabColumns(p).filter(c => { const d = daysBetweenIso(c.date, ref); return d >= -1 && d <= LAB_WINDOW_DAYS; });
+  const cols = collectLabColumns(p).filter(c => { const d = daysBetweenIso(c.date, ref); return d >= -1 && d <= windowDays; });
   const out: Record<string, LabFinding> = {};
   for (const c of cols) {
     for (const [k, v] of Object.entries(c.values)) {
@@ -150,7 +150,11 @@ export function recentLabs(p: Patient, onDmy?: string): Record<string, LabFindin
 
 /** Fila de la hoja para un grupo de análisis: Normal / Anormal y el detalle (lo anormal primero). */
 export function labRowFor(group: string, found: Record<string, LabFinding>): NormalRow | null {
-  const keys = PREOP_LAB_GROUPS[group] || [];
+  return labRowForKeys(PREOP_LAB_GROUPS[group] || [], found);
+}
+
+/** Igual que labRowFor, con la lista de análisis que se quiera (la usa también la evaluación laboral). */
+export function labRowForKeys(keys: string[], found: Record<string, LabFinding>): NormalRow | null {
   const list = keys.map(k => found[k]).filter(Boolean) as LabFinding[];
   if (!list.length) return null;
   const bad = list.filter(f => f.status === 'alto' || f.status === 'bajo');

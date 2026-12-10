@@ -21,6 +21,15 @@ import { CompanyReportModal } from './CompanyReportModal';
 import { findCie, mergeAntecedents } from '../utils/episodes';
 import { WorkerClinicalHistoryDrawer } from './WorkerClinicalHistoryDrawer';
 import { appLocale } from '../i18n';
+import { autofillOccupational, suggestAptitude, appendLines } from '../data/occupationalAuto';
+import { DxListEditor } from './HospitalShared';
+import { LabReadModal, dropAttachments } from './LabReadModal';
+import type { LabReadSaved } from './LabReadModal';
+import { LabEvolutionPanel } from './LabEvolutionPanel';
+import { AttachmentsPanel } from './AttachmentsPanel';
+import type { LabResult, PatientTargets } from '../data/labs';
+import type { Attachment } from '../types/clinical';
+import { Camera, Sparkles, FlaskConical, RefreshCw } from 'lucide-react';
 
 interface OccupationalModuleProps {
   patients: Patient[];
@@ -56,7 +65,7 @@ interface FormState {
   status: 'draft' | 'completed';
   riskFactors: OccupationalRiskFactors;
   antecedents: OccupationalAntecedents;
-  vitals: { bp_systolic: string; bp_diastolic: string; pulse: string; weight: string; height: string };
+  vitals: { bp_systolic: string; bp_diastolic: string; pulse: string; weight: string; height: string; source?: string };
   physicalExam: OccupationalPhysicalExam;
   studies: OccupationalStudies;
   aptitude: AptitudeStatus | '';
@@ -95,7 +104,7 @@ const emptyForm = (): FormState => ({
     pielFaneras: '', hallazgosPatologicos: '',
   },
   studies: {
-    hemograma: '', perfilLipidico: '', orinaSimple: '', ecgResultado: '', evaluacionVisual: '', audiometria: '', espirometria: '',
+    hemograma: '', perfilLipidico: '', orinaSimple: '', quimica: '', ecgResultado: '', rxTorax: '', evaluacionVisual: '', audiometria: '', espirometria: '',
     estudiosExtrasAportados: '', otrosEstudios: '',
   },
   aptitude: '',
@@ -191,6 +200,62 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     return '--';
   }, [formData.vitals.weight, formData.vitals.height]);
 
+  // Sugerencia de dictamen y recomendaciones (orientativa: el médico decide)
+  const aptitudeHint = useMemo(() => (selectedPatient ? suggestAptitude({
+    patient: selectedPatient,
+    date: activeEvalMeta?.date || todayStr(),
+    jobPosition: formData.jobPosition,
+    riskFactors: formData.riskFactors,
+    antecedents: formData.antecedents,
+    vitals: formData.vitals,
+    physicalExam: formData.physicalExam,
+    studies: formData.studies,
+  }) : null), [selectedPatient, activeEvalMeta, formData]);
+
+  const applyHint = () => {
+    if (!aptitudeHint) return;
+    setFormData(prev => ({
+      ...prev,
+      aptitude: prev.aptitude || aptitudeHint.aptitude,
+      restrictionsDetail: aptitudeHint.restrictions.length ? appendLines(prev.restrictionsDetail, aptitudeHint.restrictions) : prev.restrictionsDetail,
+      employerRecommendations: appendLines(prev.employerRecommendations, aptitudeHint.employer),
+      workerRecommendations: appendLines(prev.workerRecommendations, aptitudeHint.worker),
+    }));
+    notify('Sugerencia agregada. Revise el dictamen y las recomendaciones antes de guardar.', 'info');
+  };
+
+  /** Vuelve a traer de la ficha lo que esté vacío (diagnósticos, signos, remedios, laboratorio, estudios). */
+  const refillFromChart = (p: Patient | null = selectedPatient) => {
+    if (!p) return;
+    const fill = autofillOccupational(p, formData, activeEvalMeta?.date || todayStr());
+    setFormData(prev => ({ ...prev, antecedents: fill.antecedents, vitals: fill.vitals, studies: fill.studies }));
+    notify(fill.filled.length ? `Se trajo de la ficha: ${fill.filled.join(', ')}.` : 'No hay datos nuevos en la ficha para los campos vacíos.', fill.filled.length ? 'success' : 'info');
+  };
+
+  // Laboratorio y estudios con foto o a mano (igual que en la consulta)
+  const [labRead, setLabRead] = useState<{ attachments?: Attachment[] } | null>(null);
+  const [showLabTable, setShowLabTable] = useState(false);
+  const updatePatient = (fn: (p: Patient) => Patient) => {
+    if (!selectedPatient) return null;
+    const list = patients.map(p => (p.id === selectedPatient.id ? { ...fn(p), updatedAt: new Date().toISOString() } : p));
+    onSavePatient(list);
+    return list.find(p => p.id === selectedPatient.id) || null;
+  };
+  const saveLabReading = (r: LabReadSaved) => {
+    const p = updatePatient(x => ({ ...x, labResults: [...(x.labResults || []), r.result], attachments: [...dropAttachments(x.attachments, r.removedIds), ...r.attachments] }));
+    if (p) {
+      // Los valores leídos completan los renglones de laboratorio vacíos de esta evaluación.
+      const fill = autofillOccupational(p, formData, activeEvalMeta?.date || todayStr());
+      setFormData(prev => ({ ...prev, studies: fill.studies }));
+    }
+  };
+  const saveLabResults = (list: LabResult[]) => {
+    const p = updatePatient(x => ({ ...x, labResults: list }));
+    if (p) { const fill = autofillOccupational(p, formData, activeEvalMeta?.date || todayStr()); setFormData(prev => ({ ...prev, studies: fill.studies })); }
+  };
+  const saveTargets = (t: PatientTargets) => { updatePatient(x => ({ ...x, targets: t })); };
+  const saveAttachments = (list: Attachment[]) => { updatePatient(x => ({ ...x, attachments: list })); };
+
   // Manejo de cambio en fecha de nacimiento con cálculo automático de edad
   const handleBirthDateChange = (dateVal: string) => {
     const autoAge = calculateAgeFromBirthDate(dateVal);
@@ -220,6 +285,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
         pulse: evaluation.vitals?.pulse || '',
         weight: evaluation.vitals?.weight || '',
         height: evaluation.vitals?.height || '',
+        source: evaluation.vitals?.source || '',
       },
       physicalExam: { ...base.physicalExam, ...(evaluation.physicalExam || {}) },
       studies: { ...base.studies, ...(evaluation.studies || {}) },
@@ -253,13 +319,18 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       next.antecedents.basePathologies = [...(prevEval.antecedents?.basePathologies || [])];
       next.antecedents.regularMedication = prevEval.antecedents?.regularMedication || '';
       next.examType = 'Periódico Anual';
-    } else {
-      next.antecedents.basePathologies = (patient.structuredAntecedents || []).map(a => a.name).filter(Boolean);
     }
+    // Igual que en el resto de la app: diagnósticos, signos, remedios, laboratorio y estudios vienen de la ficha.
+    const fill = autofillOccupational(patient, next, todayStr());
+    next.antecedents = fill.antecedents;
+    next.vitals = fill.vitals;
+    next.studies = fill.studies;
     setFormData(next);
     markClean(next);
     setActiveTab('evaluation');
-    notify(`Nueva ficha en blanco para ${patient.fullName}. Complete los datos y guarde en cualquier momento.`, 'info');
+    notify(fill.filled.length
+      ? `Nueva evaluación para ${patient.fullName}. Se trajo de la ficha: ${fill.filled.join(', ')}. Revise y mida lo que haga falta.`
+      : `Nueva evaluación para ${patient.fullName}. La ficha no tenía datos para traer; complete y guarde en cualquier momento.`, 'info');
   };
 
   // Seleccionar trabajador y restaurar automáticamente sus datos guardados (Requisito 1 y 2)
@@ -532,6 +603,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     restrictionsDetail: formData.aptitude === 'APTO CON RESTRICCIONES' ? formData.restrictionsDetail : '',
     employerRecommendations: formData.employerRecommendations,
     workerRecommendations: formData.workerRecommendations,
+    suggestedAptitude: aptitudeHint?.aptitude,
     evaluatorDoctor: {
       name: profile.name,
       specialty: profile.occupationalTitle || profile.specialty,
@@ -657,6 +729,11 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
         patient={selectedPatient}
         evaluation={printEvaluation}
       />
+
+      {labRead && selectedPatient ? (
+        <LabReadModal patient={selectedPatient} notify={notify} attachments={labRead.attachments} attachDate={activeEvalMeta?.date || todayStr()}
+          onClose={() => setLabRead(null)} onSave={saveLabReading} />
+      ) : null}
 
       {/* MODAL PARA IMPORTAR NÓMINA DE EXCEL (Requisito 5) */}
       <CompanyReportModal isOpen={showCompanyReport} onClose={() => setShowCompanyReport(false)} patients={patients} notify={notify} />
@@ -1185,6 +1262,13 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
 
                 {/* BOTONES DE ACCIÓN DE LA BARRA RÁPIDA */}
                 <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => refillFromChart()}
+                    className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 transition"
+                    title="Completa lo que esté vacío con los datos de la ficha: diagnósticos, signos, remedios, laboratorio y estudios"
+                  >
+                    <RefreshCw size={15} /> Traer de la ficha
+                  </button>
                   {/* EXPEDIENTE CLÍNICO ANTERIOR (Requisito 4) */}
                   <button
                     onClick={() => setShowHistoryDrawer(true)}
@@ -1411,67 +1495,34 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                     </button>
                   </div>
 
-                  {/* CARGA DE MÚLTIPLES ENFERMEDADES DE BASE */}
+                  {/* DIAGNÓSTICOS: vienen de la ficha (antecedentes y última consulta) con su código CIE-10 */}
                   <div className="space-y-2">
                     <label className="block font-bold text-slate-800 text-xs">
-                      Patologías Médicas de Base (Permite cargar múltiples: ej: Síndrome metabólico + HTA + Lupus):
+                      Diagnósticos / enfermedades de base (CIE-10). Vienen de la ficha del paciente; puede agregar o quitar:
                     </label>
-
-                    <div className="flex flex-wrap gap-1.5 mb-2">
+                    <DxListEditor
+                      value={formData.antecedents.basePathologies}
+                      onChange={v => setFormData(prev => ({ ...prev, antecedents: { ...prev.antecedents, basePathologies: v } }))}
+                      placeholder="Buscar diagnóstico o código CIE-10… (Enter agrega)"
+                      hint="Al guardar, los diagnósticos nuevos quedan también en los antecedentes de la ficha."
+                    />
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <span className="text-[11px] text-slate-500 self-center">Frecuentes:</span>
                       {SUGGESTED_PATHOLOGIES.map((path, idx) => (
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => handleAddPathology(path)}
+                          onClick={() => { const c = findCie(path); handleAddPathology(c ? `${c} - ${path}` : path); }}
                           className="bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 border border-slate-200 text-[11px] px-2.5 py-1 rounded-md font-medium transition"
                         >
                           + {path}
                         </button>
                       ))}
                     </div>
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Escribir otra patología de base y presionar Agregar..."
-                        value={customPathologyInput}
-                        onChange={e => setCustomPathologyInput(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') handleAddPathology(customPathologyInput); }}
-                        onBlur={() => { if (customPathologyInput.trim()) handleAddPathology(customPathologyInput); }}
-                        className="flex-1 border border-slate-300 p-2 rounded-lg text-xs outline-none focus:ring-2 focus:ring-amber-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAddPathology(customPathologyInput)}
-                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-lg text-xs transition"
-                      >
-                        Agregar
-                      </button>
-                    </div>
-
-                    {/* LISTA DE PATOLOGÍAS SELECCIONADAS */}
-                    <div className="flex flex-wrap gap-2 pt-1 min-h-[32px]">
-                      {formData.antecedents.basePathologies.length === 0 ? (
-                        <span className="text-slate-400 italic text-xs">Sin enfermedades crónicas declaradas.</span>
-                      ) : (
-                        formData.antecedents.basePathologies.map((path, idx) => (
-                          <span
-                            key={idx}
-                            className="bg-amber-50 text-amber-900 border border-amber-300 font-bold text-xs px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-2xs"
-                          >
-                            <Tag size={12} className="text-amber-600" />
-                            {path}
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePathology(idx)}
-                              className="text-amber-700 hover:text-red-600 ml-1"
-                            >
-                              <X size={12} />
-                            </button>
-                          </span>
-                        ))
-                      )}
-                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      <b>Alergias (de la ficha):</b>{' '}
+                      <span className={selectedPatient.allergies ? 'text-red-700 font-bold' : ''}>{selectedPatient.allergies || 'No registradas'}</span>
+                    </p>
                   </div>
 
                   <div className="grid md:grid-cols-2 gap-4 text-xs pt-2">
@@ -1539,6 +1590,11 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                     </button>
                   </div>
 
+                  {formData.vitals.source ? (
+                    <p className="text-[11px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-3 py-1.5">
+                      Signos traídos de la ficha ({formData.vitals.source}). Si los mide hoy, escriba los nuevos valores.
+                    </p>
+                  ) : null}
                   {/* Antropometría y Signos Vitales */}
                   <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
                     <div>
@@ -1546,7 +1602,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <input
                         type="text"
                         value={formData.vitals.bp_systolic}
-                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, bp_systolic: e.target.value } })}
+                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, bp_systolic: e.target.value, source: '' } })}
                         className="w-full bg-white border border-slate-300 p-2 rounded-lg font-bold outline-none"
                       />
                     </div>
@@ -1555,7 +1611,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <input
                         type="text"
                         value={formData.vitals.bp_diastolic}
-                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, bp_diastolic: e.target.value } })}
+                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, bp_diastolic: e.target.value, source: '' } })}
                         className="w-full bg-white border border-slate-300 p-2 rounded-lg font-bold outline-none"
                       />
                     </div>
@@ -1564,7 +1620,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <input
                         type="text"
                         value={formData.vitals.pulse}
-                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, pulse: e.target.value } })}
+                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, pulse: e.target.value, source: '' } })}
                         className="w-full bg-white border border-slate-300 p-2 rounded-lg font-bold outline-none"
                       />
                     </div>
@@ -1573,7 +1629,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <input
                         type="text"
                         value={formData.vitals.weight}
-                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, weight: e.target.value } })}
+                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, weight: e.target.value, source: '' } })}
                         className="w-full bg-white border border-slate-300 p-2 rounded-lg outline-none"
                       />
                     </div>
@@ -1582,7 +1638,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <input
                         type="text"
                         value={formData.vitals.height}
-                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, height: e.target.value } })}
+                        onChange={e => setFormData({ ...formData, vitals: { ...formData.vitals, height: e.target.value, source: '' } })}
                         className="w-full bg-white border border-slate-300 p-2 rounded-lg outline-none"
                       />
                     </div>
@@ -1718,32 +1774,60 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <FileText className="text-amber-600" size={18} />
                       <span>Bloque 4: Laboratorio y Estudios Auxiliares</span>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => setLabRead({})} className="bg-teal-600 hover:bg-teal-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5" data-testid="laboral-leer-lab">
+                        <Camera size={14} /> Laboratorio con foto
+                      </button>
+                      <button type="button" onClick={() => setShowLabTable(v => !v)} className="bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5" data-testid="laboral-lab-mano">
+                        <FlaskConical size={14} /> {showLabTable ? 'Ocultar laboratorio' : 'Laboratorio a mano'}
+                      </button>
+                      <button type="button" onClick={() => refillFromChart()} className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5">
+                        <RefreshCw size={14} /> Traer de la ficha
+                      </button>
+                    </div>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    Los análisis de rutina del último año ya vienen cargados de la ficha, marcados <b>Normal</b> o <b>ANORMAL</b>. Lo que lea con foto o cargue a mano queda también en el laboratorio del paciente.
+                  </p>
+                  {showLabTable ? (
+                    <div className="border border-teal-200 rounded-xl p-2 bg-teal-50/30">
+                      <LabEvolutionPanel patient={selectedPatient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} onReadPhoto={() => setLabRead({})} />
+                    </div>
+                  ) : null}
 
                   <div className="grid md:grid-cols-3 gap-4 text-xs">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Hemograma Completo</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.hemograma}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, hemograma: e.target.value } })}
                       />
                     </div>
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Perfil Lipídico (Colesterol/Triglicéridos)</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.perfilLipidico}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, perfilLipidico: e.target.value } })}
                       />
                     </div>
                     <div>
+                      <label className="block font-bold text-slate-700 mb-1">Glucemia, riñón e hígado</label>
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
+                        value={formData.studies.quimica || ''}
+                        onChange={e => setFormData({ ...formData, studies: { ...formData.studies, quimica: e.target.value } })}
+                      />
+                    </div>
+                    <div>
                       <label className="block font-bold text-slate-700 mb-1">Orina Simple</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.orinaSimple}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, orinaSimple: e.target.value } })}
                       />
@@ -1751,36 +1835,45 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
 
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Electrocardiograma (ECG Conclusión)</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.ecgResultado}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, ecgResultado: e.target.value } })}
                       />
                     </div>
                     <div>
+                      <label className="block font-bold text-slate-700 mb-1">Rx de tórax / imágenes</label>
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
+                        value={formData.studies.rxTorax || ''}
+                        onChange={e => setFormData({ ...formData, studies: { ...formData.studies, rxTorax: e.target.value } })}
+                      />
+                    </div>
+                    <div>
                       <label className="block font-bold text-slate-700 mb-1">Evaluación Visual (Ishihara / Campimetría)</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 font-bold"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y font-bold"
                         value={formData.studies.evaluacionVisual}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, evaluacionVisual: e.target.value } })}
                       />
                     </div>
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Audiometría</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.audiometria}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, audiometria: e.target.value } })}
                       />
                     </div>
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Espirometría</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
+                      <textarea
+                        rows={2}
+                        className="w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-amber-500 text-[11px] leading-snug resize-y"
                         value={formData.studies.espirometria}
                         onChange={e => setFormData({ ...formData, studies: { ...formData.studies, espirometria: e.target.value } })}
                       />
@@ -1802,6 +1895,15 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       })}
                     />
                   </div>
+                  <AttachmentsPanel
+                    patient={selectedPatient}
+                    onChange={saveAttachments}
+                    notify={notify}
+                    date={activeEvalMeta?.date || todayStr()}
+                    title="Fotos de estudios (ECG, Rx, audiometría, informes)"
+                    emptyText="Saque una foto del electrocardiograma, la radiografía o el informe. Escriba en la descripción qué estudio es (ej. «ECG») y use «Traer de la ficha» para pasarlo a la hoja."
+                    onReadLab={a => setLabRead({ attachments: [a] })}
+                  />
                 </div>
 
                 {/* -------------------------------------------------------------------------
@@ -1814,6 +1916,30 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       <span>Bloque 5: Dictamen de Aptitud Laboral & Cierre Legal Normativo</span>
                     </div>
                   </div>
+
+                  {/* SUGERENCIA DEL PROGRAMA (orientativa) */}
+                  {aptitudeHint ? (
+                    <div className="bg-slate-800/70 border border-teal-500/40 rounded-xl p-4 text-xs space-y-2" data-testid="laboral-sugerencia">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles size={16} className="text-teal-300" />
+                          <span className="font-bold text-teal-200">Sugerencia según la ficha:</span>
+                          <span className={`px-2 py-0.5 rounded font-black ${aptitudeHint.aptitude === 'APTO' ? 'bg-emerald-600' : aptitudeHint.aptitude === 'NO APTO' ? 'bg-red-600' : 'bg-amber-500 text-slate-950'}`}>{aptitudeHint.aptitude}{aptitudeHint.aptitude === 'NO APTO' ? ' (por ahora)' : ''}</span>
+                        </div>
+                        <button type="button" onClick={applyHint} className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5" data-testid="laboral-usar-sugerencia">
+                          <Check size={14} /> Usar sugerencia
+                        </button>
+                      </div>
+                      <p className="text-slate-300"><b>Por qué:</b> {aptitudeHint.why.join(' · ')}</p>
+                      {aptitudeHint.restrictions.length ? <p className="text-amber-300"><b>Restricciones:</b> {aptitudeHint.restrictions.join(' ')}</p> : null}
+                      <div className="grid md:grid-cols-2 gap-2">
+                        <div className="bg-slate-900/60 rounded-lg p-2"><b className="text-slate-200">Para el empleador</b> <span className="text-slate-400">(sin diagnósticos)</span><ul className="list-disc pl-4 text-slate-300">{aptitudeHint.employer.map((x, k) => <li key={k}>{x}</li>)}</ul></div>
+                        <div className="bg-slate-900/60 rounded-lg p-2"><b className="text-slate-200">Para el trabajador</b><ul className="list-disc pl-4 text-slate-300">{aptitudeHint.worker.map((x, k) => <li key={k}>{x}</li>)}</ul></div>
+                      </div>
+                      {aptitudeHint.missing.length ? <p className="text-slate-400"><b>Falta para decidir mejor:</b> {aptitudeHint.missing.join(', ')}.</p> : null}
+                      <p className="text-[10px] text-slate-500">Es una ayuda: el dictamen lo decide el médico.</p>
+                    </div>
+                  ) : null}
 
                   {/* Botones de Dictamen */}
                   <div>
@@ -1851,10 +1977,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                   {formData.aptitude === 'APTO CON RESTRICCIONES' && (
                     <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl text-xs space-y-1">
                       <label className="block font-bold text-amber-400">Detalle de Restricción (Temporal o Permanente):</label>
-                      <input
-                        type="text"
+                      <textarea
                         placeholder="Ej: No realizar levantamiento manual de cargas > 15 kg de forma continua. Faja lumbar obligatoria."
-                        className="w-full bg-slate-800 border border-slate-700 p-2.5 rounded-lg text-white font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                        className="w-full bg-slate-800 border border-slate-700 p-2.5 rounded-lg text-white font-bold outline-none focus:ring-2 focus:ring-amber-500 h-16"
                         value={formData.restrictionsDetail}
                         onChange={e => setFormData({ ...formData, restrictionsDetail: e.target.value })}
                       />
@@ -1863,7 +1988,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
 
                   <div className="grid md:grid-cols-2 gap-4 text-xs">
                     <div>
-                      <label className="block font-bold text-slate-300 mb-1">Recomendaciones para el Empleador</label>
+                      <label className="block font-bold text-slate-300 mb-1">Recomendaciones para el Empleador <span className="font-normal text-slate-500">(sale en su copia; sin diagnósticos)</span></label>
                       <textarea
                         className="w-full bg-slate-800 border border-slate-700 p-2.5 rounded-lg h-20 text-white outline-none focus:ring-2 focus:ring-amber-500"
                         value={formData.employerRecommendations}
@@ -1871,7 +1996,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-300 mb-1">Recomendaciones para el Trabajador</label>
+                      <label className="block font-bold text-slate-300 mb-1">Recomendaciones para el Trabajador <span className="font-normal text-slate-500">(sale en su hoja)</span></label>
                       <textarea
                         className="w-full bg-slate-800 border border-slate-700 p-2.5 rounded-lg h-20 text-white outline-none focus:ring-2 focus:ring-amber-500"
                         value={formData.workerRecommendations}
