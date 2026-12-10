@@ -9,6 +9,7 @@ import {
 } from '../data/programs';
 import type { Computed, FieldDef, FollowUp, ProgramDef, Values } from '../data/programs';
 import { ModalShell } from './HospitalShared';
+import { MetabolicPanel } from './MetabolicPanel';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 const inputCls = 'w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
@@ -113,7 +114,8 @@ const ProgramCard: React.FC<{ def: ProgramDef; byDx: boolean; patient: Patient; 
   const fus = followupsOf(patient, def.key);
   const last = fus.at(-1);
   const today = isoToday();
-  const ctx = contextFor(patient, last?.date || today);
+  // Con lo más reciente (signos y laboratorio de hoy), aunque el último control sea anterior
+  const ctx = contextFor(patient, today);
   const comp: Computed[] = def.compute ? def.compute(last?.values || {}, ctx) : [];
   const compMap = Object.fromEntries(comp.map(c => [c.key, c]));
   const checks = checkStatuses(patient, def, today, compMap);
@@ -157,6 +159,7 @@ const ProgramCard: React.FC<{ def: ProgramDef; byDx: boolean; patient: Patient; 
             </div>
           )}
           {!last && <p className="text-xs text-slate-500">Todavía no hay controles. Con "Nuevo control" carga el primero; los siguientes copian lo que no cambia (tipo, tratamiento, dosis).</p>}
+          {def.key === 'obes' && <MetabolicPanel patient={patient} />}
           {tips.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-900 space-y-0.5">
               <b className="flex items-center gap-1"><Lightbulb size={13} /> Según la guía (orientativo, decide usted):</b>
@@ -215,7 +218,13 @@ const FollowUpForm: React.FC<{
   onChange: (f: FollowUp) => void; onSave: (f: FollowUp) => void; onDelete: (f: FollowUp) => void; onClose: () => void;
 }> = ({ value: fu, patient, isNew, onChange, onSave, onDelete, onClose }) => {
   const def = PROGRAM_BY_KEY[fu.program];
-  const set = (k: string, v: string | string[] | undefined) => onChange({ ...fu, values: { ...fu.values, [k]: v } });
+  const set = (k: string, v: string | string[] | undefined) => {
+    const vals = { ...fu.values, [k]: v };
+    // Síndrome metabólico: si cambia el remedio, la dosis se vuelve a elegir y la fecha de inicio es la del control
+    if (fu.program === 'obes' && k === 'med1' && v !== fu.values.med1) Object.assign(vals, { dose1: undefined, medStart: v ? fu.date : undefined });
+    if (fu.program === 'obes' && k === 'med2' && v !== fu.values.med2) vals.dose2 = undefined;
+    onChange({ ...fu, values: vals });
+  };
   const sections = [...new Set(def.fields.map(f => f.section || ''))];
   const comp = def.compute ? def.compute(fu.values, contextFor(patient, fu.date)) : [];
   return (
@@ -237,7 +246,7 @@ const FollowUpForm: React.FC<{
           <div key={sec} className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
             {sec && <div className="text-[11px] font-bold uppercase tracking-wide text-teal-800">{sec}</div>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-              {fields.map(f => <FieldInput key={f.key} f={f} value={fu.values[f.key]} onChange={v => set(f.key, v)} />)}
+              {fields.map(f => <FieldInput key={f.key} f={f} value={fu.values[f.key]} all={fu.values} onChange={v => set(f.key, v)} />)}
             </div>
           </div>
         );
@@ -251,11 +260,20 @@ const FollowUpForm: React.FC<{
   );
 };
 
-const FieldInput: React.FC<{ f: FieldDef; value: string | string[] | undefined; onChange: (v: string | string[] | undefined) => void }> = ({ f, value, onChange }) => {
+export const FieldInput: React.FC<{ f: FieldDef; value: string | string[] | undefined; all?: Values; onChange: (v: string | string[] | undefined) => void }> = ({ f, value, all = {}, onChange }) => {
   const label = <span className="block text-xs font-bold text-slate-600 mb-1">{f.label}{f.type === 'number' && f.unit && <span className="font-normal text-slate-400"> ({f.unit})</span>}{f.hint && <span className="block font-normal text-[10px] text-slate-400">{f.hint}</span>}</span>;
   const btn = (on: boolean) => 'px-2.5 py-1 rounded-lg border text-xs font-semibold ' + (on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50');
   if (f.type === 'number') return <label className="block">{label}<input inputMode="decimal" aria-label={f.label} className={inputCls} value={(value as string) || ''} onChange={e => onChange(e.target.value)} /></label>;
   if (f.type === 'date') return <label className="block">{label}<input type="date" aria-label={f.label} className={inputCls} value={(value as string) || ''} onChange={e => onChange(e.target.value)} /></label>;
+  if (f.type === 'combo') {
+    const opts = f.optionsFrom(all);
+    return (
+      <div className="sm:col-span-2">{label}
+        {opts.length > 0 && <div className="flex flex-wrap gap-1 mb-1" role="group" aria-label={`${f.label} sugeridas`}>{opts.map(o => <button key={o} type="button" aria-pressed={value === o} className={btn(value === o)} onClick={() => onChange(value === o ? undefined : o)}>{o}</button>)}</div>}
+        <input aria-label={f.label} className={inputCls} placeholder={opts.length ? 'o escriba otra' : ''} value={(value as string) || ''} onChange={e => onChange(e.target.value)} />
+      </div>
+    );
+  }
   if (f.type === 'text') return <label className="block sm:col-span-2">{label}<input aria-label={f.label} className={inputCls} value={(value as string) || ''} onChange={e => onChange(e.target.value)} /></label>;
   if (f.type === 'yesno') return (
     <div>{label}<div className="flex gap-1" role="group" aria-label={f.label}>{['Sí', 'No'].map(o => <button key={o} type="button" aria-pressed={value === o} className={btn(value === o)} onClick={() => onChange(value === o ? undefined : o)}>{o}</button>)}</div></div>

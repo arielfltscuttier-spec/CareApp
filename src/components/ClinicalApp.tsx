@@ -29,7 +29,10 @@ import { AttachmentsPanel } from './AttachmentsPanel';
 import { AestheticPanel } from './AestheticPanel';
 import type { AestheticRecord } from '../types/aesthetic';
 import type { LabResult, PatientTargets } from '../data/labs';
-import type { FollowUp } from '../data/programs';
+import type { FollowUp, Values as FollowValues } from '../data/programs';
+import { activePrograms, carryValues, consultFollowup, upsertConsultFollowup } from '../data/programs';
+import { MetabolicConsultBlock } from './MetabolicConsultBlock';
+import { displayToIso } from '../data/labs';
 import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel, LabSummaryTable } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
@@ -137,6 +140,9 @@ interface ConsultationDraft {
   paidAt?: string;
   baseline?: Baseline; // ficha basal editada en esta consulta (se guarda en el paciente)
   research?: EncounterData;
+  /** Control metabólico y de obesidad cargado en esta consulta (pasa a Seguimiento > Síndrome metabólico). */
+  metabolic?: FollowValues;
+  metabolicTouched?: boolean;
 }
 
 /** Consulta o control: control si tuvo una consulta en los últimos 30 días. */
@@ -615,8 +621,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!existing) { const why = licenseGate(patients.length); if (why) { notify(why, 'error'); return; } }
     if (!patient) return;
     setAi({ loading: false, analysis: null });
+    const obesOn = activePrograms(patient).some(a => a.def.key === 'obes');
     if (existing) {
-      setDraft(draftFromRecord(existing));
+      const fu = consultFollowup(patient, 'obes', existing.id);
+      setDraft({ ...draftFromRecord(existing), ...(fu ? { metabolic: { ...fu.values } } : obesOn ? { metabolic: carryValues(patient, 'obes') } : {}) });
       setDirty(false);
     } else {
       let restored: ConsultationDraft | null = null;
@@ -629,7 +637,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         setDirty(true);
       } else {
         clearStoredDraft(patient.id);
-        setDraft(newDraft(patient, profile));
+        setDraft({ ...newDraft(patient, profile), ...(obesOn ? { metabolic: carryValues(patient, 'obes') } : {}) });
         setDirty(false);
       }
     }
@@ -751,6 +759,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       ...(draft.baseline ? { baseline: draft.baseline } : {}),
       updatedAt: new Date().toISOString(),
     };
+    // Control metabólico de esta consulta: queda como control con la fecha de la consulta
+    if (draft.metabolic && (draft.metabolicTouched || consultFollowup(patient, 'obes', rec.id) || (draft.vitals.weight || '').trim())) {
+      updated = { ...updated, followups: upsertConsultFollowup(updated.followups || [], 'obes', rec.id, displayToIso(rec.date), draft.metabolic) };
+    }
     if (mutate) updated = mutate(updated, rec);
     onSavePatients(patients.map(p => (p.id === patient.id ? updated : p)));
     draft.diagnoses.forEach(learn);
@@ -1399,6 +1411,20 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         )}
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Examen físico</label>{dictBtn('physicalExam', 'Examen físico')}</div><textarea rows={4} className={inputCls} value={draft.physicalExam} onChange={e => patchDraft({ physicalExam: e.target.value })} /></div>
       </section>
+
+      {(() => {
+        const pn = patientNow() || patient;
+        const dxObes = draft.diagnoses.some(d => /^(E66|E88\.8|R73)/i.test(d.code || ''));
+        const show = draft.metabolic || dxObes || (parseFloat(bmi) >= 30);
+        if (!show) return null;
+        if (!draft.metabolic) return (
+          <button type="button" onClick={() => patchDraft({ metabolic: carryValues(patient, 'obes') })} className="w-full text-left bg-lime-50 border border-lime-300 text-lime-900 rounded-xl px-4 py-2.5 text-sm font-bold">
+            + Control metabólico y de peso (remedio, dosis, efectos, dieta)
+          </button>
+        );
+        return <MetabolicConsultBlock patient={pn} date={displayToIso(draft.date) || new Date().toISOString().slice(0, 10)} value={draft.metabolic}
+          prescribed={draft.medications.map(m => m.drug).filter(Boolean)} onChange={v => patchDraft({ metabolic: v, metabolicTouched: true })} />;
+      })()}
 
       <EncounterDataEditor value={draft.research} onChange={r => patchDraft({ research: r })}
         weight={draft.vitals.weight} height={draft.vitals.height} respRate={draft.vitals.respRate} systolic={draft.vitals.bp_systolic} />
