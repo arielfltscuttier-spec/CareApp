@@ -40,7 +40,9 @@ export interface OccupationalStudies {
   hemograma: string;
   perfilLipidico: string;
   orinaSimple: string;
+  quimica?: string;          // glucemia, función renal y hepática
   ecgResultado: string;
+  rxTorax?: string;          // radiografía de tórax / otras imágenes
   evaluacionVisual: string;
   audiometria: string;
   espirometria: string;
@@ -78,6 +80,8 @@ export interface OccupationalEvaluation {
     weight: string;
     height: string;
     bmi: string;
+    /** De dónde salieron (ej. «consulta del 05/12/2026») cuando se trajeron de la ficha. */
+    source?: string;
   };
   physicalExam: OccupationalPhysicalExam;
   studies: OccupationalStudies;
@@ -85,6 +89,8 @@ export interface OccupationalEvaluation {
   restrictionsDetail?: string;
   employerRecommendations: string;
   workerRecommendations: string;
+  /** Lo que sugirió el programa (el médico decide): para mostrar y para estadística. */
+  suggestedAptitude?: AptitudeStatus;
   evaluatorDoctor: {
     name: string;
     specialty: string;

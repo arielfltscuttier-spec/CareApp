@@ -40,6 +40,25 @@ export const waLink = (phone: string, text: string) => {
 };
 
 /** Convierte las hojas A4 (.doc-sheet) que hay dentro de `root` en un PDF. */
+/** Corta la página en una franja blanca (sin partir un renglón por la mitad); busca hasta ~2 renglones más arriba. */
+function cleanCut(ctx: CanvasRenderingContext2D | null, width: number, y: number, h: number): number {
+  if (!ctx) return h;
+  const look = Math.min(160, h - 40);
+  if (look <= 0) return h;
+  try {
+    const data = ctx.getImageData(0, y + h - look, width, look).data;
+    for (let row = look - 1; row >= 0; row--) {
+      let white = true;
+      for (let x = 0; x < width; x += 3) {
+        const i = (row * width + x) * 4;
+        if (data[i] < 235 || data[i + 1] < 235 || data[i + 2] < 235) { white = false; break; }
+      }
+      if (white) return h - (look - 1 - row);
+    }
+  } catch { /* lienzo protegido: se corta donde cae */ }
+  return h;
+}
+
 export async function pdfFromSheets(root: HTMLElement): Promise<Blob> {
   const sheets = Array.from(root.querySelectorAll<HTMLElement>('.doc-sheet'));
   if (!sheets.length) throw new Error('No hay ningún documento para convertir.');
@@ -51,18 +70,39 @@ export async function pdfFromSheets(root: HTMLElement): Promise<Blob> {
     const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
     // Altura de una hoja A4 en píxeles del lienzo. Un documento largo se corta en varias hojas.
     const pagePx = Math.floor((canvas.width * H) / W);
-    for (let y = 0; y < canvas.height - 4; y += pagePx) {
-      const h = Math.min(pagePx, canvas.height - y);
+    const ratio = canvas.width / Math.max(1, sheet.getBoundingClientRect().width);
+    // Hojas largas: el membrete (encabezado) se repite arriba de cada página, y se deja margen abajo.
+    let headPx = 0;
+    let padPx = 0;
+    if (canvas.height > pagePx + 4) {
+      const head = sheet.querySelector<HTMLElement>(':scope > .doc-head, :scope > .doc-body > .doc-head');
+      if (head) headPx = Math.ceil((head.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top) * ratio);
+      if (headPx > pagePx * 0.4) headPx = 0;
+      padPx = Math.round((parseFloat(getComputedStyle(sheet).paddingBottom) || 0) * ratio);
+    }
+    const ctx = canvas.getContext('2d');
+    let y = 0;
+    let page = 0;
+    while (y < canvas.height - 4) {
+      const top = page > 0 ? headPx : 0;
+      let h = Math.min(pagePx - top, canvas.height - y);
+      if (y + h < canvas.height) {
+        h = Math.max(40, pagePx - top - padPx);
+        h = cleanCut(ctx, canvas.width, y, h);
+      }
       const part = document.createElement('canvas');
       part.width = canvas.width;
-      part.height = h;
+      part.height = top + h;
       const g = part.getContext('2d')!;
       g.fillStyle = '#fff';
-      g.fillRect(0, 0, part.width, h);
-      g.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      g.fillRect(0, 0, part.width, part.height);
+      if (top) g.drawImage(canvas, 0, 0, canvas.width, top, 0, 0, canvas.width, top);
+      g.drawImage(canvas, 0, y, canvas.width, h, 0, top, canvas.width, h);
       if (!first) pdf.addPage();
       first = false;
-      pdf.addImage(part.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, (h * W) / canvas.width);
+      pdf.addImage(part.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, (part.height * W) / canvas.width);
+      y += h;
+      page++;
     }
   }
   return pdf.output('blob');
