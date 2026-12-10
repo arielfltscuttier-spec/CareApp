@@ -139,7 +139,7 @@ export const ReferralModal: React.FC<{
             <button type="button" onClick={remake} className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold flex items-center gap-1 hover:bg-slate-50 whitespace-nowrap" title="Vuelve a armar el resumen con lo escrito hoy, sin IA"><RotateCcw size={12} /> Sin IA</button>
             <button type="button" onClick={runAi} disabled={busy} data-testid="interconsulta-ia"
               className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap"
-              title="La IA de la app redacta el resumen con la anamnesis de hoy, el motivo de la remisión, los antecedentes y los estudios">
+              title="La IA que usted eligió en Configuración redacta el resumen con la anamnesis de hoy, el motivo de la remisión, los antecedentes y los estudios">
               {busy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Resumen con IA
             </button>
           </div>

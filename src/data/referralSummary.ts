@@ -4,7 +4,6 @@ import type { Admission } from '../types/hospital';
 import { isStandingAntecedent, dxKey } from '../utils/episodes';
 import { buildAdmissionDossier, buildPatientDossier } from '../utils/aiDossier';
 import { askStructured, defaultInAppEngine, loadAiPrefs } from '../services/aiEngines';
-import type { EngineId } from '../services/aiEngines';
 import { ALL_DEFS, collectLabColumns, fmt, level, shortDate } from './labs';
 import { REFERRAL_TARGETS } from './referrals';
 import { tr } from '../i18n';
@@ -182,25 +181,18 @@ ${ctx.dossier.slice(0, 40000)}`;
 export interface ReferralAiResult { summary: string; studies: string[]; question: string; source: string }
 
 /**
- * Pide el resumen a la IA de la app («IA del programa»). Si en este equipo no está disponible,
- * usa la IA que el médico eligió en Configuración (si responde dentro de la ficha).
+ * Pide el resumen a la IA que el médico eligió en Configuración > Motor de IA
+ * (la primera que responde dentro de la ficha). La tarea y las reglas son siempre las mismas.
  */
 export async function askReferralSummary(prompt: string): Promise<ReferralAiResult> {
   const prefs = loadAiPrefs();
-  const order: EngineId[] = ['servidor'];
-  const own = defaultInAppEngine(prefs);
-  if (own && own !== 'servidor') order.push(own);
-  let lastErr: unknown;
-  for (const id of order) {
-    try {
-      const { data, source } = await askStructured(id, prompt, SCHEMA, 'resumen_interconsulta', prefs);
-      return {
-        summary: s(data?.summary),
-        studies: (Array.isArray(data?.studies) ? data.studies : []).map((x: unknown) => s(String(x))).filter(Boolean).slice(0, 12),
-        question: s(data?.question),
-        source,
-      };
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error('No se pudo armar el resumen con IA.');
+  const id = defaultInAppEngine(prefs);
+  if (!id) throw new Error('No tiene una IA que responda dentro de la ficha. Elíjala en Configuración > Motor de IA.');
+  const { data, source } = await askStructured(id, prompt, SCHEMA, 'resumen_interconsulta', prefs);
+  return {
+    summary: s(data?.summary),
+    studies: (Array.isArray(data?.studies) ? data.studies : []).map((x: unknown) => s(String(x))).filter(Boolean).slice(0, 12),
+    question: s(data?.question),
+    source,
+  };
 }

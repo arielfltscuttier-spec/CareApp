@@ -6046,5 +6046,7 @@
 "Examen: {0}.": "Exame: {0}.",
 "Se remite a {0} por {1}.": "Encaminha-se a {0} por {1}.",
 "limítrofe": "limítrofe",
-"No se pudo armar el resumen con IA.": "Não foi possível montar o resumo com IA."
+"No se pudo armar el resumen con IA.": "Não foi possível montar o resumo com IA.",
+"La IA que usted eligió en Configuración redacta el resumen con la anamnesis de hoy, el motivo de la remisión, los antecedentes y los estudios": "A IA que você escolheu em Configurações redige o resumo com a anamnese de hoje, o motivo do encaminhamento, os antecedentes e os exames",
+"No tiene una IA que responda dentro de la ficha. Elíjala en Configuración > Motor de IA.": "Você não tem uma IA que responda dentro da ficha. Escolha-a em Configurações > Motor de IA."
 }
