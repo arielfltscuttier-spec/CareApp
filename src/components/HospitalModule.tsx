@@ -37,7 +37,8 @@ import { licenseGate } from '../services/license';
 
 /** Consentimiento de cirugía que conviene abrir según la especialidad del médico. */
 const SURGERY_CONSENT: Record<string, string> = { cirugia: 'consentimiento-cirugia-general', plastica: 'consentimiento-cirugia-plastica', obstetricia: 'consentimiento-gineco', gastro: 'consentimiento-endoscopia' };
-import { PatientPapersModal } from './PatientPapers';
+import { ReferralModal } from './ReferralModal';
+import { contextFromAdmission, contextFromChart } from '../data/referralSummary';
 import { ConstanciaDocument, EntryDocument, EpicrisisDocument, EvolutionDocument, OrdersDocument, PreopDocument } from './documents/HospitalDocuments';
 
 export interface HospitalFocus {
@@ -801,7 +802,11 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       {renderPrint()}
 
       {docsFor && (() => { const p = patients.find(x => x.id === docsFor.patientId); return p ? <PrintMenuModal isOpen onClose={() => setDocsFor(null)} patient={p} consultation={docsFor.dx.length || docsFor.motive ? { diagnoses: docsFor.dx.map(name => ({ code: '', name })), motive: docsFor.motive || '' } : null} initialTab="otros" initialTemplate={docsFor.tpl} placeOverride={docsFor.place || undefined} /> : null; })()}
-      {referFor && (() => { const p = patients.find(x => x.id === referFor); return p ? <PatientPapersModal patient={p} initialTab="derivacion" onClose={() => setReferFor(null)} /> : null; })()}
+      {referFor && (() => {
+        const p = patients.find(x => x.id === referFor);
+        const a = p && ((p.admissions || []).find(x => x.status === 'active') || (p.admissions || []).at(-1));
+        return p ? <ReferralModal patient={p} context={a ? contextFromAdmission(p, a) : contextFromChart(p)} notify={notify} onClose={() => setReferFor(null)} /> : null;
+      })()}
       {confirmDel && (
         <ModalShell
           title="Confirmar eliminación" onClose={() => setConfirmDel(null)}
