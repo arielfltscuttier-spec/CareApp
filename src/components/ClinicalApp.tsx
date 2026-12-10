@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -65,6 +65,9 @@ import { SurgeriesPanel } from './SurgeriesPanel';
 import type { Surgery } from '../types/surgery';
 import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
 import { PatientPapersModal } from './PatientPapers';
+import { ReferralModal } from './ReferralModal';
+import { contextFromChart, vitalsLine } from '../data/referralSummary';
+import type { ReferralContext } from '../data/referralSummary';
 import type { SpecRecord } from '../data/specialtyForms';
 import type { DoctorProfile } from '../config/doctor';
 import { MODALITIES, Modality, PERSONAL_PLACE, VisitType, Coverage, newId, coverageFee, dateFromIso, ddmmToIso, listPlaces, moneyNumber, parseGs, placeSettings, todayWorkplace } from '../config/practice';
@@ -507,6 +510,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
+  const [referral, setReferral] = useState<{ patient: Patient; context: ReferralContext } | null>(null);
   // Evaluación pre-quirúrgica dentro de la consulta (y desde la ficha)
   const [preop, setPreop] = useState<{ value: PreopEvaluation; isNew: boolean } | null>(null);
   const [preopPrint, setPreopPrint] = useState<number | string | null>(null);
@@ -794,6 +798,23 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     setPreop({ value: newPreopFor(pn, src), isNew: true });
   };
 
+  /** Interconsulta: la base es la anamnesis de la consulta abierta (o la última consulta si se pide desde la ficha). */
+  const openReferral = () => {
+    const pn = patientNow();
+    if (!pn) return;
+    if (!draft) { setReferral({ patient: pn, context: contextFromChart(pn) }); return; }
+    setReferral({
+      patient: pn,
+      context: {
+        from: 'consulta', date: draft.date, motive: draft.motive.trim(), hpi: draft.hpi.trim(), exam: draft.physicalExam.trim(),
+        vitals: vitalsLine(draft.vitals),
+        todayDx: draft.diagnoses.filter(d => d.name),
+        studies: (draft.studyResults || []).filter(x => x.content.trim()),
+        dossier: buildConsultDossier(pn, draft),
+      },
+    });
+  };
+
   const savePreop = (e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[]): void => {
     if (!patient) return;
     const updated = applyPreopToPatient(patient, e, isNew, ants);
@@ -807,6 +828,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
   const preopModals = patient && (
     <>
+      {referral && <ReferralModal patient={referral.patient} context={referral.context} notify={notify} onClose={() => setReferral(null)} />}
       {preop && (
         <PreopEditor
           patient={patientNow() || patient} initial={preop.value} isNew={preop.isNew} onClose={() => setPreop(null)}
@@ -1156,7 +1178,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
-              <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución, derivación a nefrología"><FileText size={16} /> Papeles</button>
+              <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
+              <button onClick={openReferral} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={16} /> Interconsulta</button>
               <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={17} /> Ficha previa</button>
               <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={17} /></button>
               <button onClick={() => setFormModal({ open: true, patient })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Editar datos" aria-label="Editar datos"><Pencil size={17} /></button>
@@ -1350,6 +1373,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           <button onClick={() => { const r = previewRecord(); if (r) setPrintState({ open: true, consultation: r, tab: 'prescription' }); }} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><Printer size={14} /> Vista previa</button>
           <button onClick={() => saveConsult()} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center gap-1"><Save size={14} /> Guardar</button>
           <button onClick={openPreop} className="px-3 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-800 text-xs font-bold flex items-center gap-1 hover:bg-indigo-50" title="Se completa sola con los antecedentes, signos vitales, examen físico, laboratorio y remedios de esta consulta" data-testid="preop-consulta"><ClipboardCheck size={14} /> Pre-quirúrgico</button>
+          <button onClick={openReferral} className="px-3 py-2 rounded-lg border border-violet-300 bg-white text-violet-800 text-xs font-bold flex items-center gap-1 hover:bg-violet-50" title="Pedido de interconsulta a otra especialidad, con resumen del caso (con o sin IA)" data-testid="interconsulta-consulta"><Send size={14} /> Interconsulta</button>
           <button onClick={dischargeFromConsult} className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
           <button onClick={admitFromConsult} className="px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
           <button onClick={saveAndPrint} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1"><Printer size={14} /> Guardar e imprimir</button>

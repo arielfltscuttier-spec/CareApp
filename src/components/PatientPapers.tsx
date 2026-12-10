@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { Patient } from '../types/clinical';
+import type { ClinicalDiagnosis, Patient } from '../types/clinical';
 import type { DoctorProfile } from '../config/doctor';
 import { useDoctor } from '../config/doctor';
 import { todayStr } from '../utils/format';
@@ -173,7 +173,17 @@ export const EvolutionTableDocument: React.FC<{ patient: Patient; profile: Docto
   );
 };
 
-export interface ReferralChoice { target: string; otherName: string; reasons: string[]; otherReason: string; question: string; urgent: boolean; }
+export interface ReferralChoice {
+  target: string; otherName: string; reasons: string[]; otherReason: string; question: string; urgent: boolean;
+  /** Remisión por (CIE-10). */
+  reasonDx?: ClinicalDiagnosis[];
+  /** Otras patologías del paciente (CIE-10). */
+  otherDx?: ClinicalDiagnosis[];
+  /** Resumen clínico (borrador automático o de la IA, corregido por el médico). */
+  summary?: string;
+  /** Estudios y resultados que se mandan, uno por línea. */
+  studies?: string[];
+}
 
 const diagnosesOf = (p: Patient) => Array.from(dxNames(p).values()).filter(Boolean);
 
@@ -183,7 +193,10 @@ export const ReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfi
   const labs = collectLabColumns(p), vit = collectVitalColumns(p);
   const lv = (k: string) => lastValue(labs, k);
   const pas = lastValue(vit, 'pas'), pad = lastValue(vit, 'pad'), wt = lastValue(vit, 'weight'), pulse = lastValue(vit, 'pulse'), sat = lastValue(vit, 'sat');
-  const meds = currentMeds(p);
+  // Remedios: los de la última receta; si hoy no se recetó nada, los de la receta anterior o los tratamientos de sus antecedentes.
+  let meds = currentMeds(p);
+  if (!meds.length) meds = ([...(p.history || [])].sort((a, b) => Number(b.id) - Number(a.id)).find(h => (h.medications || []).some(m => m.drug))?.medications || []).filter(m => m.drug);
+  const antMeds = (p.structuredAntecedents || []).filter(a => a.treatment && a.medication).map(a => a.medication!.trim());
   const ant = (p.structuredAntecedents || []).map(x => x.name).join(', ') || p.antecedents || '';
   const dx = diagnosesOf(p);
   const adm = (p.admissions || []).filter(x => x.status === 'active').at(-1);
@@ -207,27 +220,54 @@ export const ReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfi
   ].filter(Boolean).join(' · ');
   return (
     <div className="doc-sheet doc-flow">
-      <DocHeader profile={profile} tag={`Derivación a ${name}`} date={todayStr()} />
+      <DocHeader profile={profile} tag={`Interconsulta a ${name}`} date={todayStr()} />
       <PatientBox patient={p} />
       <p className="doc-text"><b>Para:</b> Servicio de {name}{choice.urgent ? <b style={{ color: '#b91c1c' }}> · PREFERENTE / URGENTE</b> : ''}</p>
-      <div className="doc-h">Motivo de la derivación</div>
+      {(choice.reasonDx || []).length > 0 && (
+        <p className="doc-text" style={{ fontSize: '10.5pt' }}><b>Remisión por:</b> {(choice.reasonDx || []).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; ')}</p>
+      )}
+      {(reasons.length > 0 || !(choice.reasonDx || []).length) && <div className="doc-h">Motivo de la derivación</div>}
       {reasons.length
         ? <ul style={{ listStyle: 'disc', margin: '2px 0 6px 18px', padding: 0, fontSize: '9.5pt' }}>{reasons.map(r => <li key={r}>{r}</li>)}</ul>
-        : <p className="doc-text">{t.reasons.map(r => `☐ ${r}`).join(' · ')}{t.reasons.length ? ' · ' : ''}☐ Otro: ________</p>}
+        : (choice.reasonDx || []).length ? null : <p className="doc-text">{t.reasons.map(r => `☐ ${r}`).join(' · ')}{t.reasons.length ? ' · ' : ''}☐ Otro: ________</p>}
       <p className="doc-text"><b>Lo que necesito saber:</b> {choice.question}</p>{!choice.question.trim() && box(34)}
       <div className="doc-h">Resumen clínico</div>
-      <p className="doc-text">
-        {admTxt && <><b>Internación:</b> {admTxt}{'\n'}</>}
-        {dx.length > 0 && <><b>Diagnósticos:</b> {dx.join('; ')}{'\n'}</>}
-        <b>Antecedentes:</b> {ant || '—'}{p.allergies ? <>{'\n'}<b>Alergias:</b> {p.allergies}</> : null}
-        {stage && <>{'\n'}<b>Estadio renal:</b> {stage}</>}
-        {'\n'}<b>Últimos signos:</b> {vitalsTxt || '____'}
-      </p>
-      {rows.length > 0 && (
+      {choice.summary?.trim()
+        ? <p className="doc-text" style={{ whiteSpace: 'pre-wrap' }}>{choice.summary.trim()}{admTxt && !/internad/i.test(choice.summary) ? <>{'\n'}<b>Internación:</b> {admTxt}</> : null}</p>
+        : (
+          <p className="doc-text">
+            {admTxt && <><b>Internación:</b> {admTxt}{'\n'}</>}
+            {dx.length > 0 && <><b>Diagnósticos:</b> {dx.join('; ')}{'\n'}</>}
+            <b>Antecedentes:</b> {ant || '—'}
+            {'\n'}<b>Últimos signos:</b> {vitalsTxt || '____'}
+          </p>
+        )}
+      {choice.otherDx !== undefined && (
+        <>
+          <div className="doc-h">Antecedentes patológicos (CIE-10)</div>
+          {choice.otherDx.length
+            ? <ul style={{ listStyle: 'disc', margin: '2px 0 6px 18px', padding: 0, fontSize: '9.5pt' }}>{choice.otherDx.map(d => <li key={d.code + d.name}>{d.code ? <b>{d.code}</b> : null}{d.code ? ' - ' : ''}{d.name}</li>)}</ul>
+            : <p className="doc-text">Sin otras patologías registradas.</p>}
+        </>
+      )}
+      {(p.allergies || stage) && (
+        <p className="doc-text">
+          {p.allergies ? <><b>Alergias:</b> {p.allergies}</> : null}
+          {stage && <>{p.allergies ? '\n' : ''}<b>Estadio renal:</b> {stage}</>}
+        </p>
+      )}
+      {choice.studies !== undefined ? (
+        <>
+          <div className="doc-h">Estudios</div>
+          {choice.studies.length
+            ? <ul style={{ listStyle: 'disc', margin: '2px 0 6px 18px', padding: 0, fontSize: '9.5pt' }}>{choice.studies.map((x, i) => <li key={i} style={/ANORMAL/.test(x) ? { fontWeight: 700 } : undefined}>{x}</li>)}</ul>
+            : <p className="doc-text">Sin estudios cargados.</p>}
+        </>
+      ) : rows.length > 0 && (
         <table style={table}><thead><tr><th style={th}>Laboratorio</th><th style={th}>Último valor</th><th style={th}>Fecha</th></tr></thead>
           <tbody>{rows.map(({ k, d, x }) => <tr key={k}><td style={td}>{d.label}</td><td style={td}>{`${fmt(x!.v, d.decimals)} ${d.unit || ''}`}</td><td style={td}>{shortDate(x!.date)}</td></tr>)}</tbody></table>
       )}
-      <p className="doc-text"><b>Remedios actuales:</b> {meds.length ? meds.map(m => `${m.drug} ${m.conc}`.trim() + (posology(m) ? ` (${posology(m)})` : '')).join('; ') : '—'}</p>
+      <p className="doc-text"><b>Remedios actuales:</b> {meds.length ? meds.map(m => `${m.drug} ${m.conc}`.trim() + (posology(m) ? ` (${posology(m)})` : '')).join('; ') : antMeds.length ? antMeds.join('; ') : '—'}</p>
       <DocFooter profile={profile} />
       <div className="doc-h" style={{ marginTop: 14 }}>Contrarreferencia (la completa {t.id === 'otra' ? 'el especialista' : `el servicio de ${name}`})</div>
       <table style={table}><tbody>
@@ -238,7 +278,7 @@ export const ReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfi
   );
 };
 
-const ReferralPanel: React.FC<{ choice: ReferralChoice; setChoice: (c: ReferralChoice) => void; targets: ReferralTarget[] }> = ({ choice, setChoice, targets }) => {
+export const ReferralPanel: React.FC<{ choice: ReferralChoice; setChoice: (c: ReferralChoice) => void; targets: ReferralTarget[] }> = ({ choice, setChoice, targets }) => {
   const t = targets.find(x => x.id === choice.target) || targets[0];
   const toggle = (r: string) => setChoice({ ...choice, reasons: choice.reasons.includes(r) ? choice.reasons.filter(x => x !== r) : [...choice.reasons, r] });
   return (
@@ -634,9 +674,9 @@ export function papersFor(p: Patient): PaperId[] {
   const m = ageMonths(p.birthDate);
   const years = m === null ? null : m / 12;
   const preg = !!latestPregnancy((p.specForms || []).filter(r => !r.deleted));
-  if (years !== null && years < 12) return ['vacunas', ...(years < 10 ? ['desarrollo' as PaperId] : []), 'alarma-nino', 'remedios', 'evolucion', 'derivacion'];
-  if (years !== null && years < 18) return ['vacunas', 'metas', 'remedios', 'evolucion', 'derivacion', ...(preg ? ['embarazo' as PaperId] : [])];
-  return ['plan', 'metas', 'presion', 'azucar', 'remedios', 'evolucion', 'derivacion', ...(preg ? ['embarazo' as PaperId] : [])];
+  if (years !== null && years < 12) return ['vacunas', ...(years < 10 ? ['desarrollo' as PaperId] : []), 'alarma-nino', 'remedios', 'evolucion'];
+  if (years !== null && years < 18) return ['vacunas', 'metas', 'remedios', 'evolucion', ...(preg ? ['embarazo' as PaperId] : [])];
+  return ['plan', 'metas', 'presion', 'azucar', 'remedios', 'evolucion', ...(preg ? ['embarazo' as PaperId] : [])];
 }
 
 export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => void; initialTab?: PaperId }> = ({ patient, onClose, initialTab }) => {
