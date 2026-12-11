@@ -18,6 +18,8 @@ export interface HomeLogEntry {
   /** Indicaciones del día: true = cumplió, false = no cumplió. */
   done: { task: string; ok: boolean }[];
   note?: string;
+  /** Hoja semanal "Cómo me siento con el tratamiento": molestias de 0 (nada) a 3 (fuerte), hambre, ánimo y dosis. */
+  feel?: { symptoms: { name: string; level: number }[]; hunger?: string; mood?: string; dose?: string };
   source: 'foto' | 'mano';
   createdAt: string;
   editedAt: string;
@@ -52,6 +54,7 @@ export function planGoalsText(p: Patient, consult?: PlanConsult | null): string 
 /** De "cada 8 horas" / "2 veces al día" / "a la noche" a los momentos del día (mañana, mediodía, tarde, noche). */
 export function doseSlots(freq: string): boolean[] | null {
   const f = (freq || '').toLowerCase();
+  if (/semana|semanal/.test(f)) return null; // 1 vez por semana: se anota el día, no la hora
   const night = /noche|acostar|noite|deitar/.test(f), morning = /mañana|ayunas|desayuno|manhã|jejum|café/.test(f);
   const h = /cada\s*(\d+)\s*h|a cada\s*(\d+)\s*h|(\d+)\s*\/\s*(\d+)\s*h/.exec(f);
   const every = h ? Number(h[1] || h[2] || h[4]) : 0;
@@ -68,6 +71,7 @@ export function doseSlots(freq: string): boolean[] | null {
 /** Horas sugeridas de toma ("8:00 · 20:00"). Vacío si la frecuencia no dice cuántas veces. */
 export function doseHours(freq: string): string[] {
   const f = (freq || '').toLowerCase();
+  if (/semana|semanal/.test(f)) return [];
   const h = /cada\s*(\d+)\s*h|a cada\s*(\d+)\s*h/.exec(f);
   const every = h ? Number(h[1] || h[2]) : 0;
   const fmt = (x: number) => `${x % 24 === 0 ? 24 : x % 24}:00`;
