@@ -1,5 +1,6 @@
 import type { Patient } from '../types/clinical';
 import { bmi, num } from './baseline';
+import { homeVitalsByDate } from './homePlan';
 
 /**
  * Laboratorio con su FECHA DE TOMA (no la de carga), para ver la evolución del paciente.
@@ -296,6 +297,8 @@ export function fmt(n: number, decimals?: number): string {
 export function collectVitalColumns(p: Patient): LabColumn[] {
   type Row = { date: string; source: string; vals: Record<string, unknown>; height?: unknown };
   const rows: Row[] = [];
+  // Lo anotado en casa va primero: si el mismo día hubo consulta, manda lo medido en la consulta.
+  for (const d of homeVitalsByDate(p)) rows.push({ date: d.date, source: 'En casa', vals: d.vals });
   for (const h of p.history || []) {
     const v = h.vitals;
     if (!v) continue;
@@ -316,7 +319,7 @@ export function collectVitalColumns(p: Patient): LabColumn[] {
     rows.push({ date: displayToIso(e.date), source: 'Laboral', height: v.height,
       vals: { pas: v.bp_systolic, pad: v.bp_diastolic, pulse: v.pulse, weight: v.weight } });
   }
-  rows.sort((x, y) => x.date.localeCompare(y.date));
+  rows.sort((x, y) => x.date.localeCompare(y.date) || (x.source === 'En casa' ? -1 : 0) - (y.source === 'En casa' ? -1 : 0));
   const byDate = new Map<string, LabColumn>();
   let lastHeight: number | null = null;
   for (const r of rows) {

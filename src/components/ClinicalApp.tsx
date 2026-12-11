@@ -7,6 +7,8 @@ import type {
 } from '../types/clinical';
 import { calculateAgeFromBirthDate, patientAgeLabel, patientAgeYears } from '../types/clinical';
 import { BaselineEditor } from './BaselineEditor';
+import { HomeLogPanel, HomeLogReadModal } from './HomeLogPanel';
+import type { HomeLogEntry } from '../data/homePlan';
 import { PreopEditor, newPreopFor } from './PreopEditor';
 import { applyPreopToPatient, vitalsFromConsult } from '../data/preopAuto';
 import type { PreopEvaluation } from '../types/hospital';
@@ -503,7 +505,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       { id: 'consultas', label: 'Consultas', Icon: History, count: pt.history.length },
     ];
     if (showsPanel(profile, 'labs') || (pt.labResults || []).length > 0) out.push({ id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, count: (pt.labResults || []).length });
-    if (showsPanel(profile, 'programs') || (pt.followups || []).length > 0) out.push({ id: 'seguimiento', label: 'Seguimiento', Icon: Activity });
+    if (showsPanel(profile, 'programs') || (pt.followups || []).length > 0 || alive(pt.homeLog) > 0) out.push({ id: 'seguimiento', label: 'Seguimiento', Icon: Activity });
     if (showsPanel(profile, 'spec') || alive(pt.specForms) > 0) out.push({ id: 'especialidad', label: 'Especialidad', Icon: Stethoscope, count: alive(pt.specForms) });
     out.push({ id: 'fotos', label: 'Fotos y estudios', Icon: Camera, count: alive(pt.attachments) });
     if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
@@ -522,6 +524,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
   /** «Leer laboratorio de una foto o PDF»: desde la ficha (Laboratorio, Fotos) o desde la consulta. */
   const [labRead, setLabRead] = useState<{ attachments?: Attachment[]; attachDate?: string; toConsult?: boolean } | null>(null);
+  const [homeRead, setHomeRead] = useState(false);
   const [printState, setPrintState] = useState<{ open: boolean; consultation: Partial<ConsultationRecord> | null; tab: PrintTab; template?: string }>({ open: false, consultation: null, tab: 'prescription' });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ loading: false, analysis: null });
@@ -940,6 +943,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       });
     }
   };
+  /** Lo que el paciente anotó en su casa (leído de la foto de su hoja o cargado a mano). */
+  const saveHomeLog = (list: HomeLogEntry[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, homeLog: list, updatedAt: new Date().toISOString() } : p)));
+  };
   const saveLabResults = (list: LabResult[]) => {
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, labResults: list, updatedAt: new Date().toISOString() } : p)));
@@ -1084,6 +1092,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const labReadModal = labRead && patient && (
     <LabReadModal patient={patient} notify={notify} attachments={labRead.attachments} attachDate={labRead.attachDate}
       onClose={() => setLabRead(null)} onSave={r => saveLabReading(r, labRead.toConsult)} />
+  );
+  const homeReadModal = homeRead && patient && (
+    <HomeLogReadModal patient={patient} consult={view === 'consult' ? draft : null} notify={notify}
+      onClose={() => setHomeRead(false)} onSave={entries => saveHomeLog([...(patient.homeLog || []), ...entries])} />
   );
 
   const patientForm = formModal.open && (
@@ -1312,6 +1324,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {tab === 'resumen' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
 
         {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} onReadPhoto={() => setLabRead({})} />}
+        {tab === 'seguimiento' && <HomeLogPanel patient={patient} onSave={saveHomeLog} onRead={() => setHomeRead(true)} />}
         {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
         {tab === 'especialidad' && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
         {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" onReadLab={a => setLabRead({ attachments: [a] })} />}
@@ -1343,6 +1356,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {patientForm}
         {printModal}
         {labReadModal}
+        {homeReadModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
         {preopModals}
       </div>
@@ -1596,6 +1610,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-sm">Resultados de estudios</h3>
           <button type="button" onClick={() => setLabRead({ attachDate: draft.date, toConsult: true })} className="ml-auto mr-3 text-xs font-bold text-white bg-night-900 hover:bg-night-800 rounded-full px-3 py-1.5 flex items-center gap-1"><Camera size={14} /> Foto del laboratorio</button>
+          <button type="button" onClick={() => setHomeRead(true)} className="mr-3 text-xs font-bold text-teal-800 ring-1 ring-teal-300 bg-teal-50 hover:bg-teal-100 rounded-full px-3 py-1.5 flex items-center gap-1" data-testid="foto-control-casa"><Camera size={14} /> Foto del control en casa</button>
           <button type="button" onClick={() => patchDraft({ studyResults: [...(draft.studyResults || []), { id: Date.now() + (draft.studyResults || []).length, type: STUDY_TYPES[0], content: '' }] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar resultado</button>
         </div>
         <p className="text-[11px] text-slate-500">Resultados que trae el paciente (laboratorio, imágenes, etc.). Quedan como antecedente y figuran en el resumen de consultas anteriores.</p>
@@ -1637,7 +1652,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       />
       {printModal}
       {labReadModal}
-      {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
+      {homeReadModal}
+      {showPapers && <PatientPapersModal patient={patient} consult={draft} onClose={() => setShowPapers(false)} />}
         {preopModals}
     </div>
   );

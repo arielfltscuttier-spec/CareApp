@@ -132,6 +132,44 @@ export function runsInApp(id: EngineId, prefs: AiPrefs): boolean {
 /** Primer motor elegido que responde dentro de la ficha (para los botones "IA: evaluar…"). */
 export const defaultInAppEngine = (prefs = loadAiPrefs()) => prefs.selected.find(id => runsInApp(id, prefs));
 
+/** Orden de respaldo: las IA elegidas que responden dentro de la ficha, en el orden que puso el médico. */
+export const fallbackOrder = (prefs = loadAiPrefs()): EngineId[] => prefs.selected.filter(id => runsInApp(id, prefs));
+
+/** Error de un motor que no es culpa del pedido (sin saldo, sin conexión, clave, saturado…): conviene probar con otro. */
+const shortReason = (e: any) => {
+  const m = String(e?.message || e || '');
+  if (/saldo|cr[eé]dito|balance|l[ií]mite|tope/i.test(m)) return 'sin saldo o límite alcanzado';
+  if (/conect|internet|network|fetch/i.test(m)) return 'sin conexión';
+  if (/clave|key/i.test(m)) return 'clave no aceptada';
+  if (/saturad|overload/i.test(m)) return 'saturado';
+  if (/audio/i.test(m)) return 'no escucha audio';
+  if (/no est[aá] disponible/i.test(m)) return 'no disponible aquí';
+  return 'error';
+};
+
+/**
+ * Prueba el motor pedido y, si falla, pasa solo al siguiente de la lista del médico.
+ * Devuelve la respuesta del primero que contesta; en `source` se aclara si hubo respaldo.
+ */
+async function withFallback<T extends { source: string }>(first: EngineId, prefs: AiPrefs, run: (id: EngineId) => Promise<T>): Promise<T> {
+  if (!engineInfo(first)) throw new Error('Motor de IA desconocido.');
+  const order = [first, ...fallbackOrder(prefs).filter(id => id !== first)];
+  const failed: Array<{ id: EngineId; err: any }> = [];
+  for (const id of order) {
+    try {
+      const r = await run(id);
+      if (!failed.length) return r;
+      const note = failed.map(f => `${engineInfo(f.id)?.name} no respondió: ${shortReason(f.err)}`).join('; ');
+      window.dispatchEvent(new CustomEvent('careapp:ai-fallback', { detail: { from: failed.map(f => f.id), to: id, note } }));
+      return { ...r, source: `${r.source} (respaldo: ${note})` };
+    } catch (err) {
+      failed.push({ id, err });
+    }
+  }
+  if (failed.length === 1) throw failed[0].err;
+  throw new Error(`Ninguna IA pudo responder. ${failed.map(f => `${engineInfo(f.id)?.name}: ${String(f.err?.message || f.err).slice(0, 160)}`).join(' · ')}`);
+}
+
 // ---------------------------------------------------------------
 // Pedido y respuesta (mismo formato que el servidor del programa)
 // ---------------------------------------------------------------
@@ -376,8 +414,12 @@ async function callServer(mode: string, patient: { gender: string; age: string }
 
 export interface EngineResult { analysis: any; source: string }
 
-/** Consulta el motor elegido. Solo viaja sexo, edad y el texto clínico (sin nombre, C.I. ni teléfono). */
-export async function askEngine(id: EngineId, mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, prefs = loadAiPrefs()): Promise<EngineResult> {
+/** Consulta el motor elegido; si falla, pasa a la siguiente IA de la lista. Solo viaja sexo, edad y el texto clínico (sin nombre, C.I. ni teléfono). */
+export function askEngine(id: EngineId, mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, prefs = loadAiPrefs()): Promise<EngineResult> {
+  return withFallback(id, prefs, x => askEngineOnce(x, mode, patient, dossier, prefs));
+}
+
+async function askEngineOnce(id: EngineId, mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, prefs: AiPrefs): Promise<EngineResult> {
   const info = engineInfo(id);
   if (!info) throw new Error('Motor de IA desconocido.');
   if (id === 'servidor') {
@@ -403,7 +445,11 @@ export async function askEngine(id: EngineId, mode: 'consult' | 'admission', pat
  * Pedido con respuesta JSON de forma libre (por ejemplo, ordenar un dictado en los campos de la consulta).
  * `schema` va en formato JSON Schema estándar; para Google se convierte solo.
  */
-export async function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs(), media: AiMedia[] = []): Promise<{ data: any; source: string }> {
+export function askStructured(id: EngineId, prompt: string, schema: any, name: string, prefs = loadAiPrefs(), media: AiMedia[] = []): Promise<{ data: any; source: string }> {
+  return withFallback(id, prefs, x => askStructuredOnce(x, prompt, schema, name, prefs, media));
+}
+
+async function askStructuredOnce(id: EngineId, prompt: string, schema: any, name: string, prefs: AiPrefs, media: AiMedia[]): Promise<{ data: any; source: string }> {
   const info = engineInfo(id);
   if (!info) throw new Error('Motor de IA desconocido.');
   if (id === 'servidor') {
