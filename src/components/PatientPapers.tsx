@@ -17,6 +17,8 @@ import { VACCINES_BR, VACCINES_PY, MILESTONES, ageMonths } from '../data/vaccine
 import { REFERRAL_TARGETS, referralTargetsFor } from '../data/referrals';
 import type { ReferralTarget } from '../data/referrals';
 import { doctorSpecialties } from '../config/specialties';
+import { isMetabolicPatient } from '../data/metabolicGoals';
+import { DosePlanTable, FeelingSheet, MetabolicGoalsPage, MetabolicGoalsTable } from './MetabolicGoalsDocs';
 
 /**
  * Papeles para el paciente, armados con sus datos:
@@ -137,13 +139,14 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
   const next = upcoming(p);
   if (consult?.nextVisit && !next.some(n => n.what === 'Próxima consulta')) next.unshift({ what: 'Próxima consulta', when: shortDate(consult.nextVisit), late: false });
   const indications = planGoalsText(p, consult);
+  const metab = isMetabolicPatient(p, consult);
   return (
     <>
     <div className="doc-sheet doc-flow">
       <DocHeader profile={profile} tag="Mi plan de salud" date={todayStr()} />
       <PatientBox patient={p} />
       <div className="doc-h">Mis metas</div>
-      {goals.length ? (
+      {metab ? <MetabolicGoalsTable patient={p} compact /> : goals.length ? (
         <table style={table}><thead><tr><th style={th}>Qué</th><th style={th}>Mi meta</th><th style={th}>Cómo estoy</th><th style={th}>Fecha</th></tr></thead>
           <tbody>{goals.map(g => (
             <tr key={g.label}><td style={td}>{g.label}</td><td style={td}>{g.goal} {g.unit}</td>
@@ -151,10 +154,11 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
               <td style={td}>{g.last ? shortDate(g.last.date) : ''}</td></tr>
           ))}</tbody></table>
       ) : <p className="doc-muted">Todavía no hay metas ni valores cargados.</p>}
-      <p className="doc-small">Verde: en la meta · Amarillo: cerca · Rojo: lejos.</p>
+      {!metab && <p className="doc-small">Verde: en la meta · Amarillo: cerca · Rojo: lejos.</p>}
 
       <div className="doc-h">Mis remedios y cómo tomarlos</div>
       <MedsPlanTable meds={meds} names={names} />
+      {metab && <DosePlanTable patient={p} consult={consult} />}
 
       {indications ? (<>
         <div className="doc-h">Lo que tengo que hacer</div>
@@ -412,9 +416,25 @@ const box = (border: string, bg: string): React.CSSProperties => ({ border: `1px
 const ul: React.CSSProperties = { listStyle: 'disc', margin: '4px 0 0 16px', padding: 0, fontSize: '9pt', lineHeight: 1.45 };
 const blankRows = (n: number, cols: number, h = 20) => Array.from({ length: n }).map((_, i) => <tr key={`b${i}`}>{Array.from({ length: cols }).map((__, j) => <td key={j} style={{ ...td, height: h }} />)}</tr>);
 
-export const GoalsDocument: React.FC<{ patient: Patient; profile: DoctorProfile }> = ({ patient: p, profile }) => {
+/**
+ * "Mis metas": con obesidad o síndrome metabólico, la hoja de metas metabólicas (gráfico del peso, logros,
+ * inicio → ahora → meta, remedios de la indicación y plan de dosis). Siempre va con la hoja semanal
+ * "Cómo me siento con el tratamiento", que se carga en la ficha con una foto.
+ */
+export const GoalsDocument: React.FC<{ patient: Patient; profile: DoctorProfile; consult?: PlanConsult | null }> = ({ patient: p, profile, consult }) => {
+  const meds = planMeds(p, consult);
+  const names = dxNames(p);
+  for (const d of consult?.diagnoses || []) names.set(dxKey(d), d.name);
+  const medsTable = <MedsPlanTable meds={meds} names={names} minRows={meds.length ? 1 : 3} />;
+  if (isMetabolicPatient(p, consult)) return (
+    <>
+      <MetabolicGoalsPage patient={p} profile={profile} consult={consult} meds={medsTable} />
+      <FeelingSheet patient={p} profile={profile} consult={consult} />
+    </>
+  );
   const goals = goalRows(p);
   return (
+    <>
     <div className="doc-sheet doc-flow">
       <DocHeader profile={profile} tag="Mis metas" date={todayStr()} />
       <PatientBox patient={p} />
@@ -429,6 +449,8 @@ export const GoalsDocument: React.FC<{ patient: Patient; profile: DoctorProfile 
           {blankRows(Math.max(2, 6 - goals.length), 5)}
         </tbody></table>
       <p className="doc-small">Verde: en la meta · Amarillo: cerca · Rojo: lejos. La columna "Próxima vez" es para anotar el valor del próximo control.</p>
+      <div className="doc-h">Mis remedios y cómo tomarlos</div>
+      {medsTable}
       <div style={box('#10b981', '#f0fdf4')}>
         <b>Lo que me acerca a mis metas</b>
         <ul style={ul}>
@@ -442,6 +464,8 @@ export const GoalsDocument: React.FC<{ patient: Patient; profile: DoctorProfile 
       <div style={{ ...box('#cbd5e1', '#fff'), minHeight: 60 }}><b>Mi compromiso hasta el próximo control:</b></div>
       <DocFooter profile={profile} />
     </div>
+    <FeelingSheet patient={p} profile={profile} consult={consult} />
+    </>
   );
 };
 
@@ -704,7 +728,7 @@ export const ChildAlarmDocument: React.FC<{ patient: Patient; profile: DoctorPro
 export type PaperId = 'plan' | 'metas' | 'presion' | 'azucar' | 'remedios' | 'evolucion' | 'derivacion' | 'embarazo' | 'vacunas' | 'desarrollo' | 'alarma-nino';
 
 const PAPER_LABEL: Record<PaperId, string> = {
-  plan: 'Mi plan de salud y control en casa', metas: 'Mis metas', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
+  plan: 'Mi plan de salud y control en casa', metas: 'Mis metas y cómo me siento', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
   evolucion: 'Evolución (laboratorio y signos)', derivacion: 'Derivación a otra especialidad', embarazo: 'Mi embarazo: signos de alarma',
   vacunas: 'Carné de vacunas', desarrollo: 'Desarrollo y cómo estimularlo', 'alarma-nino': 'Signos de alarma y fiebre',
 };
@@ -732,7 +756,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const [tab, setTab] = useState<PaperId>(initialTab && ids.includes(initialTab) ? initialTab : initialTab === 'derivacion' ? 'derivacion' : ids[0]);
   const P = { patient, profile };
   const doc = tab === 'plan' ? <HealthPlanDocument {...P} consult={consult} />
-    : tab === 'metas' ? <GoalsDocument {...P} />
+    : tab === 'metas' ? <GoalsDocument {...P} consult={consult} />
     : tab === 'presion' ? <HomeBpDocument {...P} />
     : tab === 'azucar' ? <HomeGlucoseDocument {...P} />
     : tab === 'remedios' ? <MedsScheduleDocument {...P} consult={consult} />
