@@ -5,6 +5,7 @@ import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, limits, r
 import type { LabColumn, LabDef, Level, Targets } from '../data/labs';
 import { VACCINES_BR, VACCINES_PY, ageMonths } from '../data/vaccines';
 import { isPt } from '../i18n';
+import { formatGs, parseGs } from '../config/practice';
 import { SPEC_FORM_BY_ID, gestationalDays, latestPregnancy, patientAlerts } from '../data/specialtyForms';
 
 /**
@@ -49,8 +50,8 @@ const PRIORITY: Record<string, string[]> = {
   clinica: ['pa', 'glu', 'capglu', 'hba1c', 'peso', 'ldl', 'tg', 'hdl', 'chol', 'creat', 'egfr', 'k', 'na', 'acr'],
   pediatria: ['vacunas', 'hb', 'peso', 'ferritin', 'pa', 'glu'],
   gineco: ['emb-0', 'emb-1', 'emb-2', 'emb-3', 'emb-4', 'pa', 'hb', 'glu', 'peso', 'ferritin', 'tsh', 'plt'],
-  estetica: ['peso', 'hb', 'plt', 'glu', 'pa', 'inr'],
-  plastica: ['hb', 'plt', 'inr', 'tp', 'glu', 'pa', 'peso', 'creat'],
+  estetica: ['aes-cons', 'aes-tox', 'aes-fil', 'aes-saldo', 'peso', 'hb', 'plt', 'glu', 'pa', 'inr'],
+  plastica: ['aes-cons', 'aes-tox', 'aes-fil', 'aes-saldo', 'hb', 'plt', 'inr', 'tp', 'glu', 'pa', 'peso', 'creat'],
   cirugia: ['hb', 'plt', 'inr', 'tp', 'glu', 'pa', 'creat', 'k'],
 };
 
@@ -145,6 +146,51 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
       else if (c.tone === 'warn') push(c.label === 'Toca' ? c.value : c.label, c.label === 'Toca' ? 'Pendiente' : c.value, 'near', i++);
     }
   }
+  // Estética: consentimiento, control de toxina, retoque de relleno, paquetes y saldo.
+  const aes = (p.aesthetic || []).filter(r => !r.deleted).sort((x, y) => x.date.localeCompare(y.date));
+  const pkgs = (p.packages || []).filter(k => !k.deleted);
+  if (specs.some(x => x === 'estetica' || x === 'plastica') || aes.length || pkgs.length) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const daysSince = (iso?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Math.round((today.getTime() - new Date(+m[1], +m[2] - 1, +m[3]).getTime()) / 86400000) : null; };
+    const last = aes[aes.length - 1];
+    if (last) {
+      const done = (last.toxin || []).some(t => t.units) || (last.filler || []).some(f => f.volume) || (last.points || []).length > 0;
+      if (last.signature) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Firmado', unit: '', meta: '', lv: 'ok', date: '', trend: null, tab: 'estetica', note: `firmado el ${shortDate(last.signature.at.slice(0, 10))}` });
+      else if ((done || (last.plan || []).some(Boolean)) && (daysSince(last.date) ?? 999) <= 60) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Sin firmar', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'estetica',
+        note: `la ficha del ${shortDate(last.date)} no tiene la firma del paciente en pantalla. Puede firmar en la tablet o el celular (si firmó en papel, suba la foto en la ficha)` });
+    }
+    const lastTox = [...aes].reverse().find(r => (r.toxin || []).some(t => t.units) || (r.points || []).some(x => x.kind === 'toxina'));
+    if (lastTox) {
+      const d = daysSince(lastTox.toxinDate || lastTox.date);
+      const units = (lastTox.toxin || []).reduce((s2, t) => s2 + (parseFloat(String(t.units).replace(',', '.')) || 0), 0)
+        + (lastTox.points || []).filter(x => x.kind === 'toxina').reduce((s2, x) => s2 + (parseFloat(String(x.dose).replace(',', '.')) || 0), 0);
+      if (d !== null) {
+        const lv: Level = d >= 10 && d <= 21 ? 'near' : d > 150 ? 'near' : 'ok';
+        out.push({ key: 'aes-tox', label: 'Toxina', value: units ? fmt(units, 0) : `${d} días`, unit: units ? `U · hace ${d} días` : '', meta: '', lv, date: '', trend: null, tab: 'estetica',
+          note: d < 10 ? `aplicada hace ${d} días; el control es a los 15 días` : d <= 21 ? `toca el control de los 15 días (aplicada hace ${d} días)` : d > 150 ? `hace ${d} días: el efecto suele durar 4 a 6 meses, ofrecer nueva aplicación` : `aplicada hace ${d} días; efecto vigente` });
+      }
+    }
+    const lastFil = [...aes].reverse().find(r => (r.filler || []).some(f => f.volume) || (r.points || []).some(x => x.kind === 'relleno'));
+    if (lastFil) {
+      const d = daysSince(lastFil.fillerDate || lastFil.date);
+      if (d !== null) {
+        const months = Math.floor(d / 30.4);
+        const zones = [...new Set([...(lastFil.filler || []).filter(f => f.volume).map(f => f.region), ...(lastFil.points || []).filter(x => x.kind === 'relleno').map(x => x.zone || '')].filter(Boolean))].slice(0, 2).join(', ');
+        out.push({ key: 'aes-fil', label: zones ? `Relleno · ${zones}` : 'Relleno', value: String(months), unit: months === 1 ? 'mes' : 'meses', meta: '', lv: months >= 9 ? 'near' : 'ok', date: '', trend: null, tab: 'estetica',
+          note: months >= 9 ? `aplicado hace ${months} meses: evaluar retoque` : `aplicado hace ${months} meses; dura 9 a 12 meses` });
+      }
+    }
+    let owes = 0;
+    for (const k of pkgs) {
+      const paid = (k.payments || []).reduce((s2, x) => s2 + parseGs(x.amount), 0), price = parseGs(k.price);
+      if (price > paid) owes += price - paid;
+      const used = (k.used || []).length;
+      if (used < k.sessions) out.push({ key: `aes-paq-${k.id}`, label: `Paquete · ${k.name}`, value: `${used}/${k.sessions}`, unit: 'sesiones', meta: '', lv: 'ok', date: '', trend: null, tab: 'estetica',
+        done: used, total: k.sessions, note: `hizo ${used} de ${k.sessions} sesiones` });
+    }
+    if (owes > 0) out.push({ key: 'aes-saldo', label: 'Saldo a cobrar', value: formatGs(owes).replace(/^Gs\.?\s*/, ''), unit: formatGs(owes).startsWith('Gs') ? 'Gs.' : '', meta: '', lv: 'near', date: '', trend: null, tab: 'estetica',
+      note: `debe ${formatGs(owes)} de sus paquetes` });
+  }
   // Biopsias sin resultado (gastro / cirugía).
   patientAlerts(recs).forEach((t, i) => out.push({ key: `bio-${i}`, label: 'Biopsia', value: 'Sin resultado', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'especialidad', note: t }));
   const pri = specs.flatMap(s => PRIORITY[s] || []);
@@ -186,7 +232,7 @@ const Bar: React.FC<{ it: SemItem }> = ({ it }) => {
 
 const Trend: React.FC<{ t: number | null }> = ({ t }) => t === null ? null : t > 0 ? <TrendingUp size={12} /> : t < 0 ? <TrendingDown size={12} /> : <Minus size={12} />;
 
-const word = (it: SemItem) => it.note !== undefined ? (it.lv === 'far' ? 'Urgente' : 'Pendiente') : WORD[it.lv];
+const word = (it: SemItem) => it.note !== undefined ? (it.lv === 'far' ? 'Urgente' : it.lv === 'near' ? 'Pendiente' : 'Al día') : WORD[it.lv];
 
 const Tile: React.FC<{ it: SemItem; on: boolean; onClick: () => void }> = ({ it, on, onClick }) => (
   <button type="button" onClick={onClick} data-testid={`semaforo-${it.key}`}
@@ -244,7 +290,7 @@ function hints(it: SemItem): string[] {
   const out: string[] = [];
   if (it.note !== undefined) {
     out.push(it.value === 'Pendiente' ? `${it.label}: falta hacerlo.` : `${it.label}: ${it.note}.`);
-    out.push('Se toma de la ficha de su especialidad; al cargarlo ahí, este cuadro cambia solo.');
+    out.push(it.tab === 'estetica' ? 'Se toma de la ficha estética y los paquetes; al cargarlo ahí, este cuadro cambia solo.' : 'Se toma de la ficha de su especialidad; al cargarlo ahí, este cuadro cambia solo.');
     return out;
   }
   if (it.total) {
@@ -295,7 +341,7 @@ const Detail: React.FC<{ it: SemItem; onClose: () => void; onGo: (tab: string) =
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => onGo(it.tab || 'laboratorio')} className="h-10 px-4 rounded-full bg-teal-600 text-white text-sm font-bold flex items-center gap-1.5 flex-1 sm:flex-none justify-center">
-          {it.total ? <Syringe size={15} /> : <FlaskConical size={15} />} {it.total ? 'Abrir la libreta' : it.tab === 'especialidad' ? 'Abrir la ficha' : 'Ver toda la evolución'}</button>
+          {it.key === 'vacunas' ? <Syringe size={15} /> : <FlaskConical size={15} />} {it.key === 'vacunas' ? 'Abrir la libreta' : it.tab === 'estetica' ? 'Abrir estética' : it.tab === 'especialidad' ? 'Abrir la ficha' : 'Ver toda la evolución'}</button>
         {onConsult && <button type="button" onClick={onConsult} className="h-10 px-4 rounded-full bg-white ring-1 ring-slate-300 text-sm font-semibold flex items-center gap-1.5 flex-1 sm:flex-none justify-center"><Plus size={15} /> Nueva consulta</button>}
       </div>
     </div>
