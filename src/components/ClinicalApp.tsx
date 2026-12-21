@@ -39,7 +39,7 @@ import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel, LabSummaryTable } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
 import { PatientInsights } from './PatientInsights';
-import { PatientKeyValues } from './PatientKeyValues';
+import { PatientSemaphore } from './PatientSemaphore';
 import { IntakeSummary } from './IntakeModals';
 import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
@@ -1228,7 +1228,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           </div>
         </div>
 
-        {tab === 'resumen' && <PatientKeyValues patient={patient} onOpen={() => setPatientTab('laboratorio')} />}
+        {tab === 'resumen' && <PatientSemaphore patient={patient} specs={doctorSpecialties(profile)} country={profile.country === 'BR' ? 'BR' : profile.country === 'PY' ? 'PY' : undefined}
+          onGo={id => setPatientTab((tabs.find(t => t.id === id)?.id ?? 'consultas') as PatientTabId)} onConsult={() => startConsult()} />}
 
         <div className={tab === 'resumen' ? 'grid xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 items-start' : 'contents'}>
         {tab === 'resumen' && (
