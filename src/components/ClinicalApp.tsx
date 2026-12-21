@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send, Mic, Receipt, ListChecks } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -39,6 +39,7 @@ import { ProgramsPanel } from './ProgramsPanel';
 import { LabEvolutionPanel, LabSummaryTable } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
 import { PatientInsights } from './PatientInsights';
+import { PatientKeyValues } from './PatientKeyValues';
 import { IntakeSummary } from './IntakeModals';
 import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
@@ -651,6 +652,13 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     setView('consult');
   };
 
+  // Botón grande «Dictar / grabar con IA»: abre el dictado de la consulta y lo muestra.
+  const [dictSignal, setDictSignal] = useState(0);
+  const openDictation = () => {
+    setDictSignal(n => n + 1);
+    setTimeout(() => document.querySelector('[data-dictation]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
+  };
+
   // Celular: "Dictar" abre la consulta nueva con el dictado; "Receta" repite la receta de la última consulta.
   const didAction = useRef(false);
   useEffect(() => {
@@ -1168,53 +1176,64 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const tab = tabs.some(t => t.id === patientTab) ? patientTab : 'resumen';
     const last = patient.history[0];
     const card = 'bg-white rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70';
+    const pill = 'h-9 px-3.5 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center gap-1.5 shrink-0';
+    const iconBtn = 'h-9 w-9 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0';
     return (
-      <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
+      <div className="max-w-7xl mx-auto px-3 py-3 sm:px-5 sm:py-4 space-y-3">
         <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Pacientes</button>
 
-        <div className={card}>
-          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <span className="h-14 w-14 shrink-0 rounded-2xl bg-teal-50 text-teal-800 font-display font-extrabold text-lg flex items-center justify-center">{patientInitials(patient.fullName)}</span>
-              <div className="min-w-0">
-                <h1 className="text-2xl sm:text-[28px] leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
-                <p className="text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
-                  <span>{newbornPending(patient) && patient.newborn?.kind === 'sin' ? 'Sin documento' : <>C.I. {patient.id}</>}</span>
-                  {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
-                  <span>{genderLabel(patient.gender)}</span>
-                  {patient.phone && <span className="flex items-center gap-1"><Phone size={13} /> {patient.phone}</span>}
-                  {patient.bloodGroup && <span className="font-semibold text-red-800" data-testid="grupo-sanguineo">Grupo {patient.bloodGroup}</span>}
-                  {patient.source && <span>Llegó por: {patient.source}</span>}
-                </p>
-              </div>
+        <div className={card + ' !p-0 overflow-hidden'}>
+          <div className="px-4 sm:px-5 pt-4 flex items-start gap-3">
+            <span className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 rounded-2xl bg-teal-50 text-teal-800 font-display font-extrabold text-base flex items-center justify-center">{patientInitials(patient.fullName)}</span>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl sm:text-2xl leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
+              <p className="text-[13px] text-slate-500 flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-0.5">
+                <span className="font-mono text-[12px]">{newbornPending(patient) && patient.newborn?.kind === 'sin' ? 'Sin documento' : <>C.I. {patient.id}</>}</span>
+                {patientAgeLabel(patient) && <span>{patientAgeLabel(patient)} años</span>}
+                <span>{genderLabel(patient.gender)}</span>
+                {patient.phone && <span className="flex items-center gap-1"><Phone size={12} /> {patient.phone}</span>}
+                {patient.bloodGroup && <span className="font-semibold text-red-800" data-testid="grupo-sanguineo">Grupo {patient.bloodGroup}</span>}
+                {patient.source && <span>Llegó por: {patient.source}</span>}
+                {patient.allergies && <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-red-50 text-red-700 ring-1 ring-red-200 flex items-center gap-1"><ShieldAlert size={12} /> Alergia: {patient.allergies}</span>}
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
-              <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
-              <button onClick={openReferral} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={16} /> Interconsulta</button>
-              <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={17} /> Ficha previa</button>
-              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={17} /></button>
-              <button onClick={() => setFormModal({ open: true, patient })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Editar datos" aria-label="Editar datos"><Pencil size={17} /></button>
-              <button onClick={() => deletePatient(patient)} className="h-11 w-11 rounded-full ring-1 ring-red-100 hover:bg-red-50 text-red-500 flex items-center justify-center" title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={17} /></button>
+            <div className="hidden md:flex items-center gap-1.5">
+              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className={iconBtn} title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={16} /></button>
+              <button onClick={() => setFormModal({ open: true, patient })} className={iconBtn} title="Editar datos" aria-label="Editar datos"><Pencil size={16} /></button>
+              <button onClick={() => deletePatient(patient)} className={iconBtn + ' !ring-red-100 hover:!bg-red-50 !text-red-500'} title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={16} /></button>
             </div>
           </div>
-          {patient.newborn && <NewbornBanner p={patient} onEdit={() => setFormModal({ open: true, patient })} onPostpone={() => postponeNewborn(patient)} />}
-          {patient.allergies && (
-            <div className="mt-4 bg-red-50 text-red-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
-          )}
+          {/* Botones de acción: siempre arriba, en una sola fila (en el celular se desliza). */}
+          <div className="px-4 sm:px-5 pt-3 flex items-center gap-2 overflow-x-auto no-scrollbar" data-testid="acciones-ficha">
+            <button onClick={() => startConsult()} className="h-10 bg-teal-600 hover:bg-teal-800 text-white px-4 rounded-full text-sm font-bold flex items-center gap-1.5 shadow-md shadow-teal-600/25 shrink-0"><Plus size={17} /> Nueva consulta</button>
+            <button onClick={() => { startConsult(); openDictation(); }} className="h-10 bg-violet-600 hover:bg-violet-700 text-white px-4 rounded-full text-sm font-bold flex items-center gap-1.5 shadow-md shadow-violet-600/25 shrink-0" title="Abre una consulta nueva con el dictado o la grabación listos" data-testid="dictar-ficha"><Mic size={16} /> Dictar consulta</button>
+            <button onClick={() => setShowPapers(true)} className={pill} title="Mi plan de salud, metas y remedios, evolución"><FileText size={15} /> Papeles</button>
+            <button onClick={openReferral} className={pill} title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={15} /> Interconsulta</button>
+            <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className={pill} title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={15} /> Ficha previa</button>
+            <span className="md:hidden flex items-center gap-1.5">
+              <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className={iconBtn} title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={16} /></button>
+              <button onClick={() => setFormModal({ open: true, patient })} className={iconBtn} title="Editar datos" aria-label="Editar datos"><Pencil size={16} /></button>
+              <button onClick={() => deletePatient(patient)} className={iconBtn + ' !ring-red-100 hover:!bg-red-50 !text-red-500'} title="Eliminar paciente" aria-label="Eliminar paciente"><Trash2 size={16} /></button>
+            </span>
+          </div>
+          {patient.newborn && <div className="px-4 sm:px-5"><NewbornBanner p={patient} onEdit={() => setFormModal({ open: true, patient })} onPostpone={() => postponeNewborn(patient)} /></div>}
 
-
-          <div className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 border-b border-slate-100 flex gap-1 overflow-x-auto" role="tablist">
+          <div className="mt-3 px-3 sm:px-4 border-b border-slate-100 flex gap-0.5 overflow-x-auto no-scrollbar" role="tablist">
             {tabs.map(t => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setPatientTab(t.id)}
-                className={`shrink-0 px-3.5 py-2.5 text-sm font-semibold border-b-2 -mb-px transition flex items-center gap-1.5 ${tab === t.id ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
-                <t.Icon size={16} /> {t.label}{t.count ? <span className={`text-[11px] rounded-full px-1.5 ${tab === t.id ? 'bg-teal-50' : 'bg-slate-100'}`}>{t.count}</span> : null}
+                className={`shrink-0 px-3 py-2.5 text-[13px] font-semibold border-b-2 -mb-px transition flex items-center gap-1.5 ${tab === t.id ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
+                <t.Icon size={15} /> {t.label}{t.count ? <span className={`text-[11px] rounded-full px-1.5 ${tab === t.id ? 'bg-teal-50' : 'bg-slate-100'}`}>{t.count}</span> : null}
               </button>
             ))}
           </div>
+        </div>
 
-          {tab === 'resumen' && (
-            <div className="pt-1">
+        {tab === 'resumen' && <PatientKeyValues patient={patient} onOpen={() => setPatientTab('laboratorio')} />}
+
+        <div className={tab === 'resumen' ? 'grid xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 items-start' : 'contents'}>
+        {tab === 'resumen' && (
+        <div className={card + ' min-w-0'}>
+            <div className="-mt-3">
           {(() => {
             const fp = [...(patient.intakes || [])].filter(x => !(x as { deleted?: boolean }).deleted).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
             return fp ? (
@@ -1292,10 +1311,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                 <p className="mt-4 text-sm text-slate-500">Sin alergias ni antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
               )}
             </div>
-          )}
         </div>
+        )}
 
         {tab === 'resumen' && (
+          <div className="space-y-3 min-w-0">
           <div className={card}>
             <div className="flex items-center justify-between gap-2 mb-3">
               <h2 className="text-lg font-bold text-night-900">Última consulta</h2>
@@ -1319,9 +1339,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               </div>
             )}
           </div>
+          <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />
+          </div>
         )}
-
-        {tab === 'resumen' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
+        </div>
 
         {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} onReadPhoto={() => setLabRead({})} />}
         {tab === 'seguimiento' && <HomeLogPanel patient={patient} onSave={saveHomeLog} onRead={() => setHomeRead(true)} />}
@@ -1374,61 +1395,87 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     </div>
   );
 
+  const cBtn = 'shrink-0 h-9 px-3 rounded-full ring-1 ring-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5';
+  const prevVitals = (() => {
+    const pv = patient.history.find(h => h.id !== draft.id)?.vitals;
+    if (!pv) return '';
+    return [pv.bp_systolic && pv.bp_diastolic ? `PA ${pv.bp_systolic}/${pv.bp_diastolic}` : '', pv.weight ? `Peso ${pv.weight} kg` : '', pv.glycemia ? `Gluc. ${pv.glycemia}` : ''].filter(Boolean).join(' · ');
+  })();
+
   return (
-    <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+    <div className="max-w-7xl mx-auto px-3 pb-3 sm:px-5 sm:pb-4">
       <datalist id="dl-drugs">{pyDrugs.names.map(d => <option key={d} value={d} />)}</datalist>
       {draft.medications.map((m, i) => { const d = pyDrugs.find(m.drug); return d ? <datalist key={i} id={`dl-conc-${i}`}>{d.forms.map((f, k) => <option key={k} value={f.conc}>{f.pres}</option>)}</datalist> : null; })}
       <datalist id="dl-pres">{PRESENTATIONS.map(d => <option key={d} value={d} />)}</datalist>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button onClick={leaveConsult} className="text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Volver al paciente</button>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setDrawerOpen(true)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><History size={14} /> Consultas anteriores</button>
-          <button onClick={() => { const r = previewRecord(); if (r) setPrintState({ open: true, consultation: r, tab: 'prescription' }); }} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 bg-white hover:bg-slate-50"><Printer size={14} /> Vista previa</button>
-          <button onClick={() => saveConsult()} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center gap-1"><Save size={14} /> Guardar</button>
-          <button onClick={openPreop} className="px-3 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-800 text-xs font-bold flex items-center gap-1 hover:bg-indigo-50" title="Se completa sola con los antecedentes, signos vitales, examen físico, laboratorio y remedios de esta consulta" data-testid="preop-consulta"><ClipboardCheck size={14} /> Pre-quirúrgico</button>
-          <button onClick={openReferral} className="px-3 py-2 rounded-lg border border-violet-300 bg-white text-violet-800 text-xs font-bold flex items-center gap-1 hover:bg-violet-50" title="Pedido de interconsulta a otra especialidad, con resumen del caso (con o sin IA)" data-testid="interconsulta-consulta"><Send size={14} /> Interconsulta</button>
-          <button onClick={dischargeFromConsult} className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
-          <button onClick={admitFromConsult} className="px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
-          <button onClick={saveAndPrint} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1"><Printer size={14} /> Guardar e imprimir</button>
+      {/* Barra de acciones fija arriba: siempre a mano mientras se escribe la consulta. */}
+      <div className="sticky top-[57px] z-20 -mx-3 sm:-mx-5 px-3 sm:px-5 py-2 bg-[#f5f7fb]/95 backdrop-blur flex items-center gap-2 print:hidden" data-testid="barra-consulta">
+        <button onClick={leaveConsult} className="shrink-0 text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> <span className="hidden sm:inline">Volver al paciente</span></button>
+        <div className="ml-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button onClick={() => setDrawerOpen(true)} className={cBtn}><History size={14} /> Consultas anteriores</button>
+          <button onClick={() => { const r = previewRecord(); if (r) setPrintState({ open: true, consultation: r, tab: 'prescription' }); }} className={cBtn}><Printer size={14} /> Vista previa</button>
+          <button onClick={openPreop} className={cBtn + ' !text-indigo-800 !ring-indigo-200 hover:!bg-indigo-50'} title="Se completa sola con los antecedentes, signos vitales, examen físico, laboratorio y remedios de esta consulta" data-testid="preop-consulta"><ClipboardCheck size={14} /> Pre-quirúrgico</button>
+          <button onClick={openReferral} className={cBtn + ' !text-violet-800 !ring-violet-200 hover:!bg-violet-50'} title="Pedido de interconsulta a otra especialidad, con resumen del caso (con o sin IA)" data-testid="interconsulta-consulta"><Send size={14} /> Interconsulta</button>
+          <button onClick={dischargeFromConsult} className={cBtn + ' !bg-amber-50 !text-amber-900 !ring-amber-200 hover:!bg-amber-100'} title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
+          <button onClick={admitFromConsult} className={cBtn + ' !text-indigo-900 !ring-indigo-200 hover:!bg-indigo-50'} title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
+          <button onClick={() => saveConsult()} className="max-sm:order-first shrink-0 h-9 px-3.5 rounded-full bg-night-900 hover:bg-night-800 text-white text-xs font-bold flex items-center gap-1.5"><Save size={14} /> Guardar</button>
+          <button onClick={saveAndPrint} className="max-sm:order-first shrink-0 h-9 px-3.5 rounded-full bg-teal-600 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-teal-600/25"><Printer size={14} /> Guardar e imprimir</button>
         </div>
       </div>
 
-      <div className="bg-slate-900 text-white rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="font-bold">{patient.fullName}</div>
-          <div className="text-xs text-slate-300">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}{patient.bloodGroup ? ` · Grupo ${patient.bloodGroup}` : ''}</div>
+      {/* Banda del paciente con el botón grande de dictado / grabación. */}
+      <div className="bg-night-900 text-white rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3">
+        <span className="h-10 w-10 shrink-0 rounded-xl bg-white/10 font-display font-extrabold text-sm flex items-center justify-center">{patientInitials(patient.fullName)}</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-display font-bold text-base sm:text-lg leading-tight truncate">{patient.fullName}</div>
+          <div className="text-[12px] text-slate-300 font-mono truncate">C.I. {patient.id}{patientAgeLabel(patient) ? ` · ${patientAgeLabel(patient)} años` : ''} · {genderLabel(patient.gender)}{patient.bloodGroup ? ` · Grupo ${patient.bloodGroup}` : ''} · {draft.id !== null ? 'Editando consulta del' : 'Consulta del'} {draft.date}</div>
         </div>
-        <div className="text-xs text-slate-300">{draft.id !== null ? 'Editando consulta del' : 'Consulta del'} <b className="text-white">{draft.date}</b></div>
+        <button onClick={openDictation} className="w-full sm:w-auto h-11 px-5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-black/20" data-testid="dictar-banda"><Mic size={18} /> Grabar o dictar con IA</button>
       </div>
-      {patient.allergies && <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>}
-      {(patient.admissions || []).length > 0 && (
-        <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 rounded-lg px-3 py-2 text-xs">
-          <b>Internaciones previas:</b>{' '}
-          {(patient.admissions || []).slice(0, 3).map(a => `${a.date}${a.status === 'active' ? ' (internado)' : ''}: ${(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 's/d'}`).join(' · ')}
-        </div>
-      )}
 
-      {(patient.structuredAntecedents || []).some(a => a.treatment && a.medication && isStandingAntecedent(a)) && (
-        <div className="bg-teal-50 border border-teal-200 text-teal-950 rounded-lg px-3 py-2 text-xs" data-testid="tratamientos-actuales">
-          <b>Tratamientos que recibe:</b>
-          <ul className="mt-0.5 space-y-0.5">
-            {(patient.structuredAntecedents || []).filter(a => a.treatment && a.medication && isStandingAntecedent(a)).map((a, i) => <li key={i}>• <b>{a.name}</b> en tratamiento con {a.medication}{adherenceText(a.adherence)}</li>)}
-          </ul>
-        </div>
-      )}
+      {patient.allergies && <div className="lg:hidden mt-3 bg-red-50 ring-1 ring-red-200 text-red-800 rounded-2xl px-3.5 py-2.5 text-sm flex items-center gap-2"><ShieldAlert size={16} className="shrink-0" /> <span><b>Alergias:</b> {patient.allergies}</span></div>}
+      <div className="mt-3 grid lg:grid-cols-[minmax(0,1fr)_300px] gap-3 items-start">
+      <aside className="order-2 lg:sticky lg:top-[112px] space-y-3 min-w-0">
+        {patient.allergies && <div className="max-lg:hidden bg-red-50 ring-1 ring-red-200 text-red-800 rounded-2xl px-3.5 py-2.5 text-sm flex items-center gap-2"><ShieldAlert size={16} className="shrink-0" /> <span><b>Alergias:</b> {patient.allergies}</span></div>}
+        {(patient.structuredAntecedents || []).some(a => a.treatment && a.medication && isStandingAntecedent(a)) && (
+          <div className="bg-white rounded-2xl ring-1 ring-slate-200/70 shadow-[0_1px_3px_rgba(15,35,71,0.06)] p-3" data-testid="tratamientos-actuales">
+            <div className="text-[13px] font-bold text-night-900 mb-2 flex items-center gap-1.5"><Pill size={14} className="text-teal-600" /> Tratamientos que recibe</div>
+            <ul className="space-y-1.5">
+              {(patient.structuredAntecedents || []).filter(a => a.treatment && a.medication && isStandingAntecedent(a)).map((a, i) => (
+                <li key={i} className="rounded-xl bg-slate-50 px-2.5 py-1.5 text-xs">
+                  <b className="block text-slate-900 leading-snug">{a.code ? `${a.code} ` : ''}{a.name}</b>
+                  <span className="text-slate-600">{a.medication}{adherenceText(a.adherence)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {(patient.admissions || []).length > 0 && (
+          <div className="bg-indigo-50 ring-1 ring-indigo-200 text-indigo-950 rounded-2xl px-3 py-2 text-xs">
+            <b>Internaciones previas:</b>{' '}
+            {(patient.admissions || []).slice(0, 3).map(a => `${a.date}${a.status === 'active' ? ' (internado)' : ''}: ${(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 's/d'}`).join(' · ')}
+          </div>
+        )}
+        <nav className="hidden lg:block bg-white rounded-2xl ring-1 ring-slate-200/70 shadow-[0_1px_3px_rgba(15,35,71,0.06)] p-2" aria-label="Ir a una parte de la consulta">
+          <div className="px-2 pt-1 pb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400 flex items-center gap-1"><ListChecks size={13} /> Ir a</div>
+          {([['c-motivo', 'Motivo y enfermedad actual', FileText], ['c-signos', 'Signos vitales y examen', Activity], ['c-dx', 'Diagnósticos', Stethoscope], ['c-ia', 'Apoyo con IA', Sparkles], ['c-receta', 'Receta', Pill], ['c-estudios', 'Estudios y fotos', FlaskConical], ['c-cobro', 'Indicaciones y cobro', Receipt]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className="w-full text-left px-2 py-1.5 rounded-lg text-[13px] font-semibold text-slate-600 hover:bg-teal-50 hover:text-teal-800 flex items-center gap-2"><Icon size={14} /> {label}</button>
+          ))}
+        </nav>
+      </aside>
 
-      <div data-dictation className="scroll-mt-24"><ConsultDictation patient={patient} onApply={applyDictation} notify={notify} startOpen={initialAction === 'dictate'} /></div>
+      <div className="space-y-3 min-w-0 order-1">
+      <div data-dictation className="scroll-mt-32"><ConsultDictation patient={patient} onApply={applyDictation} notify={notify} startOpen={initialAction === 'dictate'} openSignal={dictSignal} /></div>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="c-motivo" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><FileText size={16} className="text-teal-600" /> Motivo y enfermedad actual</h3>
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Motivo de consulta</label>{dictBtn('motive', 'Motivo de consulta')}</div><input className={inputCls} value={draft.motive} onChange={e => patchDraft({ motive: e.target.value })} /></div>
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Enfermedad actual</label>{dictBtn('hpi', 'Enfermedad actual')}</div><textarea rows={4} className={inputCls} value={draft.hpi} onChange={e => patchDraft({ hpi: e.target.value })} /></div>
       </section>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Activity size={16} className="text-teal-600" /> Signos vitales y examen físico</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <section id="c-signos" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Activity size={16} className="text-teal-600" /> Signos vitales y examen físico{prevVitals && <span className="ml-auto text-[11px] font-normal text-slate-500">Anterior: {prevVitals}</span>}</h3>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
           {vitalField('bp_systolic', 'PA sistólica', 'mmHg')}
           {vitalField('bp_diastolic', 'PA diastólica', 'mmHg')}
           {vitalField('pulse', 'FC', 'lpm')}
@@ -1476,7 +1523,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <BaselineEditor value={draft.baseline ?? patient.baseline} antecedents={draft.activeAntecedents} age={patientAgeYears(patient)} origin={patient.origin}
         onChange={(b, ants) => patchDraft(ants ? { baseline: b, activeAntecedents: ants } : { baseline: b })} />
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="c-dx" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
         <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Marque en cada uno si es agudo o crónico / antecedente importante (CareApp lo sugiere por el código). Al guardar, lo crónico pasa a «Antecedentes activos» con los medicamentos que marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
@@ -1512,10 +1559,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         ))}
       </section>
 
+      <div id="c-ia" className="scroll-mt-32" />
       <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify} externalCase={externalCase}
         onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="c-receta" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Pill size={16} className="text-teal-600" /> Receta</h3>
           <button type="button" onClick={() => patchDraft({ medications: [...draft.medications, emptyMed()] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar medicamento</button>
@@ -1590,7 +1638,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <AntecedentsEditor view="details" value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} />
       </section>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="c-estudios" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-sm">Solicitud de estudios</h3>
           <button type="button" onClick={() => patchDraft({ studyRequests: [...draft.studyRequests, { id: Date.now() + draft.studyRequests.length, type: STUDY_TYPES[0], content: '' }] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar estudio</button>
@@ -1627,7 +1675,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} date={draft.date} onReadLab={a => setLabRead({ attachments: [a], attachDate: draft.date, toConsult: true })} />
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="c-cobro" className="scroll-mt-32 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Indicaciones / recomendaciones al paciente</label>{dictBtn('goals', 'Indicaciones')}</div><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-3"><label className={labelCls}>Próxima visita</label><input type="date" className={inputCls} value={draft.nextVisit} onChange={e => patchDraft({ nextVisit: e.target.value })} /></div>
@@ -1641,6 +1689,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <button onClick={dischargeFromConsult} className="px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
         <button onClick={admitFromConsult} className="px-4 py-2.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-sm font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
         <button onClick={saveAndPrint} className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold flex items-center gap-1"><Printer size={16} /> Guardar e imprimir</button>
+      </div>
+      </div>
       </div>
 
       <PreviousConsultationsDrawer

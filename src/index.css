@@ -42,3 +42,7 @@ h1, h2, h3, h4 {
   font-family: inherit;
   letter-spacing: normal;
 }
+
+/* Filas de botones que se deslizan de costado (celular) sin mostrar la barra. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

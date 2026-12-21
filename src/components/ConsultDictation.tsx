@@ -125,8 +125,11 @@ export const ConsultDictation: React.FC<{
   onApply: (r: DictationResult) => void;
   notify: (m: string, t?: 'info' | 'success' | 'error') => void;
   startOpen?: boolean;
-}> = ({ patient, onApply, notify, startOpen }) => {
+  /** Cada vez que cambia (mayor que 0) se abre el dictado: lo usa el botón grande de la barra del paciente. */
+  openSignal?: number;
+}> = ({ patient, onApply, notify, startOpen, openSignal }) => {
   const [open, setOpen] = useState(!!startOpen);
+  useEffect(() => { if (openSignal) setOpen(true); }, [openSignal]);
   const [text, setText] = useState('');
   const [prefs, setPrefs] = useState(loadAiPrefs);
   const engines = prefs.selected.filter(id => runsInApp(id, prefs)) as EngineId[];

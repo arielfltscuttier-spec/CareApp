@@ -865,12 +865,29 @@ function DoctorApp() {
 
         <main className="flex-1 pb-20 sm:pb-0">
           {activeModule === 'home' && (
-            <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 md:py-10 flex flex-col gap-6">
-              <div>
-                <h1 className="text-3xl md:text-4xl font-extrabold text-night-900">{greeting()}{doctorShortName(settings.name) ? `, ${doctorShortName(settings.name)}` : ''}</h1>
-                <p className="text-sm md:text-base text-slate-500 mt-1.5 first-letter:uppercase">
-                  {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'}
-                </p>
+            <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 md:py-6 flex flex-col gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-6">
+                <div className="flex-1 min-w-0">
+                  <h1 className="text-2xl md:text-3xl font-extrabold text-night-900">{greeting()}{doctorShortName(settings.name) ? `, ${doctorShortName(settings.name)}` : ''}</h1>
+                  <p className="text-sm text-slate-500 mt-1 first-letter:uppercase">
+                    {todayLong()} · {patients.length} {patients.length === 1 ? 'paciente' : 'pacientes'}
+                  </p>
+                </div>
+                {/* Tablet y PC: las acciones de todos los días, arriba y a un toque. */}
+                <div className="max-sm:hidden flex flex-wrap gap-2" data-testid="acciones-inicio">
+                  {([
+                    ['paciente', 'Atender paciente', Search, 'bg-teal-600 hover:bg-teal-800 shadow-teal-600/25'],
+                    ['dictar', 'Dictar consulta', Mic, 'bg-violet-600 hover:bg-violet-700 shadow-violet-600/25'],
+                    ['foto', 'Foto', Camera, 'bg-night-900 hover:bg-night-800 shadow-night-900/25'],
+                    ['receta', 'Receta', FileText, 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/25'],
+                  ] as const).map(([k, label, Icon, cls]) => (
+                    <button key={k} onClick={() => setQuick(k)} className={`h-11 px-4 rounded-full text-white text-sm font-bold flex items-center gap-2 shadow-md transition ${cls}`}>
+                      <Icon size={18} /> {label}
+                    </button>
+                  ))}
+                  <button onClick={() => { setClinicalFocus(f => ({ n: f.n + 1, create: true })); setActiveModule('clinical'); }} className="h-11 px-4 rounded-full bg-white ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-bold text-slate-700 flex items-center gap-2"><UserPlus size={18} /> Nuevo paciente</button>
+                  <button onClick={() => setActiveModule('agenda')} className="h-11 px-4 rounded-full bg-white ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-bold text-slate-700 flex items-center gap-2"><CalendarPlus size={18} /> Dar turno</button>
+                </div>
               </div>
 
               {profileIncomplete(settings) && (
@@ -892,7 +909,7 @@ function DoctorApp() {
                   ['dictar', 'Dictar', Mic, 'bg-violet-600 shadow-violet-600/30'],
                   ['receta', 'Receta', FileText, 'bg-emerald-600 shadow-emerald-600/30'],
                 ] as const).map(([k, label, Icon, cls]) => (
-                  <button key={k} onClick={() => setQuick(k)} className={`h-32 rounded-3xl text-white flex flex-col items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition ${cls}`}>
+                  <button key={k} onClick={() => setQuick(k)} className={`h-24 rounded-3xl text-white flex flex-col items-center justify-center gap-1.5 shadow-lg active:scale-[0.98] transition ${cls}`}>
                     <Icon size={38} strokeWidth={2.2} />
                     <span className="text-lg font-extrabold">{label}</span>
                   </button>
@@ -906,12 +923,12 @@ function DoctorApp() {
                   { n: String(stats.activeAdmissions), label: 'Internados', Icon: BedDouble, d: null, go: () => openHospital() },
                   { n: formatGs(stats.paidToday), label: 'Cobrado hoy', Icon: Wallet, d: delta(stats.paidToday, stats.paidYesterday), go: () => setActiveModule('cash') },
                 ].map((s, i) => (
-                  <button key={s.label} onClick={s.go} className={`${i > 1 ? 'max-sm:hidden ' : ''}text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-300 transition flex flex-col gap-2 min-w-0`}>
+                  <button key={s.label} onClick={s.go} className={`${i > 1 ? 'max-sm:hidden ' : ''}text-left bg-white rounded-2xl px-4 py-3 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-300 transition flex flex-col gap-2 min-w-0`}>
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-xs md:text-[13px] font-semibold text-slate-500">{s.label}</span>
                       <span className="h-8 w-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0"><s.Icon size={17} /></span>
                     </span>
-                    <b className="block font-display text-xl sm:text-2xl md:text-[28px] leading-tight font-extrabold text-night-900 tabular-nums truncate">{s.n}</b>
+                    <b className="block font-display text-xl sm:text-2xl leading-tight font-extrabold text-night-900 tabular-nums truncate">{s.n}</b>
                     {s.d ? (
                       <span className={`text-[11px] md:text-xs font-semibold flex items-center gap-1 ${s.d.up ? 'text-emerald-600' : 'text-red-600'}`}>
                         {s.d.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />} {s.d.text}
@@ -999,7 +1016,7 @@ function DoctorApp() {
                       { label: 'Buscar paciente', Icon: Search, go: () => { setClinicalFocus(f => ({ n: f.n + 1 })); setActiveModule('clinical'); } },
                       { label: `Para reactivar (${reactivateCount})`, Icon: UserRoundCheck, go: () => setShowReactivate(true) },
                     ].map(q => (
-                      <button key={q.label} onClick={q.go} className="h-28 md:h-32 rounded-2xl ring-1 ring-slate-200 hover:ring-teal-500 hover:bg-teal-50/60 transition flex flex-col items-center justify-center gap-2 text-center px-2">
+                      <button key={q.label} onClick={q.go} className="h-24 rounded-2xl ring-1 ring-slate-200 hover:ring-teal-500 hover:bg-teal-50/60 transition flex flex-col items-center justify-center gap-2 text-center px-2">
                         <span className="h-11 w-11 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-600/25"><q.Icon size={21} /></span>
                         <span className="text-[13px] font-semibold text-slate-800 leading-tight">{q.label}</span>
                       </button>
@@ -1008,7 +1025,7 @@ function DoctorApp() {
                 </section>
               </div>
 
-              <div className="max-sm:hidden grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+              <div className="max-sm:hidden grid grid-cols-2 md:grid-cols-3 gap-3">
                 {[
                   { title: 'Consultorio', desc: 'Fichas, consultas y recetas', Icon: HeartPulse, go: () => setActiveModule('clinical') },
                   { title: 'Agenda', desc: 'Turnos y recordatorios', Icon: CalendarDays, go: () => setActiveModule('agenda') },
@@ -1020,9 +1037,9 @@ function DoctorApp() {
                   <button
                     key={m.title}
                     onClick={m.go}
-                    className="text-left bg-white rounded-2xl p-4 md:p-5 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-500 transition flex items-center gap-3 md:gap-4 group min-w-0"
+                    className="text-left bg-white rounded-2xl px-4 py-3 shadow-[0_1px_3px_rgba(15,35,71,0.06)] ring-1 ring-slate-200/70 hover:ring-teal-500 transition flex items-center gap-3 group min-w-0"
                   >
-                    <span className="h-11 w-11 md:h-12 md:w-12 shrink-0 bg-teal-50 text-teal-700 rounded-2xl flex items-center justify-center group-hover:bg-teal-600 group-hover:text-white transition">
+                    <span className="h-10 w-10 shrink-0 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center group-hover:bg-teal-600 group-hover:text-white transition">
                       <m.Icon size={22} />
                     </span>
                     <span className="min-w-0 flex-1">
