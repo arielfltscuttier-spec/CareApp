@@ -6432,5 +6432,19 @@
 "Ya hay una evolución del {0}, posterior a esta fecha de alta.": "Já há uma evolução de {0}, posterior a esta data de alta.",
 "Alta a pedido": "Alta a pedido",
 "Hoja de internación": "Folha de internação",
-"Resultado": "Resultado"
+"Resultado": "Resultado",
+"Resumen de internación": "Resumo da internação",
+"Ingreso:": "Admissão:",
+"Alta:": "Alta:",
+"Días:": "Dias:",
+"Lugar:": "Local:",
+"Motivo:": "Motivo:",
+"Diagnóstico:": "Diagnóstico:",
+"Qué pasó durante la internación": "O que aconteceu durante a internação",
+"Diagnóstico en el último control:": "Diagnóstico no último retorno:",
+"Según el": "Conforme",
+"alta del {0}": "alta de {0}",
+"Indicaciones y recomendaciones": "Orientações e recomendações",
+"Puede acortarlo para el paciente: no cambia la epicrisis guardada.": "Você pode encurtar para o paciente: não altera o resumo de alta salvo.",
+"Agregar la receta": "Adicionar a receita"
 }
