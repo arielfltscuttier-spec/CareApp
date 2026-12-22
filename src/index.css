@@ -42,3 +42,8 @@ h1, h2, h3, h4 {
   font-family: inherit;
   letter-spacing: normal;
 }
+
+/* En el celular, el botón de calculadoras no tapa «Guardar» mientras se revisan las hojas leídas. */
+@media (max-width: 639px) {
+  body:has([data-lectura-internacion]) .boton-calculadoras { display: none; }
+}

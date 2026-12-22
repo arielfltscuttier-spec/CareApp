@@ -68,22 +68,36 @@ ${list}
 No agregues interpretación ni comentarios.`;
 }
 
+/** Valores con clave conocida y numéricos. Lo que no se puede usar como número vuelve aparte, para no perderlo. */
+export function cleanLabValues(list: unknown): { values: Record<string, string>; rejected: { name: string; value: string; unit: string }[] } {
+  const values: Record<string, string> = {};
+  const rejected: { name: string; value: string; unit: string }[] = [];
+  for (const v of Array.isArray(list) ? list : []) {
+    const k = String(v?.key || '').trim();
+    const val = String(v?.value ?? '').trim().replace(',', '.');
+    const def = LAB_BY_KEY[k];
+    if (!val || def?.auto) continue;
+    if (def && !isNaN(parseFloat(val))) values[k] = val;
+    else rejected.push({ name: def?.label || k || '?', value: val, unit: def?.unit || '' });
+  }
+  return { values, rejected };
+}
+
+export function cleanExtra(list: unknown): { name: string; value: string; unit: string }[] {
+  return (Array.isArray(list) ? list : [])
+    .map((x: any) => ({ name: String(x?.name || '').trim(), value: String(x?.value ?? '').trim(), unit: String(x?.unit || '').trim() }))
+    .filter(x => x.name && x.value)
+    .slice(0, 60);
+}
+
 /** Lee uno o varios archivos de un mismo informe y devuelve los valores ordenados. */
 export async function readLabReport(files: Blob[]): Promise<LabReading> {
   const engine = readerEngine();
   if (!engine) throw new Error('Para leer el laboratorio hace falta una IA. Elíjala en Configuración > Motor de IA.');
   const media = await Promise.all(files.map(blobToMedia));
   const { data, source } = await askStructured(engine, prompt(), SCHEMA, 'lectura_laboratorio', loadAiPrefs(), media);
-  const values: Record<string, string> = {};
-  for (const v of Array.isArray(data?.values) ? data.values : []) {
-    const k = String(v?.key || '').trim();
-    const val = String(v?.value ?? '').trim().replace(',', '.');
-    if (LAB_BY_KEY[k] && !LAB_BY_KEY[k].auto && val && !isNaN(parseFloat(val))) values[k] = val;
-  }
-  const extra = (Array.isArray(data?.extra) ? data.extra : [])
-    .map((x: any) => ({ name: String(x?.name || '').trim(), value: String(x?.value ?? '').trim(), unit: String(x?.unit || '').trim() }))
-    .filter((x: { name: string; value: string }) => x.name && x.value)
-    .slice(0, 60);
+  const { values } = cleanLabValues(data?.values);
+  const extra = cleanExtra(data?.extra);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data?.date || '')) ? String(data.date) : '';
   return { date, lab: String(data?.lab || '').trim(), patientName: String(data?.patientName || '').trim(), values, extra, source };
 }
