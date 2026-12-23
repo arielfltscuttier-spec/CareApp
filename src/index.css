@@ -47,3 +47,7 @@ h1, h2, h3, h4 {
 @media (max-width: 639px) {
   body:has([data-lectura-internacion]) .boton-calculadoras { display: none; }
 }
+/* Igual en las ventanas con botones abajo (Estética, evolución, alta…): sin lugar al costado, tapaba «Guardar». */
+@media (max-width: 1199px) {
+  body:has([data-ventana]) .boton-calculadoras { display: none; }
+}

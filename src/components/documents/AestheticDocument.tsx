@@ -5,6 +5,7 @@ import type { DoctorProfile } from '../../config/doctor';
 import { AESTHETIC_CONSENT, AESTHETIC_QUESTIONS, AESTHETIC_TEXT, AestheticRecord, FILLER_REGIONS, TOXIN_REGIONS } from '../../types/aesthetic';
 import { DocFooter, DocHeader } from './DocParts';
 import { isoToDisplay } from '../../utils/format';
+import { nextApplication, touchUpsOf } from '../../utils/touchUps';
 import { AnatomyView, KIND_COLOR, VIEW_LABEL, pointTotals, viewOf } from '../FaceMap';
 
 
@@ -127,6 +128,12 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
               </table>
             </div>
           </div>
+          {touchUpsOf(rec).length || nextApplication(rec) ? (
+            <div style={{ marginTop: 8, ...line }}>
+              {touchUpsOf(rec).map(t => <span key={t.id} style={{ marginRight: 12 }}><b>{T.touchUp}:</b> {isoToDisplay(t.date)} ({t.done ? T.done : T.planned}){[t.dose, t.lot && `Lote ${t.lot}`, t.notes].filter(Boolean).map(x => ` · ${x}`).join('')}</span>)}
+              {nextApplication(rec) ? <span><b>{T.next}:</b> {isoToDisplay(nextApplication(rec))}</span> : null}
+            </div>
+          ) : null}
           <div style={{ marginTop: 8, ...line }}><span style={lab}>{T.notes}:</span>{rec.notes || ''}</div>
           {!rec.notes ? <div style={{ ...line, marginTop: 4 }} /> : null}
         </div>
