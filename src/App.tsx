@@ -4,7 +4,7 @@ import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
   Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
-  Camera, Mic, FileText, UserRoundCheck,
+  Camera, Mic, FileText, UserRoundCheck, CircleHelp, Inbox,
 } from 'lucide-react';
 import { Baby, Pencil } from 'lucide-react';
 import { newbornDue, NEWBORN_MONTHS } from './data/newborn';
@@ -29,6 +29,9 @@ import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
 import { LicenseBanner } from './components/LicenseBanner';
+import { HelpModal } from './components/HelpModal';
+import { InboxModule } from './components/InboxModule';
+import { checkMailbox, rememberCheck } from './services/feedback';
 import { blockReason, cachedLicense, countPatients, fetchLicense, setCurrentLicense } from './services/license';
 import type { LicenseStatus } from './services/license';
 import { applySpecialties, guessSpecialties } from './config/specialties';
@@ -78,7 +81,7 @@ function initialEntry(): Entry {
   return 'app';
 }
 
-type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing' | 'cash' | 'stats';
+type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing' | 'cash' | 'stats' | 'inbox';
 type SaveState = { state: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'; at?: string; message?: string };
 type Data = { patients: Patient[]; companies: CompanyPreset[]; settings: DoctorProfile; appointments: Appointment[] };
 
@@ -143,7 +146,7 @@ function doctorShortName(full: string): string {
 
 const MODULE_TITLES: Record<string, string> = {
   home: 'Inicio', clinical: 'Pacientes', agenda: 'Agenda', hospital: 'Internación', occupational: 'Salud laboral',
-  billing: 'Cobros', cash: 'Caja', stats: 'Estadísticas',
+  billing: 'Cobros', cash: 'Caja', stats: 'Estadísticas', inbox: 'Mensajes de médicos',
 };
 
 /** "Dra. Laura Benítez" -> "LB". */
@@ -591,6 +594,19 @@ function DoctorApp() {
   useEffect(() => onToken(() => void checkLicense()), [checkLicense]);
   useEffect(() => { const t = setInterval(() => void checkLicense(), 30 * 60000); return () => clearInterval(t); }, [checkLicense]);
 
+  // Ayuda y buzón: el médico ve si le respondieron; el administrador, cuántos mensajes nuevos hay.
+  const [showHelp, setShowHelp] = useState(false);
+  const [mailbox, setMailbox] = useState({ admin: false, count: 0 });
+  const updateMailCount = useCallback((admin: boolean, count: number) => { setMailbox({ admin, count }); rememberCheck(savedEmail(), { admin, count }); }, []);
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    const run = () => void checkMailbox(savedEmail()).then(m => { if (m) setMailbox(m); });
+    run();
+    const off = onToken(run);
+    const t = setInterval(run, 10 * 60000);
+    return () => { off(); clearInterval(t); };
+  }, [loadState]);
+
   const handleSavePatients = useCallback((list: Patient[]) => {
     const why = blockReason(licenseRef.current, countPatients(latest.current.patients), countPatients(list));
     if (why) { blockedAt.current = Date.now(); notify(why, 'error'); setPatients([...latest.current.patients]); return; }
@@ -766,6 +782,8 @@ function DoctorApp() {
     .filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado')
     .sort((x, y) => (x.time || '99').localeCompare(y.time || '99') || (x.order || 0) - (y.order || 0));
   const apptsToday = todayAppts.length;
+  const mailCountRow = mailbox.count > 0 && <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">{mailbox.count}</span>;
+  const mailCount = mailbox.count > 0 && <span className="absolute right-1 top-1 lg:static lg:ml-auto min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">{mailbox.count}</span>;
 
   return (
     <DoctorContext.Provider value={settings}>
@@ -798,6 +816,14 @@ function DoctorApp() {
             ))}
           </nav>
           <div className="px-3 lg:px-3.5 pb-4 pt-2 border-t border-white/10 flex flex-col gap-1">
+            {mailbox.admin && (
+              <button onClick={() => setActiveModule('inbox')} title="Mensajes de médicos" className={`relative h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold ${activeModule === 'inbox' ? 'bg-teal-600 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
+                <Inbox size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Mensajes</span>{mailCount}
+              </button>
+            )}
+            <button onClick={() => setShowHelp(true)} title="Ayuda" className="relative h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
+              <CircleHelp size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Ayuda</span>{!mailbox.admin && mailCount}
+            </button>
             <button onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }} title="Configuración" className="h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
               <Settings size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Configuración</span>
             </button>
@@ -1054,6 +1080,7 @@ function DoctorApp() {
           {activeModule === 'billing' && <BillingModule patients={patients} onSavePatients={handleSavePatients} notify={notify} />}
           {activeModule === 'cash' && <CashModule patients={patients} notify={notify} />}
           {activeModule === 'stats' && <StatsModule patients={patients} />}
+          {activeModule === 'inbox' && mailbox.admin && <InboxModule onCount={n => updateMailCount(true, n)} />}
 
           {activeModule === 'hospital' && (
             <HospitalModule key={hospitalKey} patients={patients} onSavePatients={handleSavePatients} notify={notify} focus={hospitalFocus} />
@@ -1087,7 +1114,7 @@ function DoctorApp() {
               <span className={`px-4 py-1 rounded-full ${activeModule === key && !showMore ? 'bg-teal-50' : ''}`}><Icon size={20} /></span>{label}
             </button>
           ))}
-          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats', 'cash'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
+          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats', 'cash', 'inbox'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
             <span className={`px-4 py-1 rounded-full ${showMore ? 'bg-teal-50' : ''}`}>{showMore ? <XIcon size={20} /> : <Ellipsis size={20} />}</span>Más
           </button>
         </nav>
@@ -1108,6 +1135,14 @@ function DoctorApp() {
                   <Icon size={20} /> {label}
                 </button>
               ))}
+              {mailbox.admin && (
+                <button onClick={() => { setShowMore(false); setActiveModule('inbox'); }} className={`flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold ${activeModule === 'inbox' ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  <Inbox size={20} /> <span>Mensajes de médicos</span>{mailCountRow}
+                </button>
+              )}
+              <button onClick={() => { setShowMore(false); setShowHelp(true); }} className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <CircleHelp size={20} /> <span>Ayuda</span>{!mailbox.admin && mailCountRow}
+              </button>
               <div className="border-t border-slate-100 mt-2 pt-3 px-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">{saveBadge}{syncBadge}</div>
             </div>
           </div>
@@ -1139,6 +1174,11 @@ function DoctorApp() {
               setActiveModule('clinical');
             }}
           />
+        )}
+
+        {showHelp && (
+          <HelpModal name={settings.name} specialty={settings.specialty} notify={notify} onClose={() => setShowHelp(false)}
+            onSeen={() => { if (!mailbox.admin) updateMailCount(false, 0); }} />
         )}
 
         {showSettings && (
