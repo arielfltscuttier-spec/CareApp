@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
-import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat2, Columns2, Boxes, PenLine, Receipt, HeartPulse } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat, Repeat2, Columns2, Boxes, PenLine, Receipt, HeartPulse } from 'lucide-react';
 import { PackagesPanel } from './PackagesPanel';
 import { LotsModal } from './LotsModal';
 import { SignaturePad } from './SignaturePad';
 import type { SessionPackage } from '../types/packages';
 import { expiringLots } from '../types/packages';
+import { TouchUpSection } from './TouchUpSection';
+import { nextApplication, touchUpsOf } from '../utils/touchUps';
+import { isoDay } from '../config/practice';
 import { FaceMap } from './FaceMap';
 import { BeforeAfter } from './BeforeAfter';
 import type { Attachment, Patient } from '../types/clinical';
@@ -76,12 +79,35 @@ function newRecord(p: Patient, lang: AestheticLang): AestheticRecord {
   };
 }
 
+// Fichas empezadas y no guardadas: quedan en este equipo hasta que se guarden o se descarten (como el borrador de la consulta).
+const draftKey = (patientId: string) => `careapp_aes_draft_${patientId}`;
+function rawDrafts(patientId: string): AestheticRecord[] {
+  try { const l = JSON.parse(localStorage.getItem(draftKey(patientId)) || '[]'); return Array.isArray(l) ? l.filter(x => x?.id) : []; } catch { return []; }
+}
+function readDrafts(p: Patient): AestheticRecord[] {
+  return rawDrafts(p.id).flatMap(d => {
+    const saved = (p.aesthetic || []).find(x => x.id === d.id);
+    if (saved?.deleted) return [];
+    // Los retoques se pueden cargar también desde la lista: si la guardada es más nueva, valen los suyos.
+    return [saved && saved.editedAt > d.editedAt ? { ...d, touchUps: saved.touchUps, nextMonths: saved.nextMonths, nextDate: saved.nextDate } : d];
+  });
+}
+function putDraft(patientId: string, id: string, r: AestheticRecord | null) {
+  try {
+    const list = [...rawDrafts(patientId).filter(x => x.id !== id), ...(r ? [r] : [])];
+    if (list.length) localStorage.setItem(draftKey(patientId), JSON.stringify(list)); else localStorage.removeItem(draftKey(patientId));
+  } catch { /* sin espacio */ }
+}
+
 /** Sección "Estética" de la ficha del paciente: lista de fichas, edición e impresión. */
 export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[]; onSavePackages?: (list: SessionPackage[]) => void; onOpenDoc?: (templateId: string) => void; onSave: (list: AestheticRecord[]) => void; onSaveAttachments: (list: Attachment[]) => void; notify: Notify }> = ({ patient, allPatients, onSavePackages, onOpenDoc, onSave, onSaveAttachments, notify }) => {
   const profile = useDoctor();
   const list = (patient.aesthetic || []).filter(r => !r.deleted).sort((a, b) => b.date.localeCompare(a.date));
   const [edit, setEdit] = useState<AestheticRecord | null>(null);
   const [print, setPrint] = useState<AestheticRecord | null>(null);
+  const [touch, setTouch] = useState<AestheticRecord | null>(null);
+  const [drafts, setDrafts] = useState<AestheticRecord[]>(() => readDrafts(patient));
+  useEffect(() => setDrafts(readDrafts(patient)), [patient, edit]);
   const [compare, setCompare] = useState(false);
   const [lotsOpen, setLotsOpen] = useState(false);
   const expiring = expiringLots(profile.lots, 60).length;
@@ -89,11 +115,13 @@ export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[
   const defLang: AestheticLang = (isPt() || profile.country === 'BR') ? 'pt' : 'es';
 
   const save = (r: AestheticRecord, andPrint = false) => {
-    const rec = { ...r, plan: r.plan.map(s => s.trim()).filter(Boolean), editedAt: new Date().toISOString() };
+    const rec = { ...r, plan: r.plan.map(s => s.trim()).filter(Boolean), touchUps: touchUpsOf(r), editedAt: new Date().toISOString() };
     const all = patient.aesthetic || [];
     onSave(all.some(x => x.id === rec.id) ? all.map(x => (x.id === rec.id ? rec : x)) : [...all, rec]);
     logAccess('Guardó ficha de estética', { patient: patient.fullName });
+    if (edit) putDraft(patient.id, r.id, null);
     setEdit(null);
+    setTouch(null);
     notify('Ficha de estética guardada.', 'success');
     if (andPrint) setPrint(rec);
   };
@@ -116,6 +144,13 @@ export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[
           <button onClick={() => setEdit(newRecord(patient, defLang))} className="h-10 px-4 rounded-full bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold flex items-center gap-1.5"><Plus size={16} /> Nueva ficha</button>
         </div>
       </div>
+      {edit ? null : drafts.map(draft => (
+        <div key={draft.id} className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center gap-2 text-sm" data-testid="borrador-estetica">
+          <span className="mr-auto text-amber-900"><b>Hay una ficha sin guardar</b> · <span>{isoToDisplay(draft.date)}</span></span>
+          <button onClick={() => setEdit(draft)} className="h-10 px-4 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold">Seguir y guardar</button>
+          <button onClick={() => { if (window.confirm('¿Descartar la ficha sin guardar?')) { putDraft(patient.id, draft.id, null); setDrafts(readDrafts(patient)); } }} className="h-10 px-4 rounded-full ring-1 ring-amber-300 bg-white text-sm font-bold">Descartar</button>
+        </div>
+      ))}
       {list.length === 0 ? (
         <p className="text-xs text-slate-500 mt-2">Rellenos, toxina botulínica y otros procedimientos. Los datos del paciente y su anamnesis se completan solos; la cara sale en blanco para marcar a mano y después puede subir la foto.</p>
       ) : (
@@ -126,10 +161,15 @@ export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[
                 <b>{isoToDisplay(r.date)}</b>
                 <span className="text-slate-600"> · {r.plan.length ? r.plan.join(', ') : 'sin procedimientos cargados'}</span>
                 {r.toxin.length || r.filler.length ? <span className="text-xs text-slate-500"> · {r.filler.length ? `relleno en ${r.filler.length} zona(s)` : ''}{r.filler.length && r.toxin.length ? ', ' : ''}{r.toxin.length ? `toxina ${r.toxin.reduce((s, x) => s + (parseFloat(x.units.replace(',', '.')) || 0), 0)} U` : ''}</span> : null}
+                <div className="flex flex-wrap gap-1.5 mt-1 empty:hidden">
+                  {touchUpsOf(r).map(t => <span key={t.id} className={`text-xs font-semibold rounded-full px-2 py-0.5 ${t.done ? 'bg-emerald-50 text-emerald-700' : t.date < isoDay() ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}><span>{t.done ? 'Retoque hecho' : 'Retoque previsto'}</span> <span>{isoToDisplay(t.date)}</span></span>)}
+                  {nextApplication(r) ? <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-fuchsia-50 text-fuchsia-700"><span>Próxima aplicación</span> <span>{isoToDisplay(nextApplication(r))}</span></span> : null}
+                </div>
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                <button onClick={() => setTouch(r)} className="px-2.5 py-1.5 rounded-lg border border-fuchsia-300 text-fuchsia-700 text-xs font-bold flex items-center gap-1 hover:bg-fuchsia-50"><Repeat size={13} /> Retoque</button>
                 <button onClick={() => setPrint(r)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Printer size={13} /> Imprimir</button>
-                <button onClick={() => setEdit(r)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={13} /> Abrir</button>
+                <button onClick={() => setEdit(drafts.find(d => d.id === r.id) || r)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Pencil size={13} /> Abrir</button>
                 <button onClick={() => remove(r)} className="px-2 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label="Borrar ficha"><Trash2 size={13} /></button>
               </div>
             </li>
@@ -139,7 +179,15 @@ export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[
 
       {compare && <BeforeAfter patient={patient} onClose={() => setCompare(false)} />}
       {lotsOpen && <LotsModal patients={allPatients || [patient]} products={PRODUCTS} onClose={() => setLotsOpen(false)} />}
-      {edit && <AestheticEditor patient={patient} rec={edit} onClose={() => setEdit(null)} onSave={save} onSaveAttachments={onSaveAttachments} notify={notify} />}
+      {touch && (
+        <ModalShell title={`Retoque · ${patient.fullName}`} onClose={() => setTouch(null)} footer={<>
+          <button onClick={() => setTouch(null)} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+          <button onClick={() => save(touch)} className="px-4 py-2 text-sm font-bold rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 text-white">Guardar</button>
+        </>}>
+          <TouchUpSection rec={touch} onChange={patch => setTouch(x => (x ? { ...x, ...patch } : x))} />
+        </ModalShell>
+      )}
+      {edit && <AestheticEditor patient={patient} rec={edit} onClose={changed => { setEdit(null); if (changed) notify('La ficha todavía no está guardada: quedó como borrador.', 'info'); }} onSave={save} onSaveAttachments={onSaveAttachments} notify={notify} />}
       {print && (
         <DocumentModal
           title="Ficha de estética"
@@ -172,11 +220,17 @@ const YesNoPick: React.FC<{ value: YesNo; onChange: (v: YesNo) => void }> = ({ v
 );
 
 const AestheticEditor: React.FC<{
-  patient: Patient; rec: AestheticRecord; onClose: () => void; onSave: (r: AestheticRecord, andPrint?: boolean) => void;
+  patient: Patient; rec: AestheticRecord; onClose: (changed: boolean) => void; onSave: (r: AestheticRecord, andPrint?: boolean) => void;
   onSaveAttachments: (list: Attachment[]) => void; notify: Notify;
 }> = ({ patient, rec, onClose, onSave, onSaveAttachments, notify }) => {
   const [r, setR] = useState<AestheticRecord>(() => ({ ...rec, plan: Array.from({ length: 8 }, (_, i) => rec.plan[i] || '') }));
   const set = (patch: Partial<AestheticRecord>) => setR(prev => ({ ...prev, ...patch }));
+  // Cada cambio queda en el borrador: cerrar con la X, «Cancelar» o recargar la página no pierde lo escrito.
+  const start = useRef(r);
+  const wasDraft = useRef(rawDrafts(patient.id).some(d => d.id === rec.id));
+  const changed = r !== start.current;
+  useEffect(() => { if (r !== start.current) putDraft(patient.id, r.id, r); }, [r, patient.id]);
+  const close = () => onClose(changed || wasDraft.current);
   const pt = r.lang === 'pt' ? 1 : 0;
   const [signing, setSigning] = useState(false);
   const [extraF, setExtraF] = useState('');
@@ -208,11 +262,11 @@ const AestheticEditor: React.FC<{
   return (
     <ModalShell
       title={`Ficha de estética · ${patient.fullName}`}
-      onClose={onClose}
+      onClose={close}
       wide
       footer={
         <>
-          <button onClick={onClose} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+          <button onClick={close} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
           <button onClick={() => onSave({ ...r, plan: r.plan })} className="px-4 py-2 text-sm font-bold rounded-lg border border-fuchsia-300 text-fuchsia-700 hover:bg-fuchsia-50">Guardar</button>
           <button onClick={() => onSave({ ...r, plan: r.plan }, true)} className="px-4 py-2 text-sm font-bold rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 text-white flex items-center gap-1.5"><Printer size={15} /> Guardar e imprimir</button>
         </>
@@ -312,6 +366,8 @@ const AestheticEditor: React.FC<{
           </div>
         </section>
       </div>
+
+      <TouchUpSection rec={r} onChange={set} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-3">
         <h4 className="font-bold text-sm text-slate-900">Anamnesis</h4>

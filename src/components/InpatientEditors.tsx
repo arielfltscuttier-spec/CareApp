@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Save, Printer, Sparkles, Info } from 'lucide-react';
+import { Camera, Save, Printer, Sparkles, Info } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { displayToIso, labSummary } from '../data/labs';
@@ -61,7 +61,7 @@ export function newAdmission(lastSanatorium = ''): Admission {
   };
 }
 
-export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; isNew: boolean; onClose: () => void; onSave: (a: Admission) => void }> = ({ patient, initial, isNew, onClose, onSave }) => {
+export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; isNew: boolean; onClose: () => void; onSave: (a: Admission) => void; onPhotos?: () => void }> = ({ patient, initial, isNew, onClose, onSave, onPhotos }) => {
   const profile = useDoctor();
   const [a, setA] = useState<Admission>(initial);
   const [err, setErr] = useState('');
@@ -86,6 +86,11 @@ export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; i
         <button type="button" onClick={save} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
       </>}
     >
+      {onPhotos ? (
+        <button type="button" onClick={onPhotos} data-testid="ingreso-con-fotos" className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 text-white p-3 flex items-center gap-3 text-left">
+          <Camera size={24} className="shrink-0" /><span><b className="block text-sm">Foto de fichas → rellenar</b><span className="block text-xs">La IA lee las hojas en papel y completa la internación</span></span>
+        </button>
+      ) : null}
       <datalist id="lh-names">{(profile.letterheads || []).map(l => <option key={l.id} value={l.name} />)}</datalist>
       <datalist id="ins-names">{['Particular', ...(profile.insurers || []).map(i => i.name)].filter(Boolean).map(n => <option key={n} value={n} />)}</datalist>
       <div className="bg-white border rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-3">

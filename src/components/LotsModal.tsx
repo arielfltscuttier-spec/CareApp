@@ -32,6 +32,7 @@ export function lotUses(patients: Patient[], lot: string) {
     for (const x of r.points || []) if (norm(x.lot) === q) products.add(x.product || 'Producto');
     for (const f of r.filler || []) if (f.lot && norm(f.lot) === q) products.add(f.product || 'Relleno');
     if (r.toxinLot && norm(r.toxinLot) === q) products.add(r.toxinBrand || 'Toxina');
+    if ((r.touchUps || []).some(t => t.done && t.lot && norm(t.lot) === q)) products.add('Retoque');
     if (products.size) out.push({ p, date: r.date, product: [...products].join(', ') });
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));

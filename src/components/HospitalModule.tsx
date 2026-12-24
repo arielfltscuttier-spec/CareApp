@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send, CalendarPlus,
+  BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send, CalendarPlus, Camera,
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
 import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
-import { cleanDxName, dxNameOnly, findCie, mergeAntecedents, medicationSummary, rowFromAnt, antsFromRows } from '../utils/episodes';
+import { antsFromRows } from '../utils/episodes';
+import { dischargePatient, entryFor } from '../utils/inpatientSheets';
+import { InpatientReadModal } from './InpatientReadModal';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
@@ -81,6 +83,8 @@ const dmyKey = (s: string) => {
 
 export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, notify, focus }) => {
   const [labRead, setLabRead] = useState<{ pid: string; date: string; admissionId: string | number; attachments?: Attachment[] } | null>(null);
+  /** Lectura con IA de las hojas en papel. `draft`: internación nueva que se crea recién al guardar. */
+  const [sheetRead, setSheetRead] = useState<{ pid: string; admissionId?: number | string; draft?: Admission } | null>(null);
   const labPatient = labRead ? patients.find(x => x.id === labRead.pid) : undefined;
   const profile = useDoctor();
   // La evaluación pre-quirúrgica ya no es una pestaña aparte: está dentro de cada internación (y de la consulta).
@@ -172,14 +176,6 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       setSelDay('entry');
       setEditing({ kind: 'entry', patientId, admissionId: a.id, value: entryFor(byId(patientId), a) });
     } else setEditing(null);
-  };
-
-  const entryFor = (p: Patient | undefined, a: Admission): AdmissionEntry => {
-    // Los antecedentes son una sola lista, la de la ficha del paciente.
-    const master = p?.structuredAntecedents || [];
-    const rows = master.map(x => rowFromAnt(x, newId()));
-    if (a.entry) return { ...a.entry, pathHistory: master.length ? rows : (a.entry.pathHistory || []) };
-    return { ...emptyEntry(), motive: a.reason, pathHistory: rows, pathOther: p?.antecedents || '', diagnoses: [...a.diagnoses] };
   };
 
   const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when?: AdmissionWhen) => {
@@ -308,18 +304,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   };
 
   const saveDischarge = (patientId: string, admissionId: number | string, d: DischargeInfo) => {
-    update(patientId, p => {
-      const adm = (p.admissions || []).find(a => a.id === admissionId);
-      // Los diagnósticos finales de la internación pasan a los antecedentes del paciente, con su fecha y tratamiento.
-      const dxNames = (d.diagnoses.length ? d.diagnoses : adm?.diagnoses || []).map(cleanDxName).filter(Boolean);
-      const meds = medicationSummary(d.medications || []);
-      const adds = dxNames.map(n => ({ code: findCie(n), name: dxNameOnly(n), time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
-      return {
-        ...p,
-        structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], adds),
-        admissions: (p.admissions || []).map(a => (a.id === admissionId ? { ...a, status: 'discharged' as const, discharge: d, editedAt: new Date().toISOString() } : a)),
-      };
-    });
+    update(patientId, p => dischargePatient(p, admissionId, d));
     setEditing(null);
     notify('Alta registrada. Quedó guardada en la ficha del paciente.', 'success');
   };
@@ -423,6 +408,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
                 <button onClick={() => reopen(p.id, a.id)} className={btn + ' bg-white border-slate-300 text-slate-700'}><RotateCcw size={14} /> Reabrir internación</button>
               </>
             )}
+            <button onClick={() => setSheetRead({ pid: p.id, admissionId: a.id })} className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Saque foto a las hojas en papel (o pegue el texto) y la IA rellena el ingreso, los días, las indicaciones, el laboratorio y el alta" data-testid="fotos-internacion"><Camera size={14} /> Foto de fichas → rellenar</button>
             <button onClick={() => runAdmissionAi(p, a, sel.key)} className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Analiza toda la internación: ingreso, evoluciones, laboratorios, signos vitales, indicaciones y antecedentes"><Brain size={14} /> IA: evaluar la internación</button>
             <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'constancia' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><FileText size={14} /> Constancia de internación</button>
             <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, place: a.sanatorium })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
@@ -649,7 +635,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     if (!p) return null;
     const close = () => setEditing(null);
     if (editing.kind === 'admission')
-      return <AdmissionEditor patient={p} initial={editing.value} isNew={editing.isNew} onClose={close} onSave={a => saveAdmission(p.id, a, editing.isNew)} />;
+      return <AdmissionEditor patient={p} initial={editing.value} isNew={editing.isNew} onClose={close} onSave={a => saveAdmission(p.id, a, editing.isNew)}
+        onPhotos={editing.isNew ? () => { setSheetRead({ pid: p.id, draft: editing.value }); setEditing(null); } : undefined} />;
     if (editing.kind === 'evolution') {
       const adm = p.admissions?.find(a => a.id === editing.admissionId);
       if (!adm) return null;
@@ -726,6 +713,14 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           onClose={() => setLabRead(null)}
           onSave={r => update(labPatient.id, x => ({ ...x, labResults: [...(x.labResults || []), r.result], attachments: [...dropAttachments(x.attachments, r.removedIds), ...r.attachments] }))} />
       )}
+      {(() => {
+        const sp = sheetRead ? byId(sheetRead.pid) : undefined;
+        const sa = sheetRead?.draft || sp?.admissions?.find(x => x.id === sheetRead?.admissionId);
+        return sheetRead && sp && sa ? (
+          <InpatientReadModal patient={sp} admission={sa} isNew={!!sheetRead.draft} notify={notify} onClose={() => setSheetRead(null)}
+            onSave={fn => { update(sp.id, fn); setOpenAdm({ patientId: sp.id, admissionId: sa.id }); setSelDay(null); setSheetRead(null); }} />
+        ) : null;
+      })()}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Internación</h1>

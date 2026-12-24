@@ -32,6 +32,16 @@ export interface FacePoint {
 }
 export interface ToxinRow { region: string; units: string }
 
+/** Retoque de una aplicación (por ejemplo, a los 15 días). No es la próxima aplicación. */
+export interface TouchUp {
+  id: string;
+  date: string;      // aaaa-mm-dd
+  done: boolean;     // false = previsto, true = ya se hizo
+  dose?: string;     // unidades o ml, texto libre
+  lot?: string;
+  notes?: string;    // zona o detalle
+}
+
 export interface AestheticRecord {
   id: string;
   date: string;                 // aaaa-mm-dd (fecha de la ficha)
@@ -49,6 +59,9 @@ export interface AestheticRecord {
   toxinBrand?: string;
   toxin: ToxinRow[];
   toxinLot?: string;
+  touchUps?: TouchUp[];
+  nextMonths?: number;           // próxima aplicación: meses desde el último retoque hecho (o desde la aplicación)
+  nextDate?: string;             // próxima aplicación con fecha elegida a mano (manda sobre nextMonths)
   points?: FacePoint[];          // marcas hechas en pantalla sobre la cara
   anamnesis: Record<string, { a: YesNo; d: string }>;
   notes?: string;
@@ -113,7 +126,7 @@ export const AESTHETIC_TEXT = {
     plan: 'Planificación y procedimientos a realizar', budget: 'Presupuesto y forma de pago', amount: 'Valor', method: 'Forma de pago',
     receivedBy: 'Recibido por', initials: 'Firma del paciente', clinical: 'Procedimiento clínico (marcar a mano)',
     filler: 'Relleno con ácido hialurónico', applied: 'Fecha de aplicación', region: 'Región tratada', product: 'Producto', volume: 'Volumen inyectado',
-    label: 'Etiqueta del relleno', toxin: 'Toxina botulínica', brand: 'Marca', units: 'Unidades', total: 'Total de unidades', notes: 'Observaciones',
+    label: 'Etiqueta del relleno', toxin: 'Toxina botulínica', brand: 'Marca', units: 'Unidades', total: 'Total de unidades', notes: 'Observaciones', touchUp: 'Retoque', planned: 'previsto', done: 'hecho', next: 'Próxima aplicación',
     anamnesis: 'Anamnesis', yes: 'Sí', no: 'No', consent: 'Consentimiento libre e informado', patientName: 'Nombre del paciente', idNumber: 'Documento N°',
     signature: 'Firma', revoke: 'Revocación del consentimiento', page: 'hoja',
     revokeText: 'Revoco el consentimiento dado el día ______________ y declaro que no deseo continuar con el tratamiento propuesto, que doy por finalizado en esta fecha: ______________.',
@@ -125,7 +138,7 @@ export const AESTHETIC_TEXT = {
     plan: 'Planejamento e procedimentos que serão realizados', budget: 'Orçamento e forma de pagamento', amount: 'Valor', method: 'Forma de pgto.',
     receivedBy: 'Recebido por', initials: 'Rubrica paciente', clinical: 'Procedimento clínico (marcar à mão)',
     filler: 'Preenchimento com ácido hialurônico', applied: 'Data de aplicação', region: 'Região tratada', product: 'Produto', volume: 'Volume injetado',
-    label: 'Etiqueta preenchedor', toxin: 'Toxina botulínica', brand: 'Marca', units: 'Unidades', total: 'Total de unidades', notes: 'Observações',
+    label: 'Etiqueta preenchedor', toxin: 'Toxina botulínica', brand: 'Marca', units: 'Unidades', total: 'Total de unidades', notes: 'Observações', touchUp: 'Retoque', planned: 'previsto', done: 'feito', next: 'Próxima aplicação',
     anamnesis: 'Anamnese', yes: 'Sim', no: 'Não', consent: 'Termo de consentimento livre e esclarecido', patientName: 'Nome do paciente', idNumber: 'Identidade n°',
     signature: 'Assinatura', revoke: 'Revogação do consentimento', page: 'folha',
     revokeText: 'Revogo o consentimento prestado no dia ______________ e afirmo que não desejo prosseguir no tratamento que me foi proposto, que dou como finalizado nesta data: ______________.',

@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { ClinicalDiagnosis, Medication, Patient } from '../types/clinical';
 import { doseHours, doseSlots, homeTasks, planGoalsText, planMeds } from '../data/homePlan';
 import type { PlanConsult } from '../data/homePlan';
 import type { DoctorProfile } from '../config/doctor';
 import { useDoctor } from '../config/doctor';
 import { todayStr } from '../utils/format';
+import { ClinicalSummaryDocument } from './documents/ClinicalSummaryDocument';
+import { clinicalSummary, currentPlan } from '../data/clinicalSummary';
 import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { posology } from './documents/ClinicalDocument';
 import { DocumentModal } from './DocumentModal';
@@ -725,10 +727,10 @@ export const ChildAlarmDocument: React.FC<{ patient: Patient; profile: DoctorPro
   );
 };
 
-export type PaperId = 'plan' | 'metas' | 'presion' | 'azucar' | 'remedios' | 'evolucion' | 'derivacion' | 'embarazo' | 'vacunas' | 'desarrollo' | 'alarma-nino';
+export type PaperId = 'resumen' | 'plan' | 'metas' | 'presion' | 'azucar' | 'remedios' | 'evolucion' | 'derivacion' | 'embarazo' | 'vacunas' | 'desarrollo' | 'alarma-nino';
 
 const PAPER_LABEL: Record<PaperId, string> = {
-  plan: 'Mi plan de salud y control en casa', metas: 'Mis metas y cómo me siento', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
+  resumen: 'Resumen clínico completo', plan: 'Mi plan de salud y control en casa', metas: 'Mis metas y cómo me siento', presion: 'Presión en casa', azucar: 'Azúcar en casa', remedios: 'Mis remedios (horario)',
   evolucion: 'Evolución (laboratorio y signos)', derivacion: 'Derivación a otra especialidad', embarazo: 'Mi embarazo: signos de alarma',
   vacunas: 'Carné de vacunas', desarrollo: 'Desarrollo y cómo estimularlo', 'alarma-nino': 'Signos de alarma y fiebre',
 };
@@ -751,11 +753,17 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const mine = doctorSpecialties(profile);
   const first: PaperId[] = [...(mine.includes('gineco') ? ['embarazo' as PaperId] : []), ...(mine.includes('cardio') ? ['presion' as PaperId] : []), ...(mine.includes('pediatria') ? ['vacunas' as PaperId] : [])];
   const base = papersFor(patient);
-  const ids = [...first.filter(id => base.includes(id)), ...base.filter(id => !first.includes(id))];
+  const ids: PaperId[] = ['resumen', ...first.filter(id => base.includes(id)), ...base.filter(id => !first.includes(id))];
+  const autoText = useMemo(() => clinicalSummary(patient, consult), [patient, consult]);
+  const [edited, setEdited] = useState<string | null>(null);
+  const summary = edited ?? autoText;
+  const hasRx = !!currentPlan(patient, consult).meds;
+  const [withRx, setWithRx] = useState(true);
   const tabs = ids.map(id => ({ id, label: PAPER_LABEL[id] }));
   const [tab, setTab] = useState<PaperId>(initialTab && ids.includes(initialTab) ? initialTab : initialTab === 'derivacion' ? 'derivacion' : ids[0]);
   const P = { patient, profile };
-  const doc = tab === 'plan' ? <HealthPlanDocument {...P} consult={consult} />
+  const doc = tab === 'resumen' ? <ClinicalSummaryDocument {...P} consult={consult} text={summary} withRx={withRx} />
+    : tab === 'plan' ? <HealthPlanDocument {...P} consult={consult} />
     : tab === 'metas' ? <GoalsDocument {...P} consult={consult} />
     : tab === 'presion' ? <HomeBpDocument {...P} />
     : tab === 'azucar' ? <HomeGlucoseDocument {...P} />
@@ -777,7 +785,16 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
       activeTab={tab}
       onTab={id => setTab(id as PaperId)}
       document={doc}
-      sidePanel={tab === 'derivacion' ? <ReferralPanel choice={choice} setChoice={setChoice} targets={targets} /> : undefined}
+      sidePanel={tab === 'derivacion' ? <ReferralPanel choice={choice} setChoice={setChoice} targets={targets} />
+        : tab === 'resumen' ? (
+          <div className="space-y-3 text-sm" data-testid="panel-resumen">
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Texto del resumen</span>
+              <textarea rows={14} className="w-full border border-slate-300 rounded-lg px-2 py-2 bg-white" value={summary} onChange={e => setEdited(e.target.value)} /></label>
+            <p className="text-xs text-slate-500">Sale de la ficha. Revíselo y corríjalo antes de enviarlo: los cambios valen solo para este envío.</p>
+            {edited !== null ? <button type="button" className="text-xs font-bold text-blue-700 underline" onClick={() => setEdited(null)}>Volver al texto de la ficha</button> : null}
+            {hasRx ? <label className="flex items-center gap-2 font-semibold"><input type="checkbox" className="h-4 w-4" checked={withRx} onChange={e => setWithRx(e.target.checked)} /> <span>Agregar la receta</span></label> : null}
+          </div>
+        ) : undefined}
       fileTitle={`${label} - ${patient.fullName}`}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: label }}
     />

@@ -46,7 +46,7 @@ export const Section: React.FC<{ title: string; right?: React.ReactNode; childre
 );
 
 export const ModalShell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }> = ({ title, onClose, children, footer, wide }) => (
-  <div className="fixed inset-0 z-[55] bg-slate-950/60 flex items-start justify-center p-2 md:p-6 overflow-auto">
+  <div data-ventana className="fixed inset-0 z-[55] bg-slate-950/60 flex items-start justify-center p-2 md:p-6 overflow-auto">
     <div className={`bg-slate-50 rounded-2xl shadow-2xl w-full ${wide ? 'max-w-5xl' : 'max-w-2xl'} my-2`}>
       <div className="flex items-center justify-between p-4 border-b bg-white rounded-t-2xl sticky top-0 z-10">
         <h3 className="font-bold text-slate-900">{title}</h3>

@@ -188,7 +188,7 @@ export const CalculatorsPanel: React.FC<{ onSaveProfile: (p: DoctorProfile) => v
     <>
       <button
         onClick={() => setOpen(o => !o)}
-        className="fixed z-[60] right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] sm:right-6 sm:bottom-6 h-14 w-14 rounded-full bg-teal-700 hover:bg-teal-800 text-white shadow-lg shadow-teal-900/20 flex items-center justify-center print:hidden"
+        className="boton-calculadoras fixed z-[60] right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] sm:right-6 sm:bottom-6 h-14 w-14 rounded-full bg-teal-700 hover:bg-teal-800 text-white shadow-lg shadow-teal-900/20 flex items-center justify-center print:hidden"
         aria-label="Calculadoras médicas"
         title="Calculadoras médicas"
       >
