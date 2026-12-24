@@ -1,7 +1,7 @@
 /* CareApp: permite abrir la app sin internet. La pantalla principal se busca primero en la red
    (para tener siempre la última versión); los archivos con nombre único y las listas (CIE-10,
    medicamentos) se guardan en el equipo. Nunca guarda datos de pacientes ni llamadas a Google. */
-const CACHE = 'careapp-v2';
+const CACHE = 'careapp-v3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
@@ -9,7 +9,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
+  if (req.method !== 'GET' || req.cache === 'no-store') return; // no-store: la app mira si hay una versión nueva
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {

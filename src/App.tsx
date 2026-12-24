@@ -36,6 +36,7 @@ import { ResearchExportModal } from './components/ResearchExportModal';
 import { AgendaModule } from './components/AgendaModule';
 import { CalculatorsPanel } from './components/CalculatorsPanel';
 import { GlobalDictation } from './components/GlobalDictation';
+import { UpdateNotice } from './components/UpdateNotice';
 import { SecretaryRoot, readSecretaryLink } from './components/SecretaryApp';
 import { startAttachmentUploader } from './services/attachments';
 import { syncDoctorShare } from './services/doctorShare';
@@ -195,6 +196,10 @@ const APPT_STATUS: Record<string, { label: string; cls: string }> = {
 
 /** Si este equipo es de la secretaria, abre su versión (agenda, pacientes y cobros); si no, la del médico. */
 export default function App() {
+  return <><UpdateNotice /><Root /></>;
+}
+
+function Root() {
   const [sec, setSec] = useState(() => !!readSecretaryLink());
   useEffect(() => {
     const h = () => setSec(true);

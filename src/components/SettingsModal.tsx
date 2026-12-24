@@ -127,7 +127,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
       <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
         <div className="sticky top-0 z-10">
           <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center">
-            <h2 className="font-bold text-base">Configuración del consultorio y respaldos</h2>
+            <div>
+              <h2 className="font-bold text-base">Configuración del consultorio y respaldos</h2>
+              <p className="text-xs text-slate-300" data-testid="version"><span>Versión publicada el</span> <span>{new Date(__BUILD_AT__).toLocaleString('es-PY', { dateStyle: 'short', timeStyle: 'short' })}</span></p>
+            </div>
             <button onClick={close} className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800" aria-label="Cerrar">
               <X size={20} />
             </button>
