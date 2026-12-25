@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Vitafolio",
   "short_name": "Vitafolio",
   "description": "Historia clínica, agenda y estadísticas para su consultorio",
@@ -9,8 +10,8 @@
   "background_color": "#f5f7fb",
   "theme_color": "#0f2347",
   "icons": [
-    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icons/vitafolio-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/vitafolio-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/vitafolio-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
