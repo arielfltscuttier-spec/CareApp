@@ -4,7 +4,6 @@ cd /d "%~dp0"
 title CareApp - NO CIERRE ESTA VENTANA MIENTRAS TRABAJA
 set NODE_ENV=production
 set PORT=5173
-set DATA_DIR=%~dp0server-data
 
 echo ==============================================================
 echo   CareApp
@@ -20,6 +19,12 @@ pause
 exit /b 1
 
 :TIENEDIST
+if exist "ai-core.mjs" goto COMPLETO
+echo [ERROR] Falta el archivo "ai-core.mjs". Vuelva a copiar CareApp completo.
+pause
+exit /b 1
+
+:COMPLETO
 echo Iniciando. El navegador se abrira solo en http://localhost:%PORT%
 echo Sus pacientes se guardan en el navegador y, si conecta Google Drive, en su Drive.
 echo Para cerrar: cierre el navegador y luego esta ventana negra.
