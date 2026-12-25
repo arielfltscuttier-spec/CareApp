@@ -5,7 +5,7 @@
 //   ALLOWED_EMAILS             Gmail de los médicos que pueden usarla, separados por coma
 //   GEMINI_MODEL    (opcional)
 import { createAi, cleanMedia } from '../../../ai-core.mjs';
-import formulary from '../../../formulary.json';
+import formulary from '../../../public/formulary.json';
 
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 

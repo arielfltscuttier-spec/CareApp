@@ -40,7 +40,7 @@ export const ENGINES: EngineInfo[] = [
     keyUrl: 'https://platform.openai.com/api-keys', keyNote: 'Clave de pago por uso (se carga saldo en la cuenta de OpenAI).',
     note: 'De OpenAI. Con clave responde dentro de la ficha; sin clave abre su página.' },
   { id: 'servidor', name: 'IA del programa', api: true,
-    note: 'Usa la clave configurada en el programa de la PC (archivo .env.local). Solo funciona en la versión de PC.' },
+    note: 'Usa la clave del programa, sin cargar una propia. En internet funciona solo con las cuentas habilitadas; en la PC, con la clave del archivo .env.local.' },
   { id: 'openevidence', name: 'OpenEvidence', api: false, web: 'https://www.openevidence.com/', note: 'Respuestas con bibliografía. Gratis con registro médico.' },
   { id: 'glass', name: 'Glass Health', api: false, web: 'https://glass.health/', note: 'Diagnósticos diferenciales y planes. Versión gratuita.' },
   { id: 'arkangel', name: 'Arkangel', api: false, web: 'https://arkangel.ai/', note: 'Asistente clínico en español. Versión gratuita.' },

@@ -4,7 +4,6 @@ cd /d "%~dp0"
 title CareApp - NO CIERRE ESTA VENTANA MIENTRAS TRABAJA
 set NODE_ENV=production
 set PORT=5173
-set DATA_DIR=%~dp0server-data
 
 echo ==============================================================
 echo   CareApp

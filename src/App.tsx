@@ -876,7 +876,7 @@ function DoctorApp() {
               <AlertTriangle className="mx-auto text-amber-500" size={36} />
               <h2 className="font-bold text-slate-900">Hay otra ventana del programa abierta</h2>
               <p className="text-sm text-slate-600">
-                Los datos fueron modificados desde otra pestaña o ventana. Para no pisar información, recargue los datos del disco. Use una sola pestaña de MediGestión.
+                Los datos fueron modificados desde otra pestaña o ventana. Para no pisar información, recargue los datos. Use una sola pestaña de CareApp.
               </p>
               <p className="text-[11px] text-slate-500">Se guardó una copia de lo último que tenía en pantalla dentro de este navegador por seguridad.</p>
               <button

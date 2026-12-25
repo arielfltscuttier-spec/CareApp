@@ -25,7 +25,9 @@ npm run dev                  # http://localhost:5173
 npm run build                # genera dist/ (archivos estáticos para publicar)
 ```
 
-`server.mjs` (heredado de MediGestión) sigue sirviendo `dist/` y la ayuda de IA con `npm start`, pero ya no guarda datos.
+`server.mjs` (`npm start`) sirve `dist/` y la ayuda de IA en la PC. No guarda datos.
+
+El vademécum que usa la IA está en un solo lugar: `public/formulary.json`.
 
 ## Configurar Google (una sola vez)
 
@@ -47,12 +49,6 @@ Pasos de referencia, por si hay que rehacerlo:
    Este ID no es secreto.
 
 Para venderla a otros médicos hay que pedir a Google la **verificación de la app** (desde la pantalla de consentimiento).
-
-## Pendiente
-
-- IA (Gemini) sin servidor local: cada médico con su clave, o un servicio mínimo.
-- Servicio mínimo de licencias para la venta.
-- El perfil por defecto (`src/config/doctor.ts`) todavía trae datos de un médico; dejarlo genérico antes de vender.
 
 ## Ayuda y buzón de mensajes
 
