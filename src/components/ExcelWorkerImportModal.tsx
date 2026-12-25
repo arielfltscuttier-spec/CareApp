@@ -100,7 +100,7 @@ export const ExcelWorkerImportModal: React.FC<ExcelWorkerImportModalProps> = ({
       const cleanName = String(rawName).trim();
 
       // Buscar Fecha de Nacimiento o Edad
-      let rawBirth = normalizedRow['fechanacimiento'] || normalizedRow['fecnac'] || normalizedRow['nacimiento'] || 
+      let rawBirth = normalizedRow['fechanacimiento'] || normalizedRow['fechadenacimiento'] || normalizedRow['fecnac'] || normalizedRow['nacimiento'] || 
                      normalizedRow['fnacimiento'] || normalizedRow['fechanac'] || '';
       let calculatedAge = '';
       let cleanBirth = '';
