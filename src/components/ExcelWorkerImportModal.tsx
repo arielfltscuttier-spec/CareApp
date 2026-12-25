@@ -25,6 +25,11 @@ interface ParsedWorker {
   error?: string;
 }
 
+/** Texto de un CSV: UTF-8 o, si no lo es, el de Excel en Windows (así no se rompen las tildes). */
+function csvText(data: ArrayBuffer): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return new TextDecoder('windows-1252').decode(data); }
+}
+
 export const ExcelWorkerImportModal: React.FC<ExcelWorkerImportModalProps> = ({
   isOpen,
   onClose,
@@ -175,8 +180,12 @@ export const ExcelWorkerImportModal: React.FC<ExcelWorkerImportModalProps> = ({
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const data = evt.target?.result;
-        const workbook = XLSX.read(data, { type: 'binary', cellDates: true });
+        // Sin cellDates: una fecha de Excel llega como número y processRows la convierte sin correrse de día.
+        // raw: en un CSV la fecha queda como está escrita (05/03 es 5 de marzo) y la cédula conserva los ceros.
+        const data = evt.target?.result as ArrayBuffer;
+        const workbook = /\.csv$/i.test(file.name)
+          ? XLSX.read(csvText(data), { type: 'string', raw: true })
+          : XLSX.read(data, { type: 'array' });
         const firstSheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[firstSheetName];
         const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
@@ -198,7 +207,7 @@ export const ExcelWorkerImportModal: React.FC<ExcelWorkerImportModalProps> = ({
       }
     };
 
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
   };
 
   // Procesar texto pegado desde portapapeles (Copiar/Pegar de celdas de Excel)
