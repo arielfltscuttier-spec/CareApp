@@ -53,3 +53,14 @@ Para venderla a otros médicos hay que pedir a Google la **verificación de la a
 - IA (Gemini) sin servidor local: cada médico con su clave, o un servicio mínimo.
 - Servicio mínimo de licencias para la venta.
 - El perfil por defecto (`src/config/doctor.ts`) todavía trae datos de un médico; dejarlo genérico antes de vender.
+
+## Ayuda y buzón de mensajes
+
+Menú Ayuda: preguntas frecuentes (`src/data/helpTopics.ts`) y mensajes de los médicos (mejoras, quejas, preguntas).
+Los mensajes van a `functions/api/feedback` (lógica en `feedback-core.mjs`) y se guardan en Cloudflare KV.
+La pantalla "Mensajes de médicos" y sus datos son solo para `ADMIN_EMAILS`.
+
+Para encenderlo, en Cloudflare > proyecto careapp > Settings:
+
+- Bindings: un KV llamado `FEEDBACK`. Si falta, usa `LICENSES`. Con `FEEDBACK` solo, la prueba gratis sigue apagada.
+- Variables: `ADMIN_EMAILS` (Gmail del administrador) y, opcional, `CONTACT_URL` (enlace wa.me para el botón de WhatsApp).
