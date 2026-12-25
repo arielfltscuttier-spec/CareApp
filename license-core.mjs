@@ -7,7 +7,7 @@
 //   CONTACT_URL      enlace para contratar (ej. https://wa.me/595…) — opcional
 const DAY = 86400000;
 
-export const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+export const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
 const verified = new Map(); // pase de Google -> { email, until }
 export async function emailFromRequest(request) {
@@ -37,6 +37,9 @@ export async function readRecord(env, email) {
 }
 export const writeRecord = (env, rec) => env.LICENSES.put(key(rec.email), JSON.stringify(rec));
 
+/** Fin del día pagado, en hora de Paraguay y São Paulo (UTC-3) y no en la del servidor. */
+export const paidUntilMs = until => new Date(`${until}T23:59:59-03:00`).getTime();
+
 /** Lo que la app necesita saber de la cuenta. */
 export function statusOf(env, rec) {
   const days = Number(env.TRIAL_DAYS) || 7;
@@ -46,7 +49,7 @@ export function statusOf(env, rec) {
   const base = { mode: 'managed', email: rec.email, admin, contact, patients: rec.patients || 0 };
   if (admin || list(env.LIFETIME_EMAILS).includes(rec.email) || rec.plan === 'lifetime') return { ...base, plan: 'lifetime', active: true, canAddPatients: true };
   if (rec.plan === 'paid') {
-    const ok = !!rec.until && new Date(rec.until + 'T23:59:59').getTime() >= Date.now();
+    const ok = !!rec.until && paidUntilMs(rec.until) >= Date.now();
     return { ...base, plan: 'paid', until: rec.until, active: ok, canAddPatients: ok };
   }
   if (rec.plan === 'blocked') return { ...base, plan: 'blocked', active: false, canAddPatients: false };

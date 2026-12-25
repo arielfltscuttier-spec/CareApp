@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Gift, Lock, CalendarClock } from 'lucide-react';
-import { effective } from '../services/license';
+import { effective, paidUntilMs } from '../services/license';
 import type { LicenseStatus } from '../services/license';
 
 /** Franja bajo el encabezado: días y pacientes que quedan de la prueba, o aviso de solo lectura. */
@@ -25,7 +25,7 @@ export const LicenseBanner: React.FC<{ status: LicenseStatus | null; patients?: 
     );
   }
   if (s.plan === 'paid') {
-    const days = s.until ? Math.ceil((Date.parse(s.until + 'T23:59:59') - Date.now()) / 86400000) : 99;
+    const days = s.until ? Math.ceil((paidUntilMs(s.until) - Date.now()) / 86400000) : 99;
     if (days > 7) return null;
     return (
       <div className={box + 'bg-amber-50 border-amber-200 text-amber-900'} role="status">

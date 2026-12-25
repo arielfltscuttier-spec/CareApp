@@ -67,12 +67,15 @@ export async function adminSet(email: string, plan: 'paid' | 'lifetime' | 'trial
 /** Pacientes que cuentan para la prueba. */
 export const countPatients = (list: unknown[]) => list.length;
 
+/** Fin del día pagado, en hora de Paraguay y São Paulo (UTC-3): igual que el servidor (license-core.mjs). */
+export const paidUntilMs = (until: string) => Date.parse(`${until}T23:59:59-03:00`);
+
 /** Corrige el estado con el reloj: la prueba o el pago pueden vencer con la app abierta. */
 export function effective(s: LicenseStatus | null): LicenseStatus | null {
   if (!s || s.mode !== 'managed' || !s.active) return s;
   const now = Date.now();
   if (s.plan === 'trial' && s.trialEnds && Date.parse(s.trialEnds) <= now) return { ...s, active: false, canAddPatients: false, daysLeft: 0 };
-  if (s.plan === 'paid' && s.until && Date.parse(s.until + 'T23:59:59') < now) return { ...s, active: false, canAddPatients: false };
+  if (s.plan === 'paid' && s.until && paidUntilMs(s.until) < now) return { ...s, active: false, canAddPatients: false };
   return s;
 }
 
