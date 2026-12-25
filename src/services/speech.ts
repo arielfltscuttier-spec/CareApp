@@ -3,7 +3,7 @@ import { openRecorder, transcribe, usesAudioAi } from './transcribe';
 /**
  * Dictado por voz. Si el médico eligió una IA de audio, se graba y al terminar se pasa a texto (más preciso).
  * Si no, se usa el reconocimiento del propio navegador (Chrome, Edge, Safari, Android, iPhone), que no necesita clave. El navegador manda el audio a su servicio (Google en Chrome, Apple en Safari)
- * y devuelve el texto; CareApp no guarda audio.
+ * y devuelve el texto; Vitafolio no guarda audio.
  */
 
 type Rec = {

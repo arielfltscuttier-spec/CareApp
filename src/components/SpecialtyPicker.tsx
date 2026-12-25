@@ -45,7 +45,7 @@ export const SpecialtyIntro: React.FC<{ initial: SpecialtyId[]; onSave: (v: Spec
         <div className="p-5 pb-3 space-y-2">
           <div className="h-11 w-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center"><Stethoscope size={22} /></div>
           <h2 className="text-lg font-extrabold text-slate-900">¿Cuál es su especialidad?</h2>
-          <p className="text-sm text-slate-600">Toque la suya. Si hace más de una, toque todas: la <b>primera</b> queda como principal. Así CareApp le muestra en cada paciente solo las fichas que usted usa.</p>
+          <p className="text-sm text-slate-600">Toque la suya. Si hace más de una, toque todas: la <b>primera</b> queda como principal. Así Vitafolio le muestra en cada paciente solo las fichas que usted usa.</p>
         </div>
         <div className="px-5 overflow-y-auto flex-1"><SpecialtyButtons value={sel} onChange={setSel} /></div>
         <div className="p-5 pt-3 border-t border-slate-100 space-y-2">

@@ -129,7 +129,7 @@ const MyMessage: React.FC<{ m: FeedbackMessage }> = ({ m }) => {
     <article className="border border-slate-200 rounded-xl p-3 space-y-2">
       <div className="flex items-center justify-between text-xs text-slate-500"><span translate="no">{feedbackDate(m.at)}</span><span className={`px-2 py-0.5 rounded-full font-bold ${st.cls}`}>{st.mine}</span></div>
       <p translate="no" className="text-sm text-slate-800 whitespace-pre-wrap break-words">{m.text}</p>
-      {m.reply && <div className="rounded-lg bg-teal-50 p-3 text-sm text-teal-950"><div className="text-xs font-bold mb-1">Respuesta de CareApp</div><p translate="no" className="whitespace-pre-wrap break-words">{m.reply}</p></div>}
+      {m.reply && <div className="rounded-lg bg-teal-50 p-3 text-sm text-teal-950"><div className="text-xs font-bold mb-1">Respuesta de Vitafolio</div><p translate="no" className="whitespace-pre-wrap break-words">{m.reply}</p></div>}
     </article>
   );
 };

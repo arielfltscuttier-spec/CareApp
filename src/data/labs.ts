@@ -16,7 +16,7 @@ export interface LabDef {
   low?: number; high?: number;
   lowF?: number; highF?: number;
   ref?: string;          // texto que se muestra como meta/referencia
-  auto?: boolean;        // lo calcula CareApp (no se carga)
+  auto?: boolean;        // lo calcula Vitafolio (no se carga)
   decimals?: number;
 }
 

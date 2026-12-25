@@ -110,7 +110,7 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
       <div className="rounded-2xl bg-violet-50 ring-1 ring-violet-200 p-4 flex flex-col sm:flex-row sm:items-center gap-3" data-testid="ia-aviso-pago">
         <div className="flex-1">
           <p className="text-sm font-bold text-slate-900">Cada IA se paga con su propia cuenta</p>
-          <p className="text-xs text-slate-600">La empresa de la IA le cobra a usted según el uso. CareApp no cobra ese gasto.</p>
+          <p className="text-xs text-slate-600">La empresa de la IA le cobra a usted según el uso. Vitafolio no cobra ese gasto.</p>
         </div>
         <button type="button" onClick={startGuide} className="h-12 px-5 rounded-full bg-violet-700 hover:bg-violet-800 text-white font-bold text-sm flex items-center justify-center gap-2 shrink-0">
           <Wand2 size={17} /> Configurar por mí
@@ -174,7 +174,7 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
                   );
                 })}
               </div>
-              {id === 'servidor' && <p className="text-xs text-slate-500">Funciona solo con las cuentas habilitadas por CareApp.</p>}
+              {id === 'servidor' && <p className="text-xs text-slate-500">Funciona solo con las cuentas habilitadas por Vitafolio.</p>}
               {id === 'navegador' && <p className="text-xs text-slate-500">Gratis y sin clave, pero se equivoca más con palabras médicas. No sirve para grabar la consulta.</p>}
               {keyId && ok && changing !== t.id && (
                 <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -1,13 +1,13 @@
 /**
  * Consultorio compartido con la secretaria.
  *
- * Es UN archivo JSON en el Google Drive del médico (creado por CareApp, permiso drive.file) que el médico
+ * Es UN archivo JSON en el Google Drive del médico (creado por Vitafolio, permiso drive.file) que el médico
  * comparte con el Gmail de la secretaria. Tiene solo:
  *  - los datos personales de los pacientes (nombre, C.I., teléfono…), SIN historia clínica;
  *  - de cada consulta, solo lo necesario para cobrar a los seguros (fecha, lugar, cobertura, monto, pagado);
  *  - la agenda;
  *  - lo que hizo la secretaria (registro de accesos).
- * La CareApp del médico lo actualiza y toma de ahí lo que cargó la secretaria; la de la secretaria lo lee y escribe.
+ * La Vitafolio del médico lo actualiza y toma de ahí lo que cargó la secretaria; la de la secretaria lo lee y escribe.
  */
 import type { ConsultationRecord, Patient } from '../types/clinical';
 import type { Appointment } from '../types/agenda';
@@ -30,7 +30,7 @@ export interface SharedOffice {
   kind: 'careapp-consultorio';
   version: 1;
   doctor: { name: string; email: string };
-  doctorSyncAt: string;      // última vez que la CareApp del médico procesó y reescribió el archivo
+  doctorSyncAt: string;      // última vez que la Vitafolio del médico procesó y reescribió el archivo
   settings: Partial<DoctorProfile>;
   patients: SharedPatient[];
   appointments: Appointment[];
@@ -148,7 +148,7 @@ async function g(token: string, url: string, init: RequestInit = {}) {
 
 export async function createSharedFile(token: string, doctorName: string, content: SharedOffice): Promise<string> {
   const boundary = `careapp${Math.random().toString(36).slice(2)}`;
-  const meta = { name: `CareApp - Consultorio de ${doctorName} (compartido con secretaria).json`, mimeType: 'application/json', description: 'Agenda, datos básicos de pacientes y cobros. Sin historia clínica. Lo usa CareApp: no lo edite a mano.' };
+  const meta = { name: `Vitafolio - Consultorio de ${doctorName} (compartido con secretaria).json`, mimeType: 'application/json', description: 'Agenda, datos básicos de pacientes y cobros. Sin historia clínica. Lo usa Vitafolio: no lo edite a mano.' };
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(content)}\r\n--${boundary}--`;
   const r = await g(token, `${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
   return (await r.json()).id;
@@ -158,7 +158,7 @@ export async function readShared(token: string, id: string): Promise<{ data: Sha
   const meta = await (await g(token, `${API}/files/${id}?fields=modifiedTime,trashed`)).json();
   if (meta.trashed) throw new Error('El archivo del consultorio está en la papelera de Drive.');
   const data = await (await g(token, `${API}/files/${id}?alt=media`)).json();
-  if (!isShared(data)) throw new Error('Ese archivo no es un consultorio de CareApp.');
+  if (!isShared(data)) throw new Error('Ese archivo no es un consultorio de Vitafolio.');
   return { data, modified: meta.modifiedTime };
 }
 
@@ -171,7 +171,7 @@ export async function writeShared(token: string, id: string, data: SharedOffice)
 }
 
 export async function shareWith(token: string, id: string, email: string, doctorName: string): Promise<string> {
-  const msg = `${doctorName} le dio acceso a la agenda y los cobros del consultorio en CareApp. Abra CareApp, toque "Soy secretaria" y elija este archivo.`;
+  const msg = `${doctorName} le dio acceso a la agenda y los cobros del consultorio en Vitafolio. Abra Vitafolio, toque "Soy secretaria" y elija este archivo.`;
   const r = await g(token, `${API}/files/${id}/permissions?sendNotificationEmail=true&emailMessage=${encodeURIComponent(msg)}&fields=id`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: email }),
   });

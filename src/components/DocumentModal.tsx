@@ -222,7 +222,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             )}
             <ul className="text-[11px] text-slate-600 list-disc pl-4 space-y-0.5">
               <li>{'Recomendado: se abre directo el chat del paciente con el mensaje y un enlace al documento. Solo hay que pulsar enviar.'}</li>
-              <li>{'El PDF queda guardado en su Google Drive, carpeta "CareApp - Documentos enviados". Si lo borra de ahí, el enlace deja de funcionar.'}</li>
+              <li>{'El PDF queda guardado en su Google Drive, carpeta "Documentos enviados". Si lo borra de ahí, el enlace deja de funcionar.'}</li>
               <li>{touch
                 ? 'Mandar el archivo PDF: se abre "Compartir"; elija WhatsApp y el contacto del paciente. El mensaje queda copiado para pegarlo.'
                 : 'Mandar el archivo PDF: se descarga el PDF y se abre el chat; después arrastre el PDF al chat.'}</li>

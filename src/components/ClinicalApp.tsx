@@ -447,7 +447,7 @@ const PatientFormModal: React.FC<{
               <div><label className={labelCls}>{rn ? 'C.I. de la madre' : 'C.I. de la madre o tutor'}</label><input className={inputCls} value={f.motherId} onChange={e => set('motherId', e.target.value)} inputMode="numeric" /></div>
               <p className={`sm:col-span-2 text-xs ${rn ? 'text-pink-900' : 'text-amber-900'}`}>
                 {rn
-                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(f.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses CareApp le avisa para cargar el nombre y la C.I. del bebé.`
+                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(f.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses Vitafolio le avisa para cargar el nombre y la C.I. del bebé.`
                   : <>La ficha se guarda con el nombre y, si los carga, los datos de la madre o tutor. Hasta que traiga su documento, la ficha le recuerda que falta la C.I.</>}
               </p>
             </div>
@@ -1486,7 +1486,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Stethoscope size={16} className="text-teal-600" /> Diagnósticos nuevos de esta consulta</h3>
-        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Marque en cada uno si es agudo o crónico / antecedente importante (CareApp lo sugiere por el código). Al guardar, lo crónico pasa a «Antecedentes activos» con los medicamentos que marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
+        <p className="text-[11px] text-slate-500">Solo los diagnósticos de hoy. Marque en cada uno si es agudo o crónico / antecedente importante (Vitafolio lo sugiere por el código). Al guardar, lo crónico pasa a «Antecedentes activos» con los medicamentos que marque en la receta; lo agudo queda en esta consulta y se ve en las consultas anteriores.</p>
         <Cie10Search onAdd={addDiagnosis} learned={learned} onLearn={learn} />
         {frequent.dx.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5" data-testid="dx-frecuentes">

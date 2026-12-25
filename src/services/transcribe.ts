@@ -1,6 +1,6 @@
 /**
  * Voz a texto con la IA de audio que eligió el médico (con su propia clave).
- * CareApp no guarda el audio: se manda a esa IA, vuelve el texto y se descarta.
+ * Vitafolio no guarda el audio: se manda a esa IA, vuelve el texto y se descarta.
  */
 import { ELEVENLABS, callGemini, engineInfo, loadAiPrefs, providerName, askStructured } from './aiEngines';
 import type { AiPrefs, KeyId, ProviderId } from './aiEngines';

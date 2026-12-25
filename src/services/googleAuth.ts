@@ -6,7 +6,7 @@
 
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.appdata',
-  // Solo los archivos que crea o abre CareApp (el archivo compartido con la secretaria). No ve el resto del Drive.
+  // Solo los archivos que crea o abre Vitafolio (el archivo compartido con la secretaria). No ve el resto del Drive.
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
@@ -14,7 +14,7 @@ const SCOPES = [
 const SS_TOKEN = 'careapp_google_token'; // guardado en localStorage (antes sessionStorage)
 const LS_EMAIL = 'careapp_google_email';
 
-/** ID de cliente OAuth del proyecto CareApp en Google Cloud (no es secreto). Se puede cambiar con VITE_GOOGLE_CLIENT_ID. */
+/** ID de cliente OAuth del proyecto Vitafolio en Google Cloud (no es secreto). Se puede cambiar con VITE_GOOGLE_CLIENT_ID. */
 const DEFAULT_CLIENT_ID = '1092951444296-jq5alm3e1kubpa9gvsr7tdoslrfvplp3.apps.googleusercontent.com';
 export const GOOGLE_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || DEFAULT_CLIENT_ID;
 

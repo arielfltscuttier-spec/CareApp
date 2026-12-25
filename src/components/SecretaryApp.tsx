@@ -45,11 +45,11 @@ function loadPicker(): Promise<void> {
 }
 
 async function pickSharedFile(token: string): Promise<string | null> {
-  if (!GOOGLE_PICKER_KEY) throw new Error('Falta configurar la clave del selector de Google en esta versión de CareApp (VITE_GOOGLE_PICKER_KEY). Avísele al médico.');
+  if (!GOOGLE_PICKER_KEY) throw new Error('Falta configurar la clave del selector de Google en esta versión de Vitafolio (VITE_GOOGLE_PICKER_KEY). Avísele al médico.');
   await loadPicker();
   const g = (window as any).google;
   return new Promise(resolve => {
-    const view = new g.picker.DocsView(g.picker.ViewId.DOCS).setMimeTypes('application/json').setQuery('CareApp - Consultorio');
+    const view = new g.picker.DocsView(g.picker.ViewId.DOCS).setMimeTypes('application/json').setQuery('Consultorio de');
     const picker = new g.picker.PickerBuilder()
       .addView(view)
       .setOAuthToken(token).setDeveloperKey(GOOGLE_PICKER_KEY).setAppId(GOOGLE_APP_ID)
@@ -90,7 +90,7 @@ const SecretarySetup: React.FC<{ onDone: (l: SecretaryLink) => void; onBack: () 
       <Brand big />
       <div className="flex flex-col gap-3 text-center">
         <h2 className="font-bold text-slate-900">Entrar como secretaria</h2>
-        <p className="text-sm text-slate-600">Entre con su cuenta de Google y elija el archivo <b>"CareApp - Consultorio de…"</b> que le compartió el médico (le llegó por correo). Se hace una sola vez.</p>
+        <p className="text-sm text-slate-600">Entre con su cuenta de Google y elija el archivo <b>"Consultorio de…"</b> que le compartió el médico (le llegó por correo). Se hace una sola vez.</p>
         <button onClick={start} disabled={busy} className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold rounded-xl py-3 flex items-center justify-center gap-2.5 disabled:opacity-60">
           {busy ? <Loader2 size={18} className="animate-spin" /> : <GoogleG />} Entrar con Google y elegir el consultorio
         </button>
@@ -171,7 +171,7 @@ const SecretaryApp: React.FC<{ link: SecretaryLink; onExit: () => void }> = ({ l
     const t = setInterval(() => void exchange(), 30000);
     const on = () => void exchange();
     window.addEventListener('online', on);
-    logAccess('Entró a CareApp (secretaria)');
+    logAccess('Entró a Vitafolio (secretaria)');
     return () => { alive = false; clearInterval(t); window.removeEventListener('online', on); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -251,7 +251,7 @@ const SecretaryApp: React.FC<{ link: SecretaryLink; onExit: () => void }> = ({ l
             <div className="p-10 text-center text-sm text-slate-500 flex flex-col items-center gap-2"><Loader2 className="animate-spin" /> Abriendo el consultorio…</div>
           ) : tab === 'agenda' ? (
             <AgendaModule appointments={shared.appointments} patients={patients} onSave={saveAppointments}
-              onSaveProfile={() => notify('Los horarios y precios los cambia el médico desde su CareApp.', 'info')}
+              onSaveProfile={() => notify('Los horarios y precios los cambia el médico desde su Vitafolio.', 'info')}
               onOpenPatient={id => { setFocusId(id); setTab('pacientes'); }} notify={notify} />
           ) : tab === 'cobros' ? (
             <BillingModule patients={patients} onSavePatients={savePatientsFromModule} notify={notify} />
@@ -369,7 +369,7 @@ const PatientDirectory: React.FC<{ patients: SharedPatient[]; appointments: Appo
                 <label className="text-xs font-semibold text-slate-700">{doc.kind === 'rn' ? 'Nombre de la madre *' : 'Nombre de la madre o tutor'}<input className={inputCls} value={doc.motherName} onChange={e => setDoc({ ...doc, motherName: e.target.value })} /></label>
                 <label className="text-xs font-semibold text-slate-700">{doc.kind === 'rn' ? 'C.I. de la madre' : 'C.I. de la madre o tutor'}<input className={inputCls} inputMode="numeric" value={doc.motherId} onChange={e => setDoc({ ...doc, motherId: e.target.value })} /></label>
                 <p className="sm:col-span-2 text-[11px] text-slate-600">{doc.kind === 'rn'
-                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(doc.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses CareApp le avisa para cargar el nombre y la C.I. del bebé.`
+                  ? `Si el bebé todavía no tiene nombre o C.I., deje esos datos en blanco: se guarda como «${provisionalName(doc.motherName.trim() || '…')}». A los ${NEWBORN_MONTHS} meses Vitafolio le avisa para cargar el nombre y la C.I. del bebé.`
                   : 'La ficha se guarda con el nombre y, si los carga, los datos de la madre o tutor. Hasta que traiga su documento, la ficha le recuerda que falta la C.I.'}</p>
                 {!edit.isNew && <p className="sm:col-span-2 text-[11px] font-semibold text-slate-700">Cuando traiga la C.I., avise al médico para que la cargue en la ficha: los turnos pasan solos a la C.I. nueva.</p>}
               </div>
