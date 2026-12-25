@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send, BedDouble, HeartPulse, Scissors } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -36,9 +36,10 @@ import { activePrograms, carryValues, consultFollowup, upsertConsultFollowup } f
 import { MetabolicConsultBlock } from './MetabolicConsultBlock';
 import { displayToIso } from '../data/labs';
 import { ProgramsPanel } from './ProgramsPanel';
-import { LabEvolutionPanel, LabSummaryTable } from './LabEvolutionPanel';
+import { LabEvolutionPanel } from './LabEvolutionPanel';
 import { LabReadModal } from './LabReadModal';
-import { PatientInsights } from './PatientInsights';
+import { PatientInsights, PendingStudies, pendingStudies } from './PatientInsights';
+import { PatientSemaphore } from './PatientSemaphore';
 import { IntakeSummary } from './IntakeModals';
 import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
@@ -504,11 +505,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       { id: 'resumen', label: 'Resumen', Icon: ClipboardList },
       { id: 'consultas', label: 'Consultas', Icon: History, count: pt.history.length },
     ];
-    if (showsPanel(profile, 'labs') || (pt.labResults || []).length > 0) out.push({ id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, count: (pt.labResults || []).length });
+    if (showsPanel(profile, 'labs') || collectLabColumns(pt).length > 0) out.push({ id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, count: (pt.labResults || []).length });
     if (showsPanel(profile, 'programs') || (pt.followups || []).length > 0 || alive(pt.homeLog) > 0) out.push({ id: 'seguimiento', label: 'Seguimiento', Icon: Activity });
     if (showsPanel(profile, 'spec') || alive(pt.specForms) > 0) out.push({ id: 'especialidad', label: 'Especialidad', Icon: Stethoscope, count: alive(pt.specForms) });
     out.push({ id: 'fotos', label: 'Fotos y estudios', Icon: Camera, count: alive(pt.attachments) });
-    if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
+    if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0 || alive(pt.packages) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
@@ -519,6 +520,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const [view, setView] = useState<'home' | 'patient' | 'consult'>(initialPatientId ? 'patient' : 'home');
   const [patientTab, setPatientTab] = useState<PatientTabId>('resumen');
   const [selectedId, setSelectedId] = useState<string | null>(initialPatientId || null);
+  /** Botón abierto en el Resumen de la ficha (uno a la vez; al entrar a otra ficha arranca cerrado). */
+  const [summaryOpen, setSummaryOpen] = useState<string | null>(null);
+  useEffect(() => { setSummaryOpen(null); }, [selectedId]);
+  useEffect(() => { if (summaryOpen) document.getElementById('resumen-detalle')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [summaryOpen]);
   const [search, setSearch] = useState('');
   const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: !!initialNewPatient && !licenseGate(patients.length, true), patient: null });
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
@@ -1173,8 +1178,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Pacientes</button>
 
         <div className={card}>
-          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          {/* En la PC, si el nombre y los botones no entran en una fila, los botones bajan. */}
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4">
+            <div className="flex items-center gap-3.5 min-w-0 lg:min-w-[360px] flex-1">
               <span className="h-14 w-14 shrink-0 rounded-2xl bg-teal-50 text-teal-800 font-display font-extrabold text-lg flex items-center justify-center">{patientInitials(patient.fullName)}</span>
               <div className="min-w-0">
                 <h1 className="text-2xl sm:text-[28px] leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
@@ -1188,7 +1194,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            {/* En el celular va en una sola fila que se desliza, para que lo fuera de rango se vea sin bajar. */}
+            <div className="-mx-4 px-4 py-1 sm:mx-0 sm:px-0 flex sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible no-scrollbar [&>*]:shrink-0">
               <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
               <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
               <button onClick={openReferral} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={16} /> Interconsulta</button>
@@ -1204,7 +1211,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           )}
 
 
-          <div className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 border-b border-slate-100 flex gap-1 overflow-x-auto" role="tablist">
+          <div className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 border-b border-slate-100 flex gap-1 overflow-x-auto no-scrollbar" role="tablist">
             {tabs.map(t => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setPatientTab(t.id)}
                 className={`shrink-0 px-3.5 py-2.5 text-sm font-semibold border-b-2 -mb-px transition flex items-center gap-1.5 ${tab === t.id ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
@@ -1213,115 +1220,112 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             ))}
           </div>
 
-          {tab === 'resumen' && (
-            <div className="pt-1">
-          {(() => {
-            const fp = [...(patient.intakes || [])].filter(x => !(x as { deleted?: boolean }).deleted).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-            return fp ? (
-              <details className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 text-sm" data-testid="previa-en-ficha">
-                <summary className="cursor-pointer font-bold text-teal-900 flex flex-wrap items-center gap-2"><ClipboardList size={15} /> Ficha previa que llenó el paciente · {new Date(fp.receivedAt).toLocaleDateString()}{fp.motive ? <span className="font-normal text-slate-700">— {fp.motive}</span> : null}</summary>
-                <div className="pt-2"><IntakeSummary a={fp} /></div>
-              </details>
-            ) : null;
-          })()}
-          <PatientInsights patient={patient} notify={notify}
-            onMarkDone={key => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, pendingDone: [...(p.pendingDone || []), key], updatedAt: new Date().toISOString() } : p)))} />
-          {((patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length) > 0 && (
-            <div className="mt-3 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs text-indigo-950 space-y-1">
-              <div className="font-bold">Internaciones, urgencias y pre-quirúrgicos</div>
-              {(patient.admissions || []).map(a => (
-                <div key={String(a.id)} className="flex flex-wrap items-center gap-2">
-                  <span>🛏 {a.sanatorium || 'Internación'} — ingreso {a.date}{a.status === 'active' ? ' (INTERNADO)' : a.discharge ? ` — alta ${a.discharge.date}` : ''}: {(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 'sin diagnóstico'}</span>
-                  {onOpenHospital && <button onClick={() => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id })} className="font-bold text-indigo-700 underline">abrir</button>}
-                </div>
-              ))}
-              {(patient.urgencies || []).map(u => (
-                <div key={String(u.id)}>🚑 Urgencia {u.date}: {u.diagnosis || u.motive || 'sin diagnóstico'}</div>
-              ))}
-              {(patient.preopEvaluations || []).map(e => (
-                <div key={String(e.id)} className="flex flex-wrap items-center gap-2">
-                  <span>📋 Pre-quirúrgico {e.date}: {e.procedure || 'procedimiento sin especificar'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.rcri ? ` · Lee ${e.rcri}` : ''}{e.surgicalRisk ? ` · riesgo ${e.surgicalRisk}` : ''}</span>
-                  <button onClick={() => setPreopPrint(e.id)} className="font-bold text-indigo-700 underline">imprimir</button>
-                  <button onClick={() => setPreop({ value: e, isNew: false })} className="font-bold text-indigo-700 underline">editar</button>
-                </div>
-              ))}
-            </div>
-          )}
-          {onOpenHospital && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button onClick={() => onOpenHospital({ tab: 'internados' })} className="text-xs font-bold text-indigo-700 border border-indigo-200 rounded-lg px-3 py-1.5 hover:bg-indigo-50">Ir a Internación</button>
-            </div>
-          )}
-          {(patient.antecedents || patient.structuredAntecedents.length > 0) && (
-            <div className="mt-3 text-sm text-slate-700">
-              <b>Antecedentes:</b> {patient.antecedents}
-              {patient.structuredAntecedents.length > 0 && (<>
-                <ul className="list-disc ml-5 mt-1">
-                  {patient.structuredAntecedents.filter(isStandingAntecedent).map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
-                </ul>
-                  {patient.structuredAntecedents.some(a => !isStandingAntecedent(a)) && <p className="text-xs text-slate-500 mt-1">Además, {patient.structuredAntecedents.filter(a => !isStandingAntecedent(a)).length} episodio(s) agudo(s) anterior(es): están en las consultas anteriores.</p>}
-              </>)}
-            </div>
-          )}
-          {(() => {
-            // Laboratorio en tabla (como en el menú Laboratorio). Los demás estudios (imágenes, etc.) siguen como lista corta.
-            const hasLabTable = collectLabColumns(patient).length > 0;
+          {tab === 'resumen' && (() => {
+            const intake = [...(patient.intakes || [])].filter(x => !(x as { deleted?: boolean }).deleted).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
+            const pending = pendingStudies(patient);
+            const hasLabs = collectLabColumns(patient).length > 0;
             const isLab = (t: string) => /laborat/i.test(t || '');
-            const rows = patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x })));
-            const others = rows.filter(r => !(hasLabTable && isLab(r.x.type)));
-            const labText = hasLabTable ? rows.filter(r => isLab(r.x.type)) : [];
-            return (<>
-              <LabSummaryTable patient={patient} onOpenAll={() => setPatientTab('laboratorio')} />
-              {labText.length > 0 && (
-                <details className="mt-1 text-xs text-slate-500">
-                  <summary className="cursor-pointer font-semibold text-teal-700">{`Ver el laboratorio como texto (${labText.length})`}</summary>
-                  <ul className="list-disc ml-5 mt-1 text-slate-600">{labText.slice(0, 8).map(({ date, x }, i) => <li key={i}>{date}: {x.content}</li>)}</ul>
-                </details>
-              )}
-              {others.length > 0 && (
-                <div className="mt-3 text-sm text-slate-700">
-                  <b>{hasLabTable ? 'Otros estudios:' : 'Resultados de estudios:'}</b>
-                  <ul className="list-disc ml-5 mt-1">
-                    {others.slice(0, 6).map(({ date, x }, i) => <li key={i}>{date} — {x.type}: {x.content.length > 160 ? x.content.slice(0, 160) + '…' : x.content}</li>)}
-                  </ul>
-                </div>
-              )}
-            </>);
-          })()}
-              {!patient.allergies && !patient.antecedents && patient.structuredAntecedents.length === 0 && (patient.admissions || []).length === 0 && (
-                <p className="mt-4 text-sm text-slate-500">Sin alergias ni antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
-              )}
-            </div>
-          )}
-        </div>
-
-        {tab === 'resumen' && (
-          <div className={card}>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="text-lg font-bold text-night-900">Última consulta</h2>
-              {patient.history.length > 1 && <button onClick={() => setPatientTab('consultas')} className="text-sm font-semibold text-teal-700 flex items-center gap-1">Ver todas ({patient.history.length}) <ChevronRight size={16} /></button>}
-            </div>
-            {last ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="bg-night-900 text-white font-mono text-xs font-bold px-2.5 py-1 rounded-full">{last.date}</span>
-                  <div className="flex gap-2">
-                    <button onClick={() => setPrintState({ open: true, consultation: last, tab: 'prescription' })} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Receta</button>
-                    <button onClick={() => startConsult(last)} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
-                  </div>
-                </div>
-                <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} labsInTable={collectLabColumns(patient).length > 0} /></div>
-              </>
-            ) : (
-              <div className="text-center py-8 text-slate-500 text-sm flex flex-col items-center gap-3">
-                Sin consultas registradas.
-                <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-2.5 rounded-full text-sm font-bold flex items-center gap-2"><Plus size={16} /> Primera consulta</button>
+            const results = patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x })));
+            const admitted = (patient.admissions || []).some(a => a.status === 'active');
+            const hospitalCount = (patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length;
+            const standing = patient.structuredAntecedents.filter(isStandingAntecedent).length;
+            const surgeries = (patient.surgeries || []).filter(x => !x.deleted).length;
+            // Todo lo escrito queda detrás de un botón: a la vista solo está lo fuera de rango.
+            const sections: { id: string; label: string; Icon: typeof History; count?: number; alert?: boolean; show: boolean; go?: () => void }[] = [
+              { id: 'consulta', label: 'Última consulta', Icon: Stethoscope, show: !!last },
+              { id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, show: tabs.some(t => t.id === 'laboratorio'), go: () => setPatientTab('laboratorio') },
+              { id: 'antecedentes', label: 'Antecedentes', Icon: HeartPulse, count: standing, show: true },
+              { id: 'pendientes', label: 'Pendientes', Icon: ClipboardCheck, count: pending.length, alert: true, show: pending.length > 0 },
+              { id: 'internacion', label: admitted ? 'Internado' : 'Internación', Icon: BedDouble, count: hospitalCount, alert: admitted, show: hospitalCount > 0 || !!onOpenHospital },
+              { id: 'estudios', label: 'Estudios', Icon: FileText, count: results.length, show: results.length > 0 },
+              { id: 'cirugias', label: 'Cirugías', Icon: Scissors, count: surgeries, show: true },
+              { id: 'previa', label: 'Ficha previa', Icon: ClipboardList, show: !!intake },
+              { id: 'ia', label: 'Resumen IA', Icon: Sparkles, show: patient.history.length > 0 || (patient.labResults || []).length > 0 },
+            ];
+            const open = sections.find(x => x.show && !x.go && x.id === summaryOpen)?.id;
+            return (
+            <div className="pt-4 space-y-4">
+              <PatientSemaphore patient={patient} specs={doctorSpecialties(profile)} country={profile.country === 'BR' ? 'BR' : profile.country === 'PY' ? 'PY' : undefined}
+                onGo={id => setPatientTab((tabs.find(t => t.id === id)?.id ?? 'consultas') as PatientTabId)} onConsult={() => startConsult()} />
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2" data-testid="resumen-botones">
+                {sections.filter(x => x.show).map(x => (
+                  <button key={x.id} type="button" aria-expanded={x.go ? undefined : open === x.id} data-testid={`resumen-${x.id}`}
+                    onClick={x.go || (() => setSummaryOpen(open === x.id ? null : x.id))}
+                    className={`relative min-h-[76px] rounded-2xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center text-[12px] leading-tight font-semibold ring-1 transition active:scale-[0.98] ${open === x.id ? 'bg-teal-600 text-white ring-teal-600' : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'}`}>
+                    <x.Icon size={21} className={open === x.id ? '' : 'text-teal-600'} />
+                    {x.label}
+                    {x.count ? <span className={`absolute top-1.5 right-1.5 min-w-5 h-5 px-1 rounded-full text-[11px] font-bold grid place-items-center ${x.alert ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>{x.count}</span> : null}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
-        )}
 
-        {tab === 'resumen' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
+              {open && (
+              <div key={open} className="scroll-mb-28 rounded-2xl ring-1 ring-slate-200 p-3.5 sm:p-4" data-testid="resumen-detalle" id="resumen-detalle">
+                {open === 'consulta' && last && (<>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="bg-night-900 text-white font-mono text-xs font-bold px-2.5 py-1 rounded-full">{last.date}</span>
+                    <div className="flex gap-2">
+                      <button onClick={() => setPrintState({ open: true, consultation: last, tab: 'prescription' })} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Printer size={14} /> Receta</button>
+                      <button onClick={() => startConsult(last)} className="h-9 px-3 rounded-full ring-1 ring-slate-200 text-xs font-semibold flex items-center gap-1 hover:bg-slate-50"><Pencil size={14} /> Editar</button>
+                    </div>
+                  </div>
+                  <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} labsInTable={collectLabColumns(patient).length > 0} /></div>
+                </>)}
+                {open === 'antecedentes' && (patient.antecedents || patient.structuredAntecedents.length > 0 ? (
+                  <div className="text-sm text-slate-700">
+                    {patient.antecedents}
+                    {patient.structuredAntecedents.length > 0 && (<>
+                      <ul className="list-disc ml-5 mt-1">
+                        {patient.structuredAntecedents.filter(isStandingAntecedent).map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
+                      </ul>
+                        {patient.structuredAntecedents.some(a => !isStandingAntecedent(a)) && <p className="text-xs text-slate-500 mt-1">Además, {patient.structuredAntecedents.filter(a => !isStandingAntecedent(a)).length} episodio(s) agudo(s) anterior(es): están en las consultas anteriores.</p>}
+                    </>)}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-500">Sin antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
+                ))}
+                {open === 'pendientes' && <PendingStudies patient={patient}
+                  onMarkDone={key => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, pendingDone: [...(p.pendingDone || []), key], updatedAt: new Date().toISOString() } : p)))} />}
+                {open === 'internacion' && (
+                  <div className="text-xs text-indigo-950 space-y-2">
+                    {(patient.admissions || []).map(a => (
+                      <div key={String(a.id)} className="flex flex-wrap items-center gap-2">
+                        <span>🛏 {a.sanatorium || 'Internación'} — ingreso {a.date}{a.status === 'active' ? ' (INTERNADO)' : a.discharge ? ` — alta ${a.discharge.date}` : ''}: {(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 'sin diagnóstico'}</span>
+                        {onOpenHospital && <button onClick={() => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id })} className="font-bold text-indigo-700 underline">abrir</button>}
+                      </div>
+                    ))}
+                    {(patient.urgencies || []).map(u => (
+                      <div key={String(u.id)}>🚑 Urgencia {u.date}: {u.diagnosis || u.motive || 'sin diagnóstico'}</div>
+                    ))}
+                    {(patient.preopEvaluations || []).map(e => (
+                      <div key={String(e.id)} className="flex flex-wrap items-center gap-2">
+                        <span>📋 Pre-quirúrgico {e.date}: {e.procedure || 'procedimiento sin especificar'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.rcri ? ` · Lee ${e.rcri}` : ''}{e.surgicalRisk ? ` · riesgo ${e.surgicalRisk}` : ''}</span>
+                        <button onClick={() => setPreopPrint(e.id)} className="font-bold text-indigo-700 underline">imprimir</button>
+                        <button onClick={() => setPreop({ value: e, isNew: false })} className="font-bold text-indigo-700 underline">editar</button>
+                      </div>
+                    ))}
+                    {onOpenHospital && <button onClick={() => onOpenHospital({ tab: 'internados' })} className="h-10 px-4 rounded-full text-sm font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50">Ir a Internación</button>}
+                  </div>
+                )}
+                {open === 'estudios' && (
+                  <ul className="text-sm text-slate-700 divide-y divide-slate-100">
+                    {results.map(({ date, x }, i) => (
+                      <li key={i} className="py-1.5"><b>{date}</b> — {x.type}: {x.content.length > 160 ? <details className="inline"><summary className="inline cursor-pointer">{x.content.slice(0, 160)}…</summary> {x.content.slice(160)}</details> : x.content}
+                        {isLab(x.type) && hasLabs && <button type="button" onClick={() => setPatientTab('laboratorio')} className="ml-2 font-semibold text-teal-700">Ver gráficos</button>}</li>))}
+                  </ul>
+                )}
+                {open === 'cirugias' && <SurgeriesPanel patient={patient} allPatients={patients} onSave={saveSurgeries} notify={notify} />}
+                {open === 'previa' && intake && (<>
+                  <p className="text-xs font-semibold text-slate-500 mb-2">{new Date(intake.receivedAt).toLocaleDateString()}</p>
+                  <IntakeSummary a={intake} />
+                </>)}
+                {open === 'ia' && <PatientInsights patient={patient} notify={notify} />}
+              </div>
+              )}
+            </div>
+            );
+          })()}
+        </div>
 
         {tab === 'laboratorio' && <LabEvolutionPanel patient={patient} onSave={saveLabResults} onSaveTargets={saveTargets} notify={notify} onReadPhoto={() => setLabRead({})} />}
         {tab === 'seguimiento' && <HomeLogPanel patient={patient} onSave={saveHomeLog} onRead={() => setHomeRead(true)} />}

@@ -54,9 +54,27 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-/** Tarjeta de inicio de la ficha: resumen hecho por IA y estudios pendientes. */
-export const PatientInsights: React.FC<{ patient: Patient; onMarkDone: (key: string) => void; notify: Notify }> = ({ patient, onMarkDone, notify }) => {
+/** Estudios pedidos sin resultado, con el botón «Ya llegó». */
+export const PendingStudies: React.FC<{ patient: Patient; onMarkDone: (key: string) => void }> = ({ patient, onMarkDone }) => {
   const pending = useMemo(() => pendingStudies(patient), [patient]);
+  if (!pending.length) return null;
+  return (
+    <div data-testid="estudios-pendientes">
+      <div className="flex items-center gap-2 text-sm font-bold text-amber-900"><ClipboardList size={16} /> {`Estudios pedidos sin resultado (${pending.length})`}</div>
+      <ul className="mt-1.5 divide-y divide-slate-100">
+        {pending.map(s => (
+          <li key={s.key} className="py-1.5 flex items-center gap-2 text-sm">
+            <span className="flex-1 min-w-0"><b>{s.type}</b>: {s.content} <span className="text-xs text-slate-500">{`· pedido el ${s.date} (${s.days} días)`}</span></span>
+            <button type="button" onClick={() => onMarkDone(s.key)} className="shrink-0 h-8 px-3 rounded-full ring-1 ring-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Check size={13} /> Ya llegó</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+/** Resumen de la ficha hecho por IA. */
+export const PatientInsights: React.FC<{ patient: Patient; notify: Notify }> = ({ patient, notify }) => {
   const cacheKey = `careapp_resumen_${patient.id}`;
   const [sum, setSum] = useState<{ bullets: string[]; watch: string[]; source: string } | null>(() => {
     try { return JSON.parse(sessionStorage.getItem(cacheKey) || 'null'); } catch { return null; }
@@ -85,10 +103,9 @@ ${buildPatientDossier(patient)}`;
     finally { setBusy(false); }
   };
 
-  if (!hasData && !pending.length) return null;
+  if (!hasData) return null;
   return (
-    <div className="mt-3 space-y-3" data-testid="resumen-ia">
-      {hasData && (
+    <div data-testid="resumen-ia">
         <div className="rounded-xl bg-gradient-to-br from-violet-50 to-white ring-1 ring-violet-200 p-3">
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-violet-700" />
@@ -112,20 +129,6 @@ ${buildPatientDossier(patient)}`;
             <p className="mt-1 text-xs text-slate-500">{engine ? `Un toque y ${engineInfo(engine)?.name || 'la IA'} le resume la ficha (sin nombre ni C.I.).` : 'Elija una IA en Configuración > Motor de IA para usar el resumen.'}</p>
           )}
         </div>
-      )}
-      {pending.length > 0 && (
-        <div className="rounded-xl bg-white ring-1 ring-amber-300 p-3" data-testid="estudios-pendientes">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-900"><ClipboardList size={16} /> Estudios pedidos sin resultado ({pending.length})</div>
-          <ul className="mt-1.5 divide-y divide-slate-100">
-            {pending.map(s => (
-              <li key={s.key} className="py-1.5 flex items-center gap-2 text-sm">
-                <span className="flex-1 min-w-0"><b>{s.type}</b>: {s.content} <span className="text-xs text-slate-500">· pedido el {s.date} ({s.days} días)</span></span>
-                <button type="button" onClick={() => onMarkDone(s.key)} className="shrink-0 h-8 px-3 rounded-full ring-1 ring-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-50"><Check size={13} /> Ya llegó</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 };
