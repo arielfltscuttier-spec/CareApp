@@ -49,9 +49,12 @@ const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
 // IA clínica (opcional, necesita GEMINI_API_KEY): lógica en ai-core.mjs
 // ---------------------------------------------------------------
 // El original está en public/; "npm run build" lo copia a dist/, que es lo único que trae la versión de PC.
+// En desarrollo, sin haber compilado, se lee de public/.
 let FORMULARY = [];
 try {
-  FORMULARY = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'formulary.json'), 'utf8'));
+  const built = path.join(DIST_DIR, 'formulary.json');
+  const file = fs.existsSync(built) ? built : path.join(DIST_DIR, '..', 'public', 'formulary.json');
+  FORMULARY = JSON.parse(fs.readFileSync(file, 'utf8'));
 } catch (e) {
   console.warn('No se pudo leer formulary.json:', e.message);
 }
@@ -131,7 +134,7 @@ async function handleApi(req, res, pathname) {
     if (!GEMINI_KEY_VALID) {
       return sendJson(res, 503, {
         success: false,
-        error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave (vea el LEEME).',
+        error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave.',
       });
     }
     const body = await readBody(req);
@@ -147,7 +150,7 @@ async function handleApi(req, res, pathname) {
   // Pedido con respuesta JSON libre (ej.: ordenar un dictado en los campos de la consulta).
   if (req.method === 'POST' && pathname === '/api/ai/structured') {
     if (!GEMINI_KEY_VALID) {
-      return sendJson(res, 503, { success: false, error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave (vea el LEEME).' });
+      return sendJson(res, 503, { success: false, error: 'La IA no está configurada. Cree el archivo ".env.local" con la línea GEMINI_API_KEY=su_clave.' });
     }
     const body = await readBody(req);
     const media = cleanMedia(body?.media);
