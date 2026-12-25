@@ -3,7 +3,7 @@ import { patientAgeYears } from '../types/clinical';
 import type { Admission } from '../types/hospital';
 import { isStandingAntecedent, dxKey } from '../utils/episodes';
 import { buildAdmissionDossier, buildPatientDossier } from '../utils/aiDossier';
-import { askStructured, defaultInAppEngine, loadAiPrefs } from '../services/aiEngines';
+import { askStructured, engineFor, loadAiPrefs } from '../services/aiEngines';
 import { ALL_DEFS, collectLabColumns, fmt, level, shortDate } from './labs';
 import { REFERRAL_TARGETS } from './referrals';
 import { tr } from '../i18n';
@@ -182,11 +182,11 @@ export interface ReferralAiResult { summary: string; studies: string[]; question
 
 /**
  * Pide el resumen a la IA que el médico eligió en Configuración > Motor de IA
- * (la primera que responde dentro de la ficha). La tarea y las reglas son siempre las mismas.
+ * para diagnósticos y sugerencias. La tarea y las reglas son siempre las mismas.
  */
 export async function askReferralSummary(prompt: string): Promise<ReferralAiResult> {
   const prefs = loadAiPrefs();
-  const id = defaultInAppEngine(prefs);
+  const id = engineFor('clinico', prefs);
   if (!id) throw new Error('No tiene una IA que responda dentro de la ficha. Elíjala en Configuración > Motor de IA.');
   const { data, source } = await askStructured(id, prompt, SCHEMA, 'resumen_interconsulta', prefs);
   return {

@@ -26,6 +26,8 @@ import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import { DictateButton } from './DictateButton';
+import { bumpDictationScope } from '../services/speech';
+import { MedicalAiMenu } from './MedicalAis';
 import { logAccess } from '../services/accessLog';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { AestheticPanel } from './AestheticPanel';
@@ -523,6 +525,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   /** Botón abierto en el Resumen de la ficha (uno a la vez; al entrar a otra ficha arranca cerrado). */
   const [summaryOpen, setSummaryOpen] = useState<string | null>(null);
   useEffect(() => { setSummaryOpen(null); }, [selectedId]);
+  useEffect(() => () => bumpDictationScope(), [selectedId, view]);
   useEffect(() => { if (summaryOpen) document.getElementById('resumen-detalle')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [summaryOpen]);
   const [search, setSearch] = useState('');
   const [formModal, setFormModal] = useState<{ open: boolean; patient: Patient | null }>({ open: !!initialNewPatient && !licenseGate(patients.length, true), patient: null });
@@ -1392,6 +1395,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           <button onClick={() => saveConsult()} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center gap-1"><Save size={14} /> Guardar</button>
           <button onClick={openPreop} className="px-3 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-800 text-xs font-bold flex items-center gap-1 hover:bg-indigo-50" title="Se completa sola con los antecedentes, signos vitales, examen físico, laboratorio y remedios de esta consulta" data-testid="preop-consulta"><ClipboardCheck size={14} /> Pre-quirúrgico</button>
           <button onClick={openReferral} className="px-3 py-2 rounded-lg border border-violet-300 bg-white text-violet-800 text-xs font-bold flex items-center gap-1 hover:bg-violet-50" title="Pedido de interconsulta a otra especialidad, con resumen del caso (con o sin IA)" data-testid="interconsulta-consulta"><Send size={14} /> Interconsulta</button>
+          <MedicalAiMenu externalCase={externalCase} notify={notify} />
           <button onClick={dischargeFromConsult} className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
           <button onClick={admitFromConsult} className="px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
           <button onClick={saveAndPrint} className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1"><Printer size={14} /> Guardar e imprimir</button>

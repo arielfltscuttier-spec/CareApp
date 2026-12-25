@@ -45,7 +45,7 @@ export const GlobalDictation: React.FC<{ notify: (m: string, t?: 'info' | 'succe
     const onOut = () => { hideTimer.current = window.setTimeout(() => { if (!handle.current) setField(null); }, 250); };
     document.addEventListener('focusin', onIn);
     document.addEventListener('focusout', onOut);
-    return () => { document.removeEventListener('focusin', onIn); document.removeEventListener('focusout', onOut); handle.current?.stop(); };
+    return () => { document.removeEventListener('focusin', onIn); document.removeEventListener('focusout', onOut); handle.current?.cancel(); };
   }, []);
 
   if (!speechSupported() || (!field && !on)) return null;

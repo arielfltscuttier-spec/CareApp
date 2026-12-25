@@ -3,8 +3,7 @@ import { ClipboardList, Check, Loader2, Sparkles } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { displayToIso } from '../data/labs';
 import { buildPatientDossier } from '../utils/aiDossier';
-import { askStructured, engineInfo, loadAiPrefs } from '../services/aiEngines';
-import { readerEngine } from '../services/labReader';
+import { askStructured, engineFor, engineInfo, loadAiPrefs } from '../services/aiEngines';
 import { patientAgeLabel } from '../types/clinical';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
@@ -80,7 +79,7 @@ export const PatientInsights: React.FC<{ patient: Patient; notify: Notify }> = (
     try { return JSON.parse(sessionStorage.getItem(cacheKey) || 'null'); } catch { return null; }
   });
   const [busy, setBusy] = useState(false);
-  const engine = readerEngine();
+  const engine = engineFor('clinico');
   const hasData = (patient.history || []).length > 0 || (patient.labResults || []).length > 0;
 
   const run = async () => {

@@ -1,11 +1,10 @@
 import { LAB_DEFS, LAB_BY_KEY } from '../data/labs';
-import { askStructured, loadAiPrefs, runsInApp } from './aiEngines';
+import { askStructured, engineFor, loadAiPrefs } from './aiEngines';
 import type { AiMedia, EngineId } from './aiEngines';
 
-/** IA que se puede usar desde la app (la primera elegida por el médico). */
+/** IA elegida por el médico para leer fotos y PDF. */
 export function readerEngine(): EngineId | null {
-  const prefs = loadAiPrefs();
-  return (prefs.selected.filter(id => runsInApp(id, prefs))[0] as EngineId) || null;
+  return engineFor('lectura') || null;
 }
 
 /** Archivo (foto o PDF) a base64 para la IA. Las fotos ya vienen achicadas por prepareFile. */

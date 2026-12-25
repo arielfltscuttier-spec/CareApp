@@ -38,7 +38,9 @@ export const HELP_TOPICS: HelpTopic[] = [
   ] },
   { q: '¿Cómo elijo qué IA usar?', a: [
     'Toque Configuración y después "Motor de IA".',
-    'Puede marcar varias. Si una falla, CareApp prueba con la siguiente que responde dentro de la ficha.',
+    'Elija una IA para cada tarea: audio, lectura de análisis, y diagnósticos y sugerencias.',
+    'Si no sabe cuál, toque "Configurar por mí": abre la página de la clave y usted solo la pega.',
+    'Cada IA se paga con la cuenta de usted en esa empresa, no con CareApp.',
     'Lo que dice la IA es una sugerencia: usted revisa y decide.',
   ] },
   { q: '¿Cómo hago una copia de respaldo?', a: [
