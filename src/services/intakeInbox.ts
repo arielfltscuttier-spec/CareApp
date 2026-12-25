@@ -1,5 +1,5 @@
 /**
- * Ficha previa que llegó por WhatsApp: el médico toca el enlace (#llego=…) y CareApp la guarda
+ * Ficha previa que llegó por WhatsApp: el médico toca el enlace (#llego=…) y Vitafolio la guarda
  * aquí hasta que termina de entrar (Google puede recargar la página), después la muestra para revisar.
  */
 const SS_KEY = 'careapp_intake_arrived';

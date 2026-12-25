@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Circle, Loader2, Mic, Settings, Sparkles, Square, Trash2 } from 'lucide-react';
-import { blobToMedia } from '../services/labReader';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { DictateButton } from './DictateButton';
-import { speechSupported } from '../services/speech';
-import { PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
+import { speechSupported, spokenLayout } from '../services/speech';
+import { audioProviders, openRecorder, recorderSupported, transcribe, usesAudioAi } from '../services/transcribe';
+import { PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, clinicalEngines, engineInfo, loadAiPrefs, providerName } from '../services/aiEngines';
 import type { EngineId } from '../services/aiEngines';
 import { loadCie10Full } from '../data/cie10Full';
 import { openAiSettings } from './AiPanel';
@@ -67,12 +67,13 @@ export function anonymize(text: string, p: Pick<Patient, 'fullName' | 'id'>): st
   return t;
 }
 
-/** Para la grabación: el audio reemplaza al dictado. */
-function buildAudioPrompt(sex: string, age: string) {
-  return buildPrompt('[ver el audio adjunto]', sex, age)
+/** Para la grabación: el texto es la charla entre el médico y el paciente, no un dictado. */
+function buildTalkPrompt(text: string, sex: string, age: string) {
+  return buildPrompt(text, sex, age)
     .replace('El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).',
-      'Se adjunta el AUDIO de una consulta: la conversación entre el médico y el paciente (y a veces un acompañante). Escuchalo completo.')
-    .replace('- Usá SOLO lo que el médico dijo.', '- Usá SOLO lo que se habló en la consulta. Lo que cuenta el paciente va en enfermedad actual; examen, diagnóstico, estudios, receta e indicaciones solo si el médico los dijo en voz alta.\n- No escribas el nombre ni el documento del paciente en ningún campo.\n- Usá SOLO lo que se dijo.');
+      'Abajo está, pasada a texto, la CONVERSACIÓN de una consulta entre el médico y el paciente (y a veces un acompañante). Puede tener palabras mal reconocidas y a veces indica quién habla ("Hablante 1:", "Hablante 2:"): deducí por el contexto cuál es el médico.')
+    .replace('- Usá SOLO lo que el médico dijo.', '- Lo que cuenta el paciente va en enfermedad actual; examen, diagnóstico, estudios, receta e indicaciones solo si el médico los dijo en voz alta.\n- No escribas el nombre ni el documento del paciente en ningún campo.\n- Usá SOLO lo que se dijo.')
+    .replace('Dictado:\n"""', 'Conversación:\n"""');
 }
 
 function buildPrompt(text: string, sex: string, age: string) {
@@ -129,9 +130,9 @@ export const ConsultDictation: React.FC<{
   const [open, setOpen] = useState(!!startOpen);
   const [text, setText] = useState('');
   const [prefs, setPrefs] = useState(loadAiPrefs);
-  const engines = prefs.selected.filter(id => runsInApp(id, prefs)) as EngineId[];
+  const engines = clinicalEngines(prefs);
   const [engine, setEngine] = useState<EngineId | ''>('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const [result, setResult] = useState<DictationResult | null>(null);
   const [source, setSource] = useState('');
 
@@ -142,83 +143,86 @@ export const ConsultDictation: React.FC<{
   }, []);
   const chosen = engine && engines.includes(engine) ? engine : engines[0];
 
-  const organize = async () => {
+  // El paciente puede cambiar mientras la IA responde: lo que llega tarde no se muestra en otra ficha.
+  const patientId = useRef(patient.id);
+  patientId.current = patient.id;
+
+  const [talk, setTalk] = useState(false);           // el texto es una charla grabada, no un dictado
+  const organize = async (source = text, isTalk = talk) => {
     if (!chosen) return;
-    if (text.trim().length < 15) return notify('Dicte o escriba primero lo ocurrido en la consulta.', 'error');
-    setBusy(true); setResult(null);
+    if (source.trim().length < 15) return notify('Dicte o escriba primero lo ocurrido en la consulta.', 'error');
+    const born = patient.id;
+    setBusy('Ordenando…'); setResult(null);
     try {
       const sex = patient.gender === 'M' ? 'masculino' : patient.gender === 'F' ? 'femenino' : 'sexo no indicado';
       const age = patientAgeLabel(patient) ? `${patientAgeLabel(patient)} años` : '';
       const [r, cie] = await Promise.all([
-        askStructured(chosen, buildPrompt(anonymize(text, patient), sex, age), SCHEMA, 'dictado_consulta'),
+        askStructured(chosen, (isTalk ? buildTalkPrompt : buildPrompt)(anonymize(source, patient), sex, age), SCHEMA, isTalk ? 'grabacion_consulta' : 'dictado_consulta'),
         loadCie10Full().then(l => new Map(l.map(e => [e.code, e.name]))).catch(() => new Map<string, string>()),
       ]);
+      if (patientId.current !== born) return;
       setResult(normalize(r.data, cie));
       setSource(r.source);
     } catch (e) {
       notify((e as Error)?.message || String(e), 'error');
-    } finally { setBusy(false); }
+    } finally { setBusy(''); }
   };
 
-  // ----- Grabar la consulta (audio → IA → campos) -----
-  const rec = useRef<MediaRecorder | null>(null);
-  const chunks = useRef<Blob[]>([]);
+  // ----- Grabar la consulta (audio → texto → IA → campos) -----
+  const rec = useRef<Awaited<ReturnType<typeof openRecorder>> | null>(null);
   const [recSecs, setRecSecs] = useState<number | null>(null);
+  /** Grabación que no se pudo pasar a texto: queda solo en memoria para reintentar. */
+  const [pending, setPending] = useState<Blob | null>(null);
   const timer = useRef<number>(0);
-  const recSupported = typeof window !== 'undefined' && 'MediaRecorder' in window && !!navigator.mediaDevices?.getUserMedia;
-  const audioOk = chosen && chosen !== 'claude';
+  const listener = audioProviders(prefs)[0];
   const startRec = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => (window as any).MediaRecorder.isTypeSupported?.(t));
-      const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 24000 });
-      chunks.current = [];
-      r.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data); };
-      r.onstop = () => { stream.getTracks().forEach(t => t.stop()); void sendAudio(new Blob(chunks.current, { type: r.mimeType || type || 'audio/webm' })); };
-      r.start(1000);
+      const r = await openRecorder();
       rec.current = r;
+      setPending(null);
       setRecSecs(0);
       const t0 = Date.now();
       timer.current = window.setInterval(() => {
         const secs = Math.floor((Date.now() - t0) / 1000);
         setRecSecs(secs);
-        if (secs >= 40 * 60) stopRec();          // tope: 40 minutos
+        if (secs >= 40 * 60) void stopRec();          // tope: 40 minutos
       }, 1000);
     } catch {
       notify('No se pudo usar el micrófono. Permita el micrófono para esta página e intente de nuevo.', 'error');
     }
   };
-  const stopRec = () => {
+  const stopRec = async () => {
     window.clearInterval(timer.current);
     setRecSecs(null);
-    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
+    const r = rec.current;
     rec.current = null;
+    if (r) await sendAudio(await r.stop());
   };
-  useEffect(() => () => { window.clearInterval(timer.current); if (rec.current && rec.current.state !== 'inactive') { rec.current.onstop = null; rec.current.stop(); } }, []);
+  useEffect(() => () => { window.clearInterval(timer.current); rec.current?.cancel(); rec.current = null; }, []);
   const sendAudio = async (blob: Blob) => {
-    if (!chosen) return;
     if (blob.size < 2000) return notify('La grabación quedó vacía. Revise el micrófono.', 'error');
-    setBusy(true); setResult(null);
+    const born = patient.id;
+    setBusy('Pasando a texto…'); setResult(null);
     try {
-      const sex = patient.gender === 'M' ? 'masculino' : patient.gender === 'F' ? 'femenino' : 'sexo no indicado';
-      const age = patientAgeLabel(patient) ? `${patientAgeLabel(patient)} años` : '';
-      const media = await blobToMedia(blob);
-      const [r, cie] = await Promise.all([
-        askStructured(chosen, buildAudioPrompt(sex, age), SCHEMA, 'grabacion_consulta', loadAiPrefs(), [media]),
-        loadCie10Full().then(l => new Map(l.map(e => [e.code, e.name]))).catch(() => new Map<string, string>()),
-      ]);
-      setResult(normalize(r.data, cie));
-      setSource(r.source);
+      const heard = await transcribe(blob, { conversation: true });
+      if (patientId.current !== born) return;
+      setPending(null);
+      if (!heard.text) return notify('No se escuchó nada. Revise el micrófono y dicte de nuevo.', 'error');
+      const next = spokenLayout(heard.text);
+      const all = text.trim() ? `${text.trim()}\n${next}` : next;
+      setText(all); setTalk(true);
+      await organize(all, true);
     } catch (e) {
+      if (patientId.current === born) setPending(blob);
       notify((e as Error)?.message || String(e), 'error');
-    } finally { setBusy(false); }
+    } finally { setBusy(''); }
   };
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 
   const apply = () => {
     if (!result) return;
     onApply(result);
-    setResult(null); setText(''); setOpen(false);
+    setResult(null); setText(''); setTalk(false); setOpen(false);
     notify('Dictado pasado a la consulta. Revise cada campo antes de guardar.', 'success');
   };
 
@@ -240,27 +244,31 @@ export const ConsultDictation: React.FC<{
       </button>
       {open ? (
         <div className="px-4 pb-4 space-y-3">
-          {recSupported && engines.length > 0 && (
+          {recorderSupported() && engines.length > 0 && (
             <div className="rounded-xl bg-white ring-1 ring-rose-200 p-3 flex flex-wrap items-center gap-3" data-testid="grabar-consulta">
               {recSecs === null ? (
-                <button type="button" onClick={startRec} disabled={busy || !audioOk} className="h-12 px-5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold flex items-center gap-2">
+                <button type="button" onClick={startRec} disabled={!!busy || !listener} className="h-12 px-5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold flex items-center gap-2">
                   <Circle size={16} fill="currentColor" /> Grabar la consulta
                 </button>
               ) : (
-                <button type="button" onClick={stopRec} className="h-12 px-5 rounded-full bg-night-900 text-white font-bold flex items-center gap-2 animate-pulse">
+                <button type="button" onClick={() => void stopRec()} className="h-12 px-5 rounded-full bg-night-900 text-white font-bold flex items-center gap-2 animate-pulse">
                   <Square size={15} fill="currentColor" /> Terminar · {mmss(recSecs)}
                 </button>
               )}
               <p className="flex-1 min-w-[14rem] text-xs text-slate-600">
-                {audioOk
+                {listener
                   ? <>Graba la charla con el paciente. Al terminar, la IA llena la consulta y usted revisa antes de pasarla. <b>Avísele al paciente que se graba.</b> El audio no se guarda.</>
-                  : <>Claude no escucha audio: para grabar elija Gemini, ChatGPT o la IA del programa.</>}
+                  : <>Para grabar elija una IA de audio en Configuración.</>}
+                {listener ? <span className="block text-slate-500">{`Pasa el audio a texto: ${providerName(listener)}.`}</span> : null}
               </p>
+              {pending && !busy && recSecs === null ? (
+                <button type="button" onClick={() => void sendAudio(pending)} className="px-3 py-2 rounded-lg border border-rose-300 text-rose-800 text-xs font-bold">Reintentar con la misma grabación</button>
+              ) : null}
             </div>
           )}
           <p className="text-xs text-slate-600">
-            O toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.
-            Puede decir <b>"coma"</b>, <b>"punto"</b> o <b>"punto y aparte"</b>. Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.
+            O toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.{' '}
+            {usesAudioAi(prefs) ? <>Toque de nuevo el micrófono para terminar; las comas y los puntos se ponen solos. </> : <>Puede decir <b>"coma"</b>, <b>"punto"</b> o <b>"punto y aparte"</b>. </>}Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.
           </p>
           <div className="relative">
             <textarea rows={6} value={text} onChange={e => setText(e.target.value)} aria-label="Texto dictado"
@@ -276,14 +284,14 @@ export const ConsultDictation: React.FC<{
                     {engines.map(id => <option key={id} value={id}>{engineInfo(id)?.name}</option>)}
                   </select>
                 ) : null}
-                <button type="button" onClick={organize} disabled={busy || !text.trim()} className="bg-violet-700 hover:bg-violet-800 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {busy ? 'Escuchando y ordenando…' : `Ordenar con ${engineInfo(chosen)?.name || 'IA'}`}
+                <button type="button" onClick={() => void organize()} disabled={!!busy || !text.trim()} className="bg-violet-700 hover:bg-violet-800 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {busy ? busy : `Ordenar con ${engineInfo(chosen)?.name || 'IA'}`}
                 </button>
               </>
             ) : (
               <span className="text-xs text-slate-600">Para ordenar el dictado elija una IA que responda en la ficha (Gemini, Claude o ChatGPT con su clave, o la IA del programa en la PC). <button type="button" onClick={openAiSettings} className="font-bold text-violet-700 underline">Elegir IA</button></span>
             )}
-            {text ? <button type="button" onClick={() => { setText(''); setResult(null); }} className="text-xs font-semibold text-slate-500 hover:text-red-600 flex items-center gap-1 ml-auto"><Trash2 size={13} /> Borrar dictado</button> : null}
+            {text ? <button type="button" onClick={() => { setText(''); setTalk(false); setResult(null); }} className="text-xs font-semibold text-slate-500 hover:text-red-600 flex items-center gap-1 ml-auto"><Trash2 size={13} /> Borrar dictado</button> : null}
             {engines.length ? <button type="button" onClick={openAiSettings} className="text-[11px] font-semibold text-slate-500 hover:text-violet-700 flex items-center gap-1" title="Elegir qué IA usar"><Settings size={12} /> Elegir IA</button> : null}
           </div>
 

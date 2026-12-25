@@ -17,7 +17,7 @@ export const Brand: React.FC<{ big?: boolean }> = ({ big }) => (
   <div className={`flex items-center gap-3 ${big ? 'flex-col text-center' : ''}`}>
     <LogoMark size={big ? 72 : 36} />
     <div>
-      <div className={`font-display font-extrabold text-slate-900 ${big ? 'text-3xl' : 'text-[15px]'}`}>CareApp</div>
+      <div className={`font-display font-extrabold text-slate-900 ${big ? 'text-3xl' : 'text-[15px]'}`}>Vitafolio</div>
       {big ? <p className="text-sm text-slate-500 mt-1">Historia clínica y estadísticas para tu consultorio</p> : null}
     </div>
   </div>
@@ -100,7 +100,7 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         <div className="flex flex-col items-center text-center gap-3">
           <div className="h-16 w-16 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center"><Fingerprint size={36} /></div>
           <h1 className="text-2xl font-extrabold text-slate-900">¿Entrar con tu huella la próxima vez?</h1>
-          <p className="text-sm text-slate-600">En este equipo vas a poder abrir CareApp con la huella, la cara o el PIN, sin volver a poner tu correo.</p>
+          <p className="text-sm text-slate-600">En este equipo vas a poder abrir Vitafolio con la huella, la cara o el PIN, sin volver a poner tu correo.</p>
         </div>
         {error ? <p className="text-sm text-red-600 text-center">{error}</p> : null}
         <div className="flex flex-col gap-2">
@@ -122,7 +122,7 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         </button>
         {error ? <p className="text-sm text-red-600 text-center">{error}</p> : null}
         <p className="text-xs text-slate-500 text-center leading-relaxed">
-          Tus pacientes se guardan en tu propio Google Drive, en una carpeta privada de la app. CareApp no ve el resto de tus archivos.
+          Tus pacientes se guardan en tu propio Google Drive, en una carpeta privada de la app. Vitafolio no ve el resto de tus archivos.
         </p>
         <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('careapp:secretary-setup'))} className="text-sm font-semibold text-indigo-700 hover:underline mt-1">
           Soy secretaria de un médico

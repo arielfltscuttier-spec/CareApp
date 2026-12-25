@@ -156,7 +156,7 @@ export async function sendPdfWhatsApp(opts: { blob: Blob; fileName: string; phon
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UP = 'https://www.googleapis.com/upload/drive/v3';
 const LS_FOLDER = 'careapp_sent_docs_folder';
-export const SENT_FOLDER_NAME = 'CareApp - Documentos enviados';
+export const SENT_FOLDER_NAME = 'Vitafolio - Documentos enviados';
 
 async function drive(token: string, url: string, init: RequestInit = {}) {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
@@ -170,7 +170,7 @@ async function drive(token: string, url: string, init: RequestInit = {}) {
   return r.json();
 }
 
-/** Carpeta "CareApp - Documentos enviados" en el Drive del médico (se crea una sola vez). */
+/** Carpeta "Vitafolio - Documentos enviados" en el Drive del médico (se crea una sola vez). */
 async function sentFolder(token: string, fresh = false): Promise<string> {
   let id = '';
   try { id = fresh ? '' : localStorage.getItem(LS_FOLDER) || ''; } catch { /* */ }
@@ -193,7 +193,7 @@ async function uploadTo(token: string, folder: string, blob: Blob, fileName: str
 }
 
 /**
- * Sube el PDF a la carpeta "CareApp - Documentos enviados" del Drive del médico y lo deja
+ * Sube el PDF a la carpeta "Vitafolio - Documentos enviados" del Drive del médico y lo deja
  * visible para quien tenga el enlace (el paciente). Devuelve el enlace para mandar por WhatsApp.
  * `interactive`: si no hay permiso de Google vigente, abre la ventana de Google (solo desde un clic).
  */

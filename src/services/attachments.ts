@@ -117,7 +117,7 @@ export async function getFile(id: string, patientId: string): Promise<Blob> {
   let token: string;
   try { token = await getAccessToken(false); } catch { throw new Error('El archivo está en otro equipo. Conéctese con Google (arriba a la derecha) para bajarlo de Drive.'); }
   const remote = await findRemote(token, id);
-  if (!remote) throw new Error('El archivo todavía no llegó a Drive desde el equipo donde se adjuntó. Abra CareApp en ese equipo con internet.');
+  if (!remote) throw new Error('El archivo todavía no llegó a Drive desde el equipo donde se adjuntó. Abra Vitafolio en ese equipo con internet.');
   const r = await fetch(`${API}/files/${remote}?alt=media`, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(`No se pudo bajar el archivo de Drive (${r.status}).`);
   const blob = await r.blob();

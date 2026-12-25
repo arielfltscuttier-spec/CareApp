@@ -17,7 +17,7 @@ const h = window.location.hash;
 const page = /[#&]previa=/.test(h) ? <PatientIntakePage /> : /[#&]turnos=/.test(h) ? <BookingPage /> : /[#&]opinion=/.test(h) ? <ReviewPage /> : <App />;
 createRoot(document.getElementById('root')!).render(page);
 
-// Para poder abrir CareApp sin internet e instalarla en el celular o la tablet.
+// Para poder abrir Vitafolio sin internet e instalarla en el celular o la tablet.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
 }

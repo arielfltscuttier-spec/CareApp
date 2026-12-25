@@ -24,6 +24,7 @@ import {
 } from './InpatientEditors';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
+import { bumpDictationScope } from '../services/speech';
 import type { EngineId } from '../services/aiEngines';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -99,6 +100,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     if (pp) logAccess('Abrió internación', { patientId: pp.id, patient: pp.fullName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAdm?.patientId, openAdm?.admissionId]);
+  useEffect(() => () => bumpDictationScope(), [openAdm?.patientId, openAdm?.admissionId]);
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState<Tab | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);

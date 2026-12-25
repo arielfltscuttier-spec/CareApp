@@ -1,4 +1,4 @@
-// Mensajes de los médicos (consultas, mejoras y quejas) al administrador de CareApp.
+// Mensajes de los médicos (consultas, mejoras y quejas) al administrador de Vitafolio.
 // Se guardan en Cloudflare KV: enlace "FEEDBACK" o, si no existe, el mismo "LICENSES".
 // Cada médico ve solo los suyos; la lista completa es solo para ADMIN_EMAILS.
 import { json, emailFromRequest, isAdmin } from './license-core.mjs';

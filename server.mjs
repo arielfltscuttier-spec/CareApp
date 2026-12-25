@@ -1,4 +1,4 @@
-// CareApp — servidor local (solo Node.js, sin dependencias externas)
+// Vitafolio — servidor local (solo Node.js, sin dependencias externas)
 //
 // - Muestra la app compilada (dist/) y pasa los pedidos de IA a Gemini con la clave de esta PC.
 // - No guarda pacientes: los datos están en el navegador y en el Google Drive del médico.
@@ -228,7 +228,7 @@ const server = http.createServer(async (req, res) => {
 
 server.on('error', err => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`\n✖ El puerto ${PORT} ya está en uso. Probablemente CareApp ya está abierto en otra ventana negra.`);
+    console.error(`\n✖ El puerto ${PORT} ya está en uso. Probablemente Vitafolio ya está abierto en otra ventana negra.`);
     console.error('  Abra http://localhost:' + PORT + ' en el navegador, o cierre la otra ventana e intente de nuevo.\n');
   } else {
     console.error(err);
@@ -238,7 +238,7 @@ server.on('error', err => {
 
 server.listen(PORT, HOST, () => {
   console.log('==============================================');
-  console.log(' CareApp funcionando');
+  console.log(' Vitafolio funcionando');
   console.log(` Abra en el navegador:  http://localhost:${PORT}`);
   console.log(` IA clínica:            ${GEMINI_KEY_VALID ? 'activada (' + GEMINI_MODEL + ')' : 'no configurada (opcional)'}`);
   if (!['127.0.0.1', 'localhost', '::1'].includes(HOST)) {

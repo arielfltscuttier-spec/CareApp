@@ -146,7 +146,7 @@ export const AESTHETIC_TEXT = {
   },
 } as const;
 
-/** Texto del consentimiento (redacción propia de CareApp; el profesional debe revisarlo según su país). */
+/** Texto del consentimiento (redacción propia de Vitafolio; el profesional debe revisarlo según su país). */
 export const AESTHETIC_CONSENT: Record<AestheticLang, string[]> = {
   es: [
     'El/la profesional me explicó los procedimientos planificados (aplicación de toxina botulínica tipo A y/o relleno facial con ácido hialurónico), en qué consisten, qué resultados se buscan y qué alternativas existen. Pude hacer preguntas y fueron respondidas.',
