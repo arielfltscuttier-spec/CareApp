@@ -7,6 +7,7 @@ import { num } from '../data/baseline';
 import { VACCINES_BR, VACCINES_PY, ageMonths } from '../data/vaccines';
 import { isPt } from '../i18n';
 import { formatGs, parseGs } from '../config/practice';
+import { countFrom, nextApplication, touchUpsOf } from '../utils/touchUps';
 import { SPEC_FORM_BY_ID, gestationalDays, latestPregnancy, patientAlerts } from '../data/specialtyForms';
 
 /**
@@ -138,28 +139,37 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
   };
   // Presión: sistólica y diastólica juntas; manda la peor.
   const pas = series(vit, 'pas'), pad = series(vit, 'pad');
-  if (pas.length) {
-    const l = pas[pas.length - 1], d = pad.length ? pad[pad.length - 1] : undefined;
+  // Los dos números son siempre del mismo día: el más nuevo que tenga alguno de los dos.
+  const paDate = [pas[pas.length - 1]?.date, pad[pad.length - 1]?.date].filter(Boolean).sort().pop();
+  if (paDate) {
+    const l = pas.find(x => x.date === paDate), d = pad.find(x => x.date === paDate);
     const order: Level[] = ['none', 'ok', 'near', 'far'];
-    const l1 = level(ALL_DEFS.pas, l.v, g, t), l2 = d ? level(ALL_DEFS.pad, d.v, g, t) : 'none';
+    const l1 = l ? level(ALL_DEFS.pas, l.v, g, t) : 'none', l2 = d ? level(ALL_DEFS.pad, d.v, g, t) : 'none';
     const lv = order[Math.max(order.indexOf(l1), order.indexOf(l2))];
     // En menores de 13 el límite bajo de adultos no sirve: solo se avisa si está alta.
     const child = age !== null && age < 13;
-    const high = l.v > (limits(ALL_DEFS.pas, g, t).high ?? Infinity) || (!!d && d.v > (limits(ALL_DEFS.pad, g, t).high ?? Infinity));
+    const high = (!!l && l.v > (limits(ALL_DEFS.pas, g, t).high ?? Infinity)) || (!!d && d.v > (limits(ALL_DEFS.pad, g, t).high ?? Infinity));
     // La barra y la curva siguen al número que está peor.
-    const dia = !!d && order.indexOf(l2) > order.indexOf(l1);
+    const dia = !l || (!!d && order.indexOf(l2) > order.indexOf(l1));
     const pd = dia ? ALL_DEFS.pad : ALL_DEFS.pas, ps = dia ? pad : pas;
-    if (lv !== 'none' && (!child || high)) out.push({ key: 'pa', label: 'Presión arterial', value: `${fmt(l.v, 0)}/${d ? fmt(d.v, 0) : '–'}`, unit: 'mmHg',
-      meta: `${refText(ALL_DEFS.pas, g, t)}/${refText(ALL_DEFS.pad, g, t).replace(/^<\s*/, '')}`, lv, date: l.date,
+    if (lv !== 'none' && (!child || high)) out.push({ key: 'pa', label: 'Presión arterial', value: `${l ? fmt(l.v, 0) : '–'}/${d ? fmt(d.v, 0) : '–'}`, unit: 'mmHg',
+      meta: `${refText(ALL_DEFS.pas, g, t)}/${refText(ALL_DEFS.pad, g, t).replace(/^<\s*/, '')}`, lv, date: paDate,
       trend: ps.length > 1 ? ps[ps.length - 1].v - ps[ps.length - 2].v : null, def: pd, lim: limits(pd, g, t), x: ps[ps.length - 1].v, hist: ps.slice(-6), tab: 'laboratorio', adultRange: minor });
   }
   // Peso: el color lo da el IMC (en adultos).
   const w = series(vit, 'weight'), bmiS = series(vit, 'bmi');
-  const pregNow = (() => { const r = latestPregnancy((p.specForms || []).filter(x => !x.deleted)); const g = r ? gestationalDays(r.values, new Date()) : null; return !!g && g.days >= 0 && g.days < 300; })();
+  const recs = (p.specForms || []).filter(r => !r.deleted);
+  // Una ficha de embarazo vieja no cuenta: el parto ya fue. Sin FUM ni eco, se mira la fecha de la ficha.
+  const preg = latestPregnancy(recs);
+  const pregNow = (() => {
+    if (!preg) return false;
+    const days = gestationalDays(preg.values, new Date())?.days ?? (Date.now() - new Date(preg.date).getTime()) / 86400000;
+    return days >= -1 && days < 310;
+  })();
   if (w.length && bmiS.length && (age === null || age >= 18) && !pregNow) {
     const b = bmiS[bmiS.length - 1], lw = w[w.length - 1];
     const lv = level(ALL_DEFS.bmi, b.v, g, t);
-    if (lv !== 'none') out.push({ key: 'peso', label: `Peso · IMC ${fmt(b.v, 1)}`, value: fmt(lw.v, 1), unit: 'kg', meta: 'IMC 18,5–24,9', lv,
+    if (lv !== 'none') out.push({ key: 'peso', label: `Peso · IMC ${fmt(b.v, 1)}`, value: fmt(lw.v, 1), unit: 'kg', meta: `IMC ${refText(ALL_DEFS.bmi, g, t)}`, ownTarget: hasTarget(ALL_DEFS.bmi, t), lv,
       date: lw.date, trend: w.length > 1 ? lw.v - w[w.length - 2].v : null, def: ALL_DEFS.bmi, lim: limits(ALL_DEFS.bmi, g, t), x: b.v, hist: bmiS.slice(-6), tab: 'laboratorio' });
   }
   if (age === null || age >= 18) add(RESP, extraVitals(p, 'fr'));
@@ -178,26 +188,29 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
     const months = ageMonths(p.birthDate);
     if (months !== null && months < 12 * 15) {
       const rec = vacRec;
-      const list = ((rec?.values.pais as string) || country) === 'BR' ? VACCINES_BR : VACCINES_PY;
+      const pais = (rec?.values.pais as string) || country;
+      const list = pais === 'BR' ? VACCINES_BR : VACCINES_PY;
       const due = list.filter(d => d.months + 1 <= months && (d.maxMonths === undefined || months < d.maxMonths));
       const late = due.filter(d => !rec?.values[d.id]);
       if (due.length) out.push({ key: 'vacunas', label: 'Vacunas', value: late.length ? String(late.length) : 'Al día', unit: late.length ? (late.length === 1 ? 'atrasada' : 'atrasadas') : '',
-        meta: country === 'BR' ? 'Caderneta' : 'Libreta PAI', lv: late.length === 0 ? 'ok' : late.length <= 2 ? 'near' : 'far', date: '', trend: null,
-        done: due.length - late.length, total: due.length, checks: due.slice(-8).map(d => ({ text: `${d.name} · ${d.age}`, ok: !!rec?.values[d.id] })), tab: 'especialidad' });
+        meta: pais === 'BR' ? 'Caderneta' : 'Libreta PAI', lv: late.length === 0 ? 'ok' : late.length <= 2 ? 'near' : 'far', date: '', trend: null,
+        done: due.length - late.length, total: due.length, 
+        // Primero todas las que faltan; después las últimas aplicadas.
+        checks: [...late, ...due.filter(d => !late.includes(d)).slice(-8)].map(d => ({ text: `${d.name} · ${d.age}`, ok: !late.includes(d) })), tab: 'especialidad' });
     }
   }
   // Embarazo en curso (gineco-obstetricia): lo que la ficha marca como «toca», alarma o alerta.
-  const recs = (p.specForms || []).filter(r => !r.deleted);
-  const preg = latestPregnancy(recs);
-  if (preg) {
+  if (preg && pregNow) {
     const form = SPEC_FORM_BY_ID[preg.formId];
-    const seen = new Set<string>();
-    const push = (label: string, value: string, lv: Level, i: number) => {
-      const k = `${label}:${value}`;
-      if (seen.has(k)) return; seen.add(k);
-      const nice: Record<string, string> = { Pos: 'Positivo', R: 'Reactiva', IgM: 'IgM+' };
-      const shown = nice[value] || value;
-      out.push({ key: `emb-${i}`, label, value: shown, unit: '', meta: '', lv, date: '', trend: null, tab: 'especialidad', note: shown });
+    // Un cuadro por tema: si la alarma y el aviso calculado dicen lo mismo, queda el dato corto y la frase va al detalle.
+    const seen = new Map<string, SemItem>();
+    const nice: Record<string, string> = { Pos: 'Positivo', R: 'Reactivo' };
+    const push = (label: string, raw: string, lv: Level, i: number) => {
+      const full = label === 'Sífilis' && raw === 'R' ? 'Reactiva' : nice[raw] || raw;
+      const old = seen.get(label);
+      if (old) { if (full.length > (old.note || '').length) old.note = full; if (lv === 'far') old.lv = 'far'; return; }
+      const it: SemItem = { key: `emb-${i}`, label, value: full.split(': ')[0], unit: '', meta: '', lv, date: '', trend: null, tab: 'especialidad', note: full };
+      seen.set(label, it); out.push(it);
     };
     let i = 0;
     for (const sec of form?.sections || []) for (const f of sec.fields) {
@@ -215,22 +228,33 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
   if (specs.some(x => x === 'estetica' || x === 'plastica') || aes.length || pkgs.length) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const daysSince = (iso?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Math.round((today.getTime() - new Date(+m[1], +m[2] - 1, +m[3]).getTime()) / 86400000) : null; };
-    const last = aes[aes.length - 1];
-    if (last) {
-      const done = (last.toxin || []).some(t => t.units) || (last.filler || []).some(f => f.volume) || (last.points || []).length > 0;
-      if (last.signature) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Firmado', unit: '', meta: '', lv: 'ok', date: '', trend: null, tab: 'estetica', note: `firmado el ${shortDate(last.signature.at.slice(0, 10))}` });
-      else if ((done || (last.plan || []).some(Boolean)) && (daysSince(last.date) ?? 999) <= 60) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Sin firmar', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'estetica',
-        note: `la ficha del ${shortDate(last.date)} no tiene la firma del paciente en pantalla. Puede firmar en la tablet o el celular (si firmó en papel, suba la foto en la ficha)` });
-    }
+    const applied = (r: (typeof aes)[number]) => (r.toxin || []).some(t => t.units) || (r.filler || []).some(f => f.volume) || (r.points || []).length > 0;
+    // Consentimiento: la última ficha de los 60 días con algo aplicado (o planeado, si después no se firmó otra) sin firma.
+    const signed = [...aes].reverse().find(r => r.signature);
+    const unsigned = [...aes].reverse().find(r => !r.signature && (daysSince(r.date) ?? 999) <= 60
+      && (applied(r) || ((r.plan || []).some(Boolean) && !(signed && signed.date >= r.date))));
+    if (unsigned) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Sin firmar', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'estetica',
+      note: `la ficha del ${shortDate(unsigned.date)} no tiene la firma del paciente en pantalla. Puede firmar en la tablet o el celular (si firmó en papel, suba la foto en la ficha)` });
+    else if (signed?.signature) out.push({ key: 'aes-cons', label: 'Consentimiento', value: 'Firmado', unit: '', meta: '', lv: 'ok', date: '', trend: null, tab: 'estetica', note: `firmado el ${shortDate(signed.signature.at.slice(0, 10))}` });
     const lastTox = [...aes].reverse().find(r => (r.toxin || []).some(t => t.units) || (r.points || []).some(x => x.kind === 'toxina'));
     if (lastTox) {
       const d = daysSince(lastTox.toxinDate || lastTox.date);
-      const units = (lastTox.toxin || []).reduce((s2, t) => s2 + (parseFloat(String(t.units).replace(',', '.')) || 0), 0)
-        + (lastTox.points || []).filter(x => x.kind === 'toxina').reduce((s2, x) => s2 + (parseFloat(String(x.dose).replace(',', '.')) || 0), 0);
+      const dose = (l: unknown[]) => l.reduce<number>((s2, x) => s2 + (parseFloat(String(x ?? '').replace(',', '.')) || 0), 0);
+      // La tabla y las marcas de la cara anotan la misma aplicación: se usa la tabla y, si está vacía, las marcas.
+      const units = dose((lastTox.toxin || []).map(t => t.units)) || dose((lastTox.points || []).filter(x => x.kind === 'toxina').map(x => x.dose));
       if (d !== null) {
-        const lv: Level = d >= 10 && d <= 21 ? 'near' : d > 150 ? 'near' : 'ok';
-        out.push({ key: 'aes-tox', label: 'Toxina', value: units ? fmt(units, 0) : `${d} días`, unit: units ? `U · hace ${d} días` : '', meta: '', lv, date: '', trend: null, tab: 'estetica',
-          note: d < 10 ? `aplicada hace ${d} días; el control es a los 15 días` : d <= 21 ? `toca el control de los 15 días (aplicada hace ${d} días)` : d > 150 ? `hace ${d} días: el efecto suele durar 4 a 6 meses, ofrecer nueva aplicación` : `aplicada hace ${d} días; efecto vigente` });
+        // Mismas cuentas que la ficha estética: el retoque hecho cierra el control y desde ahí corre la próxima aplicación.
+        const from = countFrom(lastTox), since = from.touchUp ? daysSince(from.date) ?? d : d;
+        const planned = touchUpsOf(lastTox).find(x => !x.done);
+        const pd = planned ? daysSince(planned.date) : null;
+        const control = pd !== null ? pd >= -5 && pd <= 30 : !from.touchUp && d >= 10 && d <= 21;
+        const next = nextApplication(lastTox), nd = next ? daysSince(next) : null;
+        const again = nd !== null ? nd >= 0 : since > 150;
+        out.push({ key: 'aes-tox', label: 'Toxina', value: units ? fmt(units, 0) : String(d), unit: units ? `U · hace ${d} días` : 'días', meta: '', lv: control || again ? 'near' : 'ok', date: '', trend: null, tab: 'estetica',
+          note: again ? (nd !== null ? `la próxima aplicación era el ${shortDate(next)}` : `hace ${since} días: el efecto suele durar 4 a 6 meses, ofrecer nueva aplicación`)
+            : control ? (planned ? `retoque previsto para el ${shortDate(planned.date)}` : `toca el control de los 15 días (aplicada hace ${d} días)`)
+            : from.touchUp ? `retoque hecho el ${shortDate(from.date)}; efecto vigente`
+            : d < 10 ? `aplicada hace ${d} días; el control es a los 15 días` : `aplicada hace ${d} días; efecto vigente` });
       }
     }
     const lastFil = [...aes].reverse().find(r => (r.filler || []).some(f => f.volume) || (r.points || []).some(x => x.kind === 'relleno'));
@@ -239,8 +263,8 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
       if (d !== null) {
         const months = Math.floor(d / 30.4);
         const zones = [...new Set([...(lastFil.filler || []).filter(f => f.volume).map(f => f.region), ...(lastFil.points || []).filter(x => x.kind === 'relleno').map(x => x.zone || '')].filter(Boolean))].slice(0, 2).join(', ');
-        out.push({ key: 'aes-fil', label: zones ? `Relleno · ${zones}` : 'Relleno', value: String(months), unit: months === 1 ? 'mes' : 'meses', meta: '', lv: months >= 9 ? 'near' : 'ok', date: '', trend: null, tab: 'estetica',
-          note: months >= 9 ? `aplicado hace ${months} meses: evaluar retoque` : `aplicado hace ${months} meses; dura 9 a 12 meses` });
+        out.push({ key: 'aes-fil', label: zones ? `Relleno · ${zones}` : 'Relleno', value: String(months || d), unit: !months ? (d === 1 ? 'día' : 'días') : months === 1 ? 'mes' : 'meses', meta: '', lv: months >= 9 ? 'near' : 'ok', date: '', trend: null, tab: 'estetica',
+          note: months >= 9 ? `aplicado hace ${months} meses: evaluar retoque` : `aplicado hace ${months ? `${months} ${months === 1 ? 'mes' : 'meses'}` : `${d} ${d === 1 ? 'día' : 'días'}`}; dura 9 a 12 meses` });
       }
     }
     let owes = 0;
@@ -255,7 +279,7 @@ export function semaphoreItems(p: Patient, specs: string[], country: 'PY' | 'BR'
       note: `debe ${formatGs(owes)} de sus paquetes` });
   }
   // Biopsias sin resultado (gastro / cirugía).
-  patientAlerts(recs).forEach((t, i) => out.push({ key: `bio-${i}`, label: 'Biopsia', value: 'Sin resultado', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'especialidad', note: t }));
+  patientAlerts(recs).forEach((t, i) => out.push({ key: `bio-${i}`, label: 'Biopsia', value: /sin avisar/.test(t) ? 'Sin avisar' : 'Sin resultado', unit: '', meta: '', lv: 'far', date: '', trend: null, tab: 'especialidad', note: t }));
   const pri = specs.flatMap(s => PRIORITY[s] || []);
   // Lo que puede ser urgente (los datos de RED) va antes que lo crónico cuando está en rojo.
   const urgent = (i: SemItem) => (i.lv === 'far' && RED[i.key] ? 0 : 1);
@@ -301,6 +325,7 @@ const Bar: React.FC<{ it: SemItem }> = ({ it }) => {
 /** Qué pasa con el dato, en una palabra: Alto, Bajo, Pendiente… */
 function word(it: SemItem): string {
   if (it.note !== undefined) return it.lv === 'far' ? 'Urgente' : it.lv === 'near' ? 'Pendiente' : 'Al día';
+  if (it.total) return it.lv === 'ok' ? 'Al día' : 'Atrasadas';
   if (it.lv === 'ok') return 'En meta';
   if (it.x !== undefined && it.lim?.low !== undefined && it.x < it.lim.low) return 'Bajo';
   if (it.x !== undefined && it.lim?.high !== undefined && it.x > it.lim.high) return 'Alto';
@@ -311,13 +336,15 @@ const Tile: React.FC<{ it: SemItem; on: boolean; onClick: () => void }> = ({ it,
   const w = word(it);
   // Los avisos de especialidad ya dicen «Pendiente» o «Sin firmar» en grande: no se repite.
   const showWord = w === 'Alto' || w === 'Bajo';
+  // Un aviso en palabras va más chico y en dos renglones, para que se lea entero.
+  const words = it.note !== undefined && it.value.length > 5 && !/^[\d.,/]+$/.test(it.value);
   return (
     <button type="button" onClick={onClick} data-testid={`semaforo-${it.key}`}
       className={`text-left rounded-2xl px-3 pt-2.5 pb-3 ring-1 active:scale-[0.98] hover:brightness-[0.98] transition min-w-0 ${on ? 'outline outline-3 outline-teal-600 outline-offset-2' : ''}`}
       style={{ background: SOFT[it.lv], '--tw-ring-color': `${COLOR[it.lv]}55` } as React.CSSProperties}>
       <span className="block text-[13px] font-semibold text-slate-700 truncate">{it.label}</span>
-      <span className={`mt-0.5 flex items-center gap-1 font-display ${it.value.length > 5 ? 'text-[19px] min-[360px]:text-[24px]' : 'text-[24px]'} sm:text-[26px] font-extrabold leading-tight tabular-nums min-w-0 ${TEXT[it.lv]}`}>
-        <span className="truncate">{it.value}</span>
+      <span className={`mt-0.5 flex items-center gap-1 font-display ${words ? 'text-[17px] sm:text-[19px] min-h-[30px] sm:min-h-[33px]' : `${it.value.length > 5 ? 'text-[19px] min-[360px]:text-[24px]' : 'text-[24px]'} sm:text-[26px]`} font-extrabold leading-tight tabular-nums min-w-0 ${TEXT[it.lv]}`}>
+        <span className={words ? 'line-clamp-3 break-words' : 'truncate'}>{it.value}</span>
         {showWord && (w === 'Alto' ? <ArrowUp size={19} strokeWidth={3} className="shrink-0" aria-label="Alto" /> : <ArrowDown size={19} strokeWidth={3} className="shrink-0" aria-label="Bajo" />)}
       </span>
       <span className="mb-2 flex justify-between gap-2 text-[11px] text-slate-500"><span className="truncate">{it.unit}</span>{it.date && <span className="shrink-0">{shortDate(it.date)}</span>}</span>
@@ -369,7 +396,9 @@ const TARGET_KEYS = new Set(TARGET_PRESETS.map(t => t.key));
 function hints(it: SemItem): string[] {
   const out: string[] = [];
   if (it.note !== undefined) {
-    out.push(it.value === 'Pendiente' ? `${it.label}: falta hacerlo.` : `${it.label}: ${it.note}.`);
+    // Sin repetir el nombre (ya está arriba): así cada frase se encuentra entera en el diccionario de portugués.
+    if (it.value === 'Pendiente') out.push(`${it.label}: falta hacerlo.`);
+    else if (it.note !== it.value) out.push(it.note.charAt(0).toUpperCase() + it.note.slice(1));
     out.push(it.tab === 'estetica' ? 'Se toma de la ficha estética y los paquetes; al cargarlo ahí, este cuadro cambia solo.' : 'Se toma de la ficha de su especialidad; al cargarlo ahí, este cuadro cambia solo.');
     return out;
   }
@@ -397,7 +426,7 @@ const Detail: React.FC<{ it: SemItem; onClose: () => void; onGo: (tab: string) =
       <div className="min-w-0">
         <div className="font-semibold text-slate-600">{it.label}</div>
         <div className={`font-display text-3xl font-extrabold tabular-nums ${TEXT[it.lv]}`}>{it.value} <span className="text-sm font-semibold text-slate-500">{it.unit}</span></div>
-        <div className="text-[13px] text-slate-500">{it.meta ? `Meta ${it.meta} · ` : ''}<b className={TEXT[it.lv]}>{word(it)}</b></div>
+        <div className="text-[13px] text-slate-500">{it.meta ? `Meta ${it.meta}${word(it) ? ' · ' : ''}` : ''}{word(it) && <b className={TEXT[it.lv]}>{word(it)}</b>}</div>
       </div>
       <button type="button" onClick={onClose} aria-label="Cerrar" className="ml-auto h-9 w-9 rounded-full bg-slate-100 grid place-items-center shrink-0"><X size={18} /></button>
     </div>
@@ -405,8 +434,8 @@ const Detail: React.FC<{ it: SemItem; onClose: () => void; onGo: (tab: string) =
       <Chart it={it} />
       {it.hist && it.hist.length > 0 && (
         <table className="w-full text-[13px]"><tbody>
-          {[...it.hist].reverse().map(p => (
-            <tr key={p.date} className="border-t border-slate-100"><td className="py-1.5">{shortDate(p.date)}</td><td className="py-1.5 text-right"><b>{fmt(p.v, it.def?.decimals)}</b> {it.def?.unit}</td></tr>))}
+          {[...it.hist].reverse().map((p, i) => (
+            <tr key={i} className="border-t border-slate-100"><td className="py-1.5">{shortDate(p.date)}</td><td className="py-1.5 text-right"><b>{fmt(p.v, it.def?.decimals)}</b> {it.def?.unit}</td></tr>))}
         </tbody></table>
       )}
       {it.checks && (

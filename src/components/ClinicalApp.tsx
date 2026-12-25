@@ -509,7 +509,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (showsPanel(profile, 'programs') || (pt.followups || []).length > 0 || alive(pt.homeLog) > 0) out.push({ id: 'seguimiento', label: 'Seguimiento', Icon: Activity });
     if (showsPanel(profile, 'spec') || alive(pt.specForms) > 0) out.push({ id: 'especialidad', label: 'Especialidad', Icon: Stethoscope, count: alive(pt.specForms) });
     out.push({ id: 'fotos', label: 'Fotos y estudios', Icon: Camera, count: alive(pt.attachments) });
-    if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
+    if (showsPanel(profile, 'aesthetic') || alive(pt.aesthetic) > 0 || alive(pt.packages) > 0) out.push({ id: 'estetica', label: 'Estética', Icon: Sparkles, count: alive(pt.aesthetic) });
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
@@ -1178,8 +1178,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         <button onClick={() => { setView('home'); setSelectedId(null); }} className="text-sm font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1"><ArrowLeft size={16} /> Pacientes</button>
 
         <div className={card}>
-          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          {/* En la PC, si el nombre y los botones no entran en una fila, los botones bajan. */}
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4">
+            <div className="flex items-center gap-3.5 min-w-0 lg:min-w-[360px] flex-1">
               <span className="h-14 w-14 shrink-0 rounded-2xl bg-teal-50 text-teal-800 font-display font-extrabold text-lg flex items-center justify-center">{patientInitials(patient.fullName)}</span>
               <div className="min-w-0">
                 <h1 className="text-2xl sm:text-[28px] leading-tight font-extrabold text-night-900 truncate">{patient.fullName}</h1>
