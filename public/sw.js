@@ -1,7 +1,7 @@
 /* Vitafolio: permite abrir la app sin internet. La pantalla principal se busca primero en la red
    (para tener siempre la última versión); los archivos con nombre único y las listas (CIE-10,
    medicamentos) se guardan en el equipo. Nunca guarda datos de pacientes ni llamadas a Google. */
-const CACHE = 'vitafolio-v1';
+const CACHE = 'vitafolio-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
@@ -12,6 +12,11 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  // Nombre e ícono de la app instalada: siempre desde la red, para que el celular vea los cambios.
+  if (url.pathname === '/manifest.webmanifest') {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); } return r; }).catch(() => caches.match(req)));
+    return;
+  }
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put('/', c)); return r; }).catch(() => caches.match('/')));
     return;
