@@ -1,6 +1,6 @@
 {
-  "name": "CareApp",
-  "short_name": "CareApp",
+  "name": "Vitafolio",
+  "short_name": "Vitafolio",
   "description": "Historia clínica, agenda y estadísticas para su consultorio",
   "lang": "es",
   "start_url": "/",

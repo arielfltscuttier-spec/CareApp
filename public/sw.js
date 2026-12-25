@@ -1,7 +1,7 @@
-/* CareApp: permite abrir la app sin internet. La pantalla principal se busca primero en la red
+/* Vitafolio: permite abrir la app sin internet. La pantalla principal se busca primero en la red
    (para tener siempre la última versión); los archivos con nombre único y las listas (CIE-10,
    medicamentos) se guardan en el equipo. Nunca guarda datos de pacientes ni llamadas a Google. */
-const CACHE = 'careapp-v2';
+const CACHE = 'vitafolio-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);

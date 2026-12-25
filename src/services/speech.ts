@@ -2,7 +2,7 @@ import { speechLang } from '../i18n';
 /**
  * Dictado por voz con el reconocimiento del propio navegador (Chrome, Edge, Safari, Android, iPhone).
  * No necesita clave. El navegador manda el audio a su servicio (Google en Chrome, Apple en Safari)
- * y devuelve el texto; CareApp no guarda audio.
+ * y devuelve el texto; Vitafolio no guarda audio.
  */
 
 type Rec = {

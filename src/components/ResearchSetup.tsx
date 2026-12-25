@@ -13,7 +13,7 @@ export const ResearchIntro: React.FC<{ onAnswer: (yes: boolean) => void }> = ({ 
     <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4">
       <div className="h-11 w-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center"><FlaskConical size={22} /></div>
       <h2 className="text-lg font-extrabold text-slate-900">¿Le interesaría hacer estudios científicos con sus pacientes?</h2>
-      <p className="text-sm text-slate-600">Si responde que sí, CareApp le muestra en cada consulta unos datos extra (ficha basal, Charlson, dolor, Glasgow…) y le ayuda a armar su estudio con unas preguntas básicas. Al final saca un Excel <b>sin nombres ni C.I.</b></p>
+      <p className="text-sm text-slate-600">Si responde que sí, Vitafolio le muestra en cada consulta unos datos extra (ficha basal, Charlson, dolor, Glasgow…) y le ayuda a armar su estudio con unas preguntas básicas. Al final saca un Excel <b>sin nombres ni C.I.</b></p>
       <p className="text-sm text-slate-600">Si responde que no, la consulta queda más corta. Lo puede activar cuando quiera en <b>Configuración</b>.</p>
       <div className="flex flex-col sm:flex-row gap-2 pt-1">
         <button type="button" onClick={() => onAnswer(true)} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-xl px-4 py-2.5 text-sm">Sí, me interesa</button>
@@ -39,7 +39,7 @@ export const VARIABLE_GROUPS: [string, string][] = [
   ['desenlaces', 'Desenlaces de internación: UTI, ARM, complicaciones, días de estadía, alta o fallecimiento'],
 ];
 const ETHICS: [string, string][] = [
-  ['anonimo', 'Los datos salen anónimos (CareApp usa el código PAC-001, sin nombre ni C.I.)'],
+  ['anonimo', 'Los datos salen anónimos (Vitafolio usa el código PAC-001, sin nombre ni C.I.)'],
   ['protocolo', 'Escribí el protocolo (pregunta, objetivos, métodos)'],
   ['comite', 'Lo presenté al comité de ética de mi institución'],
   ['consentimiento', 'Pido consentimiento a los pacientes (obligatorio si es prospectivo o ensayo)'],

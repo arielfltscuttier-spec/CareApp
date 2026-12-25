@@ -20,7 +20,7 @@ export interface LabReading {
   date: string;                                  // aaaa-mm-dd (fecha de toma; '' si no figura)
   lab: string;
   patientName: string;                           // nombre que figura en el informe (solo para comparar)
-  values: Record<string, string>;                // clave de LAB_DEFS -> valor en la unidad de CareApp
+  values: Record<string, string>;                // clave de LAB_DEFS -> valor en la unidad de Vitafolio
   extra: { name: string; value: string; unit?: string }[];
   source: string;
 }

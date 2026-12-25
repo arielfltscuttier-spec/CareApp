@@ -77,7 +77,7 @@ export async function enableLock(email: string): Promise<void> {
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge: random(32),
-      rp: { name: 'CareApp' },
+      rp: { name: 'Vitafolio' },
       user: { id: random(16), name: email || 'medico', displayName: email || 'Médico' },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },

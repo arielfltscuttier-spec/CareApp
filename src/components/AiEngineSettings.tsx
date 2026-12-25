@@ -56,7 +56,7 @@ export const AiEngineSettings: React.FC<{ notify: (msg: string, type?: 'info' | 
       <p className="text-[11px] text-slate-500">
         Marque las IA que quiere usar. Cada una aparece como un botón en la consulta y en internados.
         Gemini, Claude y ChatGPT responden <b>dentro de la ficha</b> si pega su clave; sin clave, el botón copia el caso (sin nombre ni C.I.) y abre su página.
-        Lo que elija aquí (y las claves) <b>pasa solo a sus otros equipos</b> (PC, celular, tablet) por su propio Google Drive, en la carpeta privada de CareApp. Las claves no van en los respaldos que descarga ni se comparten con la secretaria.
+        Lo que elija aquí (y las claves) <b>pasa solo a sus otros equipos</b> (PC, celular, tablet) por su propio Google Drive, en la carpeta privada de Vitafolio. Las claves no van en los respaldos que descarga ni se comparten con la secretaria.
       </p>
       {order.length > 0 && (
         <div className="border border-violet-200 bg-violet-50/50 rounded-xl p-3" data-testid="ai-fallback-order">
