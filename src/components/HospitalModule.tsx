@@ -437,6 +437,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
         </div>
         <AttachmentsPanel patient={p} admissionId={a.id} date={sel.date} notify={notify} title="Fotos y estudios de la internación"
           onChange={list => update(p.id, x => ({ ...x, attachments: list }))}
+          onReports={list => update(p.id, x => ({ ...x, imageReports: list }))}
           onReadLab={att => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id, attachments: [att] })} />
 
         {/* Selector de días */}
