@@ -152,7 +152,7 @@ const es: Record<LegalDocId, LegalDoc> = {
       ] },
       { h: 'Sus derechos', items: [
         'Puede pedirle al médico ver, corregir o recibir una copia de sus datos, y retirar este consentimiento. La ley puede obligarlo a conservar la historia clínica.',
-        'En Brasil también puede reclamar ante la ANPD (LGPD, Ley 13.709/2018).',
+        'En Brasil también puede reclamar ante la ANPD (LGPD, Ley 13.709/2018). En Paraguay, la Ley 7593/2025 protege estos datos y rige por completo desde fines de 2027.',
       ] },
     ],
   },
@@ -164,7 +164,7 @@ const pt: Record<LegalDocId, LegalDoc> = {
     intro: 'Explica quais dados o Vitafolio usa, onde ficam e quem pode vê-los. Vale para o Paraguai e o Brasil.',
     sections: [
       { h: '1. Quem responde', items: [
-        `O Vitafolio é de ${i.owner}, ${i.taxId}, ${i.address}. Contato: ${i.contact}.`,
+        `O Vitafolio é operado por ${i.owner}, ${i.taxId}, ${i.address}. Contato: ${i.contact}.`,
         'O médico que registra os dados dos pacientes é o controlador: ele decide o que guarda e para quê. O Vitafolio fornece a ferramenta.',
         'Pelos dados da conta do médico (e-mail, assinatura e mensagens de ajuda) responde o Vitafolio.',
       ] },
@@ -185,7 +185,7 @@ const pt: Record<LegalDocId, LegalDoc> = {
       ] },
       { h: '5. Inteligência artificial (opcional)', items: [
         'Só são enviados dados quando o médico usa uma função de IA. Vão para o provedor que ele escolher: Google (Gemini), Anthropic (Claude), OpenAI (ChatGPT) ou ElevenLabs (áudio).',
-        'O texto da ficha é enviado com idade e sexo, sem os campos de nome, documento e telefone. O que se escreve ou dita livremente, as fotos, os PDF e os áudios podem conter esses dados.',
+        'O texto da ficha é enviado com idade e sexo, sem os campos de nome, documento e telefone. O que se escreve ou dita livremente, as fotos, os PDFs e os áudios podem conter esses dados.',
         'A "IA do programa" passa pelo servidor do Vitafolio até o Google. O servidor não guarda o conteúdo.',
         'Cada provedor aplica suas próprias condições. Com uma chave gratuita do Google, o Google pode usar o que foi enviado para melhorar seus produtos: não a use com pacientes.',
       ] },
@@ -287,7 +287,7 @@ const pt: Record<LegalDocId, LegalDoc> = {
       ] },
       { h: 'Seus direitos', items: [
         'Você pode pedir ao médico para ver, corrigir ou receber uma cópia dos seus dados e retirar este consentimento. A lei pode obrigá-lo a conservar o prontuário.',
-        'No Brasil, você também pode reclamar à ANPD (LGPD, Lei 13.709/2018).',
+        'No Brasil, você também pode reclamar à ANPD (LGPD, Lei 13.709/2018). No Paraguai, a Lei 7593/2025 protege esses dados e vale por completo a partir do fim de 2027.',
       ] },
     ],
   },
