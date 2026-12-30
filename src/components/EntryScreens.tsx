@@ -6,10 +6,10 @@ import { appLocale, getLang, setLocale, type Lang } from '../i18n';
 import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, LogOut, Loader2, ShieldCheck } from 'lucide-react';
 import type { DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
-import { fetchEmail, getAccessToken, hasValidToken, preloadGoogle, savedEmail, takeRedirectResult } from '../services/googleAuth';
+import { cameBackToUnlock, fetchEmail, getAccessToken, hasValidToken, preloadGoogle, savedEmail, takeRedirectResult, unlockWithGoogle } from '../services/googleAuth';
 import { PracticeEditor } from './PracticeEditor';
 import { placeSettings } from '../config/practice';
-import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBiometrics } from '../services/appLock';
+import { biometricAvailable, enableLock, lockEnabled, lockOwner, markUnlocked, unlockWithBiometrics } from '../services/appLock';
 
 /* ------------------------------------------------------------------ */
 /* Piezas comunes                                                      */
@@ -161,7 +161,10 @@ const LangSwitch: React.FC = () => {
 export const UnlockScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const email = savedEmail();
+  const email = lockOwner() || savedEmail();
+
+  // iPhone / app instalada: se volvió de Google para desbloquear.
+  useEffect(() => { if (cameBackToUnlock()) void withGoogle(); else preloadGoogle(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unlock = async () => {
     setBusy(true);
@@ -180,8 +183,7 @@ export const UnlockScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     setBusy(true);
     setError('');
     try {
-      const mail = await fetchEmail(await getAccessToken(true));
-      if (email && mail !== email) throw new Error(`Este equipo es de ${email}. Entra con esa cuenta.`);
+      await unlockWithGoogle(email);
       markUnlocked();
       onDone();
     } catch (e) {

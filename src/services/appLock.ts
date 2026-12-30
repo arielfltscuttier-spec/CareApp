@@ -5,6 +5,10 @@
 
 const LS_LOCK = 'careapp_lock';
 const SS_UNLOCKED = 'careapp_unlocked';
+const SS_ACTIVE = 'careapp_last_active'; // hora del último toque o tecla en esta ventana
+const LS_MINUTES = 'careapp_lock_minutes';
+export const LOCK_MINUTES = [5, 15, 30, 60, 0] as const; // 0 = no bloquear solo
+const DEFAULT_MINUTES = 15;
 
 interface LockInfo {
   credId: string; // base64url
@@ -58,7 +62,7 @@ export function lockEnabled(): boolean {
 
 export function isUnlocked(): boolean {
   try {
-    return sessionStorage.getItem(SS_UNLOCKED) === '1';
+    return sessionStorage.getItem(SS_UNLOCKED) === '1' && !idleTooLong();
   } catch {
     return false;
   }
@@ -67,10 +71,73 @@ export function isUnlocked(): boolean {
 export function markUnlocked() {
   try {
     sessionStorage.setItem(SS_UNLOCKED, '1');
+    sessionStorage.setItem(SS_ACTIVE, String(Date.now()));
   } catch {
     /* ignorar */
   }
 }
+
+// ---------------------------------------------------------------
+// Bloqueo solo, por falta de uso (si la entrada con huella está activada)
+// ---------------------------------------------------------------
+export function lockMinutes(): number {
+  try {
+    const raw = localStorage.getItem(LS_MINUTES);
+    return raw !== null && (LOCK_MINUTES as readonly number[]).includes(Number(raw)) ? Number(raw) : DEFAULT_MINUTES;
+  } catch {
+    return DEFAULT_MINUTES;
+  }
+}
+
+export function setLockMinutes(n: number) {
+  try {
+    localStorage.setItem(LS_MINUTES, String(n));
+  } catch {
+    /* ignorar */
+  }
+}
+
+/** Anota que alguien está usando la app. */
+export function touchActivity() {
+  try {
+    sessionStorage.setItem(SS_ACTIVE, String(Date.now()));
+  } catch {
+    /* ignorar */
+  }
+}
+
+/** ¿Pasó el tiempo elegido sin que nadie toque la app? */
+export function idleTooLong(): boolean {
+  const min = lockMinutes();
+  if (!min) return false;
+  try {
+    const last = Number(sessionStorage.getItem(SS_ACTIVE) || 0);
+    return last > 0 && Date.now() - last > min * 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/** ¿Se entró en esta ventana (aunque ya haya pasado el tiempo de bloqueo)? */
+export function enteredHere(): boolean {
+  try {
+    return sessionStorage.getItem(SS_UNLOCKED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Bloquea la pantalla ahora (también si se recarga la página). */
+export function lockNow() {
+  try {
+    sessionStorage.removeItem(SS_UNLOCKED);
+  } catch {
+    /* ignorar */
+  }
+}
+
+/** Cuenta de Google dueña de este equipo. */
+export const lockOwner = (): string => readLock()?.email || '';
 
 /** Activa la entrada con huella en este equipo (pide la huella una vez para registrarla). */
 export async function enableLock(email: string): Promise<void> {

@@ -5,7 +5,7 @@
 //   ALLOWED_EMAILS             Gmail de los médicos que pueden usarla, separados por coma
 //   GEMINI_MODEL    (opcional)
 //   AI_PER_MINUTE, AI_PER_DAY  (opcionales) límite de pedidos por cuenta, ver ai-limit.mjs
-import { createAi, cleanMedia } from '../../../ai-core.mjs';
+import { createAi, cleanMedia, aiErrorMessage, validStructured } from '../../../ai-core.mjs';
 import { aiLimit } from '../../../ai-limit.mjs';
 import { json, emailFromRequest, list } from '../../../license-core.mjs';
 import formulary from '../../../public/formulary.json';
@@ -37,10 +37,11 @@ export async function onRequestPost({ request, env, params }) {
       return json(200, { success: true, analysis, source: model });
     }
     const media = cleanMedia(body?.media);
-    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000 || !media) return json(400, { success: false, error: 'Pedido inválido.' });
-    const { analysis, model } = await ai.callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true, media });
+    if (!validStructured(body) || !media) return json(400, { success: false, error: 'Pedido inválido.' });
+    const { analysis, model } = await ai.callGemini(body, { prompt: body.prompt, system: body.system, schema: body.schema, raw: true, media });
     return json(200, { success: true, data: analysis, source: model });
   } catch (e) {
-    return json(502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e?.name === 'AbortError' ? 'Tiempo de espera agotado.' : e?.message || e}` });
+    console.error('Fallo de la IA:', e?.message || e); // detalle técnico: solo en los registros de Cloudflare
+    return json(502, { success: false, error: aiErrorMessage(e) });
   }
 }

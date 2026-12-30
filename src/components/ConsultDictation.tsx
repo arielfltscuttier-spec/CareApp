@@ -5,8 +5,8 @@ import { patientAgeLabel } from '../types/clinical';
 import { DictateButton } from './DictateButton';
 import { speechSupported, spokenLayout } from '../services/speech';
 import { audioProviders, openRecorder, recorderSupported, transcribe, usesAudioAi } from '../services/transcribe';
-import { PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, clinicalEngines, engineInfo, loadAiPrefs, providerName } from '../services/aiEngines';
-import type { EngineId } from '../services/aiEngines';
+import { DATA_RULE, PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, clinicalEngines, engineInfo, loadAiPrefs, providerName } from '../services/aiEngines';
+import type { AiPrompt, EngineId } from '../services/aiEngines';
 import { loadCie10Full } from '../data/cie10Full';
 import { openAiSettings } from './AiPanel';
 
@@ -68,17 +68,19 @@ export function anonymize(text: string, p: Pick<Patient, 'fullName' | 'id'>): st
 }
 
 /** Para la grabación: el texto es la charla entre el médico y el paciente, no un dictado. */
-function buildTalkPrompt(text: string, sex: string, age: string) {
-  return buildPrompt(text, sex, age)
+function buildTalkPrompt(text: string, sex: string, age: string): AiPrompt {
+  const p = buildPrompt(text, sex, age);
+  const system = p.system
     .replace('El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).',
-      'Abajo está, pasada a texto, la CONVERSACIÓN de una consulta entre el médico y el paciente (y a veces un acompañante). Puede tener palabras mal reconocidas y a veces indica quién habla ("Hablante 1:", "Hablante 2:"): deducí por el contexto cuál es el médico.')
-    .replace('- Usá SOLO lo que el médico dijo.', '- Lo que cuenta el paciente va en enfermedad actual; examen, diagnóstico, estudios, receta e indicaciones solo si el médico los dijo en voz alta.\n- No escribas el nombre ni el documento del paciente en ningún campo.\n- Usá SOLO lo que se dijo.')
-    .replace('Dictado:\n"""', 'Conversación:\n"""');
+      'El mensaje del usuario trae, pasada a texto, la CONVERSACIÓN de una consulta entre el médico y el paciente (y a veces un acompañante). Puede tener palabras mal reconocidas y a veces indica quién habla ("Hablante 1:", "Hablante 2:"): deducí por el contexto cuál es el médico.')
+    .replace('- Usá SOLO lo que el médico dijo.', '- Lo que cuenta el paciente va en enfermedad actual; examen, diagnóstico, estudios, receta e indicaciones solo si el médico los dijo en voz alta.\n- No escribas el nombre ni el documento del paciente en ningún campo.\n- Usá SOLO lo que se dijo.');
+  // Solo se cambia el título: el texto dictado no se toca.
+  return { system, user: p.user.replace('Dictado:', 'Conversación:') };
 }
 
-function buildPrompt(text: string, sex: string, age: string) {
-  return `Sos un asistente de un médico de Paraguay. El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).
-Paciente: ${sex}, ${age || 'edad no indicada'}.
+function buildPrompt(text: string, sex: string, age: string): AiPrompt {
+  const system = `Sos un asistente de un médico de Paraguay. El médico dictó en voz alta lo ocurrido en una consulta y el reconocimiento de voz lo pasó a texto (puede tener palabras mal reconocidas).
+${DATA_RULE}
 
 Ordená el dictado en los campos de la historia clínica, en español, con redacción clínica breve y en tercera persona.
 Reglas:
@@ -92,12 +94,8 @@ Reglas:
 - studies: estudios que pidió. type debe ser uno de: ${STUDY_TYPE_LIST.join(', ')}. content: el detalle (ej. "Hemograma, PCR").
 - medications: medicamentos que indicó. presentation debe ser una de: ${PRESENTATION_LIST.join(', ')}. dose (ej. "1 comp"), freq (ej. "cada 8 horas"), duration (ej. "7 días"), qty: cantidad total si la dijo, boxes: cantidad de cajas si la dijo (solo el número).
 - goals: indicaciones y recomendaciones para el paciente (reposo, dieta, signos de alarma, próximo control).
-- symptomDays: días desde el inicio de los síntomas, como número, si se puede saber. eva: dolor 0 a 10 si lo dijo. glasgow: 3 a 15 si lo dijo.
-
-Dictado:
-"""
-${text}
-"""`;
+- symptomDays: días desde el inicio de los síntomas, como número, si se puede saber. eva: dolor 0 a 10 si lo dijo. glasgow: 3 a 15 si lo dijo.`;
+  return { system, user: `Paciente: ${sex}, ${age || 'edad no indicada'}.\n\nDictado:\n"""\n${text}\n"""` };
 }
 
 function normalize(r: any, cie: Map<string, string>): DictationResult {
