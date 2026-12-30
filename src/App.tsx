@@ -465,9 +465,11 @@ function DoctorApp() {
   // El permiso de Google dura 1 hora. Sin permiso este equipo deja de unirse con los demás
   // (por eso el celular mostraba menos pacientes que la PC). Se renueva solo:
   // - iPhone / app instalada: al abrir la app, ida y vuelta a Google sin mostrar nada.
+  //   Recién cuando ya se entró: en la entrada o con la pantalla bloqueada cortaría el ingreso.
+  const inside = entry !== 'login' && entry !== 'unlock';
   useEffect(() => {
-    trySilentReconnect();
-  }, []);
+    if (inside) trySilentReconnect();
+  }, [inside]);
   // - PC y navegadores con ventanita: en el próximo toque del médico (Google la cierra sola si ya dio permiso).
   const lastAutoRenew = useRef(0);
   useEffect(() => {

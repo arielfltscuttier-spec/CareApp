@@ -3,6 +3,7 @@
  * en la carpeta oculta de la app dentro del Google Drive del propio médico.
  * La app solo pide acceso a su carpeta privada (drive.appdata), no a los archivos del usuario.
  */
+import { isUnlocked, lockEnabled } from './appLock';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.appdata',
@@ -84,6 +85,8 @@ const LS_SILENT_AT = 'careapp_silent_login_at';
  */
 export function trySilentReconnect(): boolean {
   if (!usesRedirectLogin() || !GOOGLE_CLIENT_ID || !savedEmail() || hasValidToken()) return false;
+  // Con la pantalla bloqueada no se va a Google: cortaría la huella o el desbloqueo con la cuenta.
+  if (unlockToken || (lockEnabled() && !isUnlocked())) return false;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
   try {
     const last = Number(localStorage.getItem(LS_SILENT_AT) || 0);
@@ -109,10 +112,10 @@ function consumeRedirect(): void {
     // Reconexión automática (sin pantalla de Google): si falla, la app muestra el aviso para conectar.
     const silent = expected.startsWith('silent-');
     const at = q.get('access_token');
+    const asked = Number(sessionStorage.getItem(SS_UNLOCK) || 0);
+    sessionStorage.removeItem(SS_UNLOCK);
     if (at) {
       const t = { access_token: at, expires_at: Date.now() + Number(q.get('expires_in') || 3600) * 1000 };
-      const asked = Number(sessionStorage.getItem(SS_UNLOCK) || 0);
-      sessionStorage.removeItem(SS_UNLOCK);
       if (!silent && Date.now() - asked < 10 * 60_000) { unlockToken = t; return; }
       token = t;
       localStorage.setItem(SS_TOKEN, JSON.stringify(t));
@@ -189,7 +192,7 @@ export function savedEmail(): string {
   }
 }
 
-function setSavedEmail(email: string) {
+export function setSavedEmail(email: string) {
   try {
     if (email) localStorage.setItem(LS_EMAIL, email);
     else localStorage.removeItem(LS_EMAIL);

@@ -9,7 +9,7 @@ import {
   getAllRecords, getMeta, getRevision, isPatientKey, markSynced, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
 import { loadDb, DbSnapshot, isAgendaKey, isLogKey, isExpenseKey, isAiKey } from './dbService';
-import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail } from './googleAuth';
+import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail, setSavedEmail } from './googleAuth';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -299,6 +299,7 @@ export class DriveSync<B> {
         );
       }
       this.checkedToken = token;
+      if (account && email !== knownEmail) setSavedEmail(email); // el celular pudo haber borrado el correo recordado
       this.set({ state: 'syncing', email });
       const work = () => this.exchange(token);
       const locks = (navigator as any).locks;
