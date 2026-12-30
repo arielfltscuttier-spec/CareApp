@@ -30,6 +30,7 @@ import { bumpDictationScope } from '../services/speech';
 import { MedicalAiMenu } from './MedicalAis';
 import { logAccess } from '../services/accessLog';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import type { ImageReport } from '../data/imageReport';
 import { AestheticPanel } from './AestheticPanel';
 import type { AestheticRecord } from '../types/aesthetic';
 import type { LabResult, PatientTargets } from '../data/labs';
@@ -936,6 +937,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (!patient) return;
     onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, attachments: list, updatedAt: new Date().toISOString() } : p)));
   };
+  /** Informes de imagen: se guardan enseguida, igual que los adjuntos. */
+  const saveImageReports = (list: ImageReport[]) => {
+    if (!patient) return;
+    onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, imageReports: list, updatedAt: new Date().toISOString() } : p)));
+  };
   /** Laboratorio leído de una foto: va al laboratorio del paciente y el informe a sus fotos; en la consulta, además, a «Resultados de estudios». */
   const saveLabReading = (r: LabReadSaved, toConsult?: boolean) => {
     if (!patient) return;
@@ -1334,7 +1340,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {tab === 'seguimiento' && <HomeLogPanel patient={patient} onSave={saveHomeLog} onRead={() => setHomeRead(true)} />}
         {tab === 'seguimiento' && <ProgramsPanel patient={patient} onSave={saveFollowups} onSavePrograms={savePrograms} notify={notify} />}
         {tab === 'especialidad' && <SpecialtyFormsPanel patient={patient} onSave={saveSpecForms} notify={notify} />}
-        {tab === 'fotos' && <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" onReadLab={a => setLabRead({ attachments: [a] })} />}
+        {tab === 'fotos' && <AttachmentsPanel patient={patient} onReports={saveImageReports} onChange={saveAttachments} notify={notify} showAll title="Fotos y estudios del paciente" onReadLab={a => setLabRead({ attachments: [a] })} />}
         {tab === 'estetica' && <AestheticPanel patient={patient} allPatients={patients} onSavePackages={savePackages} onOpenDoc={id => setPrintState({ open: true, consultation: null, tab: 'otros', template: id })} onSave={saveAesthetic} onSaveAttachments={saveAttachments} notify={notify} />}
 
         {tab === 'consultas' && (<>
@@ -1633,7 +1639,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         ))}
       </section>
 
-      <AttachmentsPanel patient={patient} onChange={saveAttachments} notify={notify} date={draft.date} onReadLab={a => setLabRead({ attachments: [a], attachDate: draft.date, toConsult: true })} />
+      <AttachmentsPanel patient={patient} onReports={saveImageReports} onChange={saveAttachments} notify={notify} date={draft.date} onReadLab={a => setLabRead({ attachments: [a], attachDate: draft.date, toConsult: true })} />
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div><div className="flex items-center justify-between gap-2"><label className={labelCls}>Indicaciones / recomendaciones al paciente</label>{dictBtn('goals', 'Indicaciones')}</div><textarea rows={3} className={inputCls} value={draft.goals} onChange={e => patchDraft({ goals: e.target.value })} /></div>

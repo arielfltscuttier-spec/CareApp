@@ -7,6 +7,9 @@ import { todayStr } from '../utils/format';
 import { logAccess } from '../services/accessLog';
 import { PhonePhotoQR } from './PhonePhotoQR';
 import { BeforeAfter } from './BeforeAfter';
+import { ImageReportModal } from './ImageReportModal';
+import { aliveReports, reportOf, studyLabel } from '../data/imageReport';
+import type { ImageReport } from '../data/imageReport';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
 
@@ -36,7 +39,10 @@ export const AttachmentsPanel: React.FC<{
   emptyText?: string;
   /** «Leer valores»: pasa un informe de laboratorio (foto o PDF) al laboratorio del paciente. */
   onReadLab?: (a: Attachment) => void;
-}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll, emptyText, onReadLab }) => {
+  /** «Hacer informe»: el médico informa el estudio de la foto o el PDF. */
+  onReports?: (list: ImageReport[]) => void;
+}> = ({ patient, onChange, notify, date = todayStr(), admissionId, title = 'Fotos y estudios adjuntos', showAll, emptyText, onReadLab, onReports }) => {
+  const [report, setReport] = useState<{ attachment?: Attachment; reportId?: string } | null>(null);
   const linked = new Set((patient.labResults || []).filter(r => !r.deleted).flatMap(r => r.attachmentIds || []));
   const all = (patient.attachments || []).filter(a => !a.deleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const here = showAll ? all : all.filter(a => (admissionId != null ? String(a.admissionId) === String(admissionId) : a.date === date));
@@ -101,10 +107,13 @@ export const AttachmentsPanel: React.FC<{
     return () => window.removeEventListener('paste', onPaste);
   });
 
+  /** Informes cuya imagen se borró: se siguen viendo desde la ficha. */
+  const orphans = onReports && showAll ? aliveReports(patient).filter(r => !r.attachmentIds.some(id => all.some(a => a.id === id))) : [];
   const shown = showOthers ? [...here, ...others] : here;
   const card = (a: Attachment) => (
     <AttachmentCard key={a.id} a={a} patientId={patient.id} onOpen={() => setViewer(shown.indexOf(a))} onPatch={p => update(a.id, p)} onRemove={() => remove(a)}
-      inLab={linked.has(a.id)} onReadLab={onReadLab && (isImage(a) || /pdf/.test(a.type)) ? () => onReadLab(a) : undefined} />
+      inLab={linked.has(a.id)} onReadLab={onReadLab && (isImage(a) || /pdf/.test(a.type)) ? () => onReadLab(a) : undefined}
+      report={reportOf(patient, a.id)} onReport={onReports && (isImage(a) || /pdf/.test(a.type)) ? () => setReport({ attachment: a }) : undefined} />
   );
 
   return (
@@ -147,6 +156,14 @@ export const AttachmentsPanel: React.FC<{
         </div>
       ) : null}
 
+      {orphans.length ? (
+        <div className="text-xs space-y-1">
+          <div className="font-bold text-slate-700">Informes sin imagen</div>
+          {orphans.map(r => <button key={r.id} type="button" onClick={() => setReport({ reportId: r.id })} className="flex items-center gap-1 text-teal-700 font-semibold hover:underline"><FileText size={13} /> <span>{studyLabel(r)}</span> <span>{r.date}</span></button>)}
+        </div>
+      ) : null}
+      {report && onReports ? <ImageReportModal patient={patient} attachment={report.attachment} reportId={report.reportId} onChange={onReports} onClose={() => setReport(null)} notify={notify} /> : null}
+
       {viewer !== null && shown[viewer] ? (
         <AttachmentViewer list={shown} index={viewer} patientId={patient.id} onIndex={setViewer} onClose={() => setViewer(null)} onRemove={remove} />
       ) : null}
@@ -154,7 +171,7 @@ export const AttachmentsPanel: React.FC<{
   );
 };
 
-const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () => void; onPatch: (p: Partial<Attachment>) => void; onRemove: () => void; inLab?: boolean; onReadLab?: () => void }> = ({ a, onOpen, onPatch, onRemove, inLab, onReadLab }) => {
+const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () => void; onPatch: (p: Partial<Attachment>) => void; onRemove: () => void; inLab?: boolean; onReadLab?: () => void; report?: ImageReport; onReport?: () => void }> = ({ a, onOpen, onPatch, onRemove, inLab, onReadLab, report, onReport }) => {
   const [state, setState] = useState<'local' | 'subido' | 'remoto' | ''>('');
   useEffect(() => {
     let alive = true;
@@ -183,6 +200,11 @@ const AttachmentCard: React.FC<{ a: Attachment; patientId: string; onOpen: () =>
         </div>
         {inLab ? <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1"><FlaskConical size={12} /> Valores en Laboratorio</div>
           : onReadLab ? <button type="button" onClick={onReadLab} className="w-full text-[11px] font-bold text-blue-700 ring-1 ring-blue-200 rounded-md py-1 flex items-center justify-center gap-1 hover:bg-blue-50"><FlaskConical size={12} /> Leer valores de laboratorio</button> : null}
+        {onReport && !inLab ? (
+          <button type="button" onClick={onReport} data-testid="hacer-informe" className={'w-full text-[11px] font-bold rounded-md py-1 flex items-center justify-center gap-1 ring-1 ' + (report?.status === 'confirmado' ? 'text-emerald-800 ring-emerald-300 bg-emerald-50' : report ? 'text-amber-800 ring-amber-300 bg-amber-50' : 'text-slate-700 ring-slate-300 bg-white hover:bg-slate-50')}>
+            <FileText size={12} /> {report?.status === 'confirmado' ? 'Ver informe' : report ? 'Informe en borrador' : 'Hacer informe'}
+          </button>
+        ) : null}
       </div>
     </div>
   );

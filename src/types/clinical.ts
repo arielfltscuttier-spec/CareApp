@@ -118,6 +118,7 @@ export interface Patient {
   bloodGroup?: string;
   baseline?: Baseline; // ficha basal para estadística (compartida entre consulta, internación y prequirúrgico)
   attachments?: Attachment[]; // fotos y estudios adjuntos (solo los datos; el archivo va aparte)
+  imageReports?: import('../data/imageReport').ImageReport[]; // informes de imagen redactados por el médico
   aesthetic?: import('./aesthetic').AestheticRecord[]; // fichas de estética (rellenos, toxina…)
   surgeries?: import('./surgery').Surgery[]; // cirugías en las que participó (para cobrar honorarios)
   labResults?: import('../data/labs').LabResult[]; // laboratorios cargados con su fecha de toma
