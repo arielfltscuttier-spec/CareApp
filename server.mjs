@@ -7,7 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAi, cleanMedia } from './ai-core.mjs';
+import { createAi, cleanMedia, aiErrorMessage, validStructured } from './ai-core.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -143,7 +143,7 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 200, { success: true, analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);
-      return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
+      return sendJson(res, 502, { success: false, error: aiErrorMessage(e) });
     }
   }
 
@@ -154,13 +154,13 @@ async function handleApi(req, res, pathname) {
     }
     const body = await readBody(req);
     const media = cleanMedia(body?.media);
-    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000 || !media) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
+    if (!validStructured(body) || !media) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
     try {
-      const { analysis, model } = await callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true, media });
+      const { analysis, model } = await callGemini(body, { prompt: body.prompt, system: body.system, schema: body.schema, raw: true, media });
       return sendJson(res, 200, { success: true, data: analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);
-      return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
+      return sendJson(res, 502, { success: false, error: aiErrorMessage(e) });
     }
   }
 

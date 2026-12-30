@@ -4,6 +4,7 @@ import { getCurrency, getLang, isPt } from '../i18n';
 import { COUNTRY_PRESETS, CountryCode, DoctorProfile, Letterhead } from '../config/doctor';
 import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
+import { DeviceSettings } from './DeviceSettings';
 import { StaffSettings } from './StaffSettings';
 import { InsurersEditor } from './InsurersEditor';
 import { SpecialtyButtons } from './SpecialtyPicker';
@@ -17,6 +18,7 @@ interface SettingsModalProps {
   onSave: (p: DoctorProfile) => void;
   onDownloadBackup: () => void;
   onRestore: (json: unknown) => Promise<void>;
+  onSync: () => void;
   lastBackupLabel: string;
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
   /** Sección a mostrar al abrir (ej. 'ia'). */
@@ -34,12 +36,12 @@ const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string 
 /** Botones de arriba para ir directo a cada parte de Configuración. */
 const SECTIONS: Array<[string, string]> = [
   ['cfg-datos', 'Mis datos'], ['ajustes-seguros', 'Seguros y precios'], ['cfg-especialidad', 'Especialidades'],
-  ['ajustes-membrete', 'Membretes'], ['cfg-ia', 'Motor de IA'], ['cfg-secretaria', 'Secretaria'], ['cfg-respaldos', 'Respaldos'],
+  ['ajustes-membrete', 'Membretes'], ['cfg-ia', 'Motor de IA'], ['cfg-secretaria', 'Secretaria'], ['cfg-respaldos', 'Respaldos'], ['cfg-equipo', 'Este equipo'],
 ];
 
 const inputCls = 'w-full border border-slate-300 p-2 rounded-lg outline-none focus:ring-2 focus:ring-teal-500 text-sm';
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, lastBackupLabel, notify, focus }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, onSave, onDownloadBackup, onRestore, onSync, lastBackupLabel, notify, focus }) => {
   useEffect(() => {
     if (focus === 'ia' || focus === 'seguros' || focus === 'membrete') setTimeout(() => document.getElementById(focus === 'ia' ? 'cfg-ia' : `ajustes-${focus}`)?.scrollIntoView({ block: 'start' }), 50);
   }, [focus]);
@@ -294,6 +296,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
               </label>
             </div>
           </section>
+
+          <DeviceSettings notify={notify} onSync={onSync} onDownloadBackup={onDownloadBackup} />
         </div>
         {changed ? (
           <div className="sticky bottom-0 z-10 bg-amber-50 border-t border-amber-300 px-6 py-3 flex items-center justify-between gap-3" data-testid="cfg-sin-guardar">

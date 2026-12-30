@@ -55,3 +55,7 @@ h1, h2, h3, h4 {
 /* Filas que se deslizan de costado (celular) sin mostrar la barra. */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Pantalla bloqueada por falta de uso: lo de abajo sigue abierto, pero no se ve, no se imprime ni se puede tocar. */
+body:has(.idle-lock) { visibility: hidden; }
+.idle-lock { visibility: visible; }

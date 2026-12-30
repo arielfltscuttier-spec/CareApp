@@ -21,7 +21,7 @@ function db(): Promise<IDBDatabase> {
     dbp = new Promise((resolve, reject) => {
       const r = indexedDB.open(DB, 1);
       r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' }); };
-      r.onsuccess = () => resolve(r.result);
+      r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; resolve(r.result); };
       r.onerror = () => { dbp = null; reject(r.error || new Error('No se pudo abrir el almacenamiento de archivos.')); };
     });
   }
@@ -58,11 +58,40 @@ function drawScaled(img: HTMLImageElement, max: number): HTMLCanvasElement {
 }
 const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('No se pudo comprimir la imagen.'))), 'image/jpeg', q));
 
+// Solo entran imágenes, PDF y documentos. Una página web, un SVG o un programa abiertos desde la app
+// podrían ejecutar código con acceso a los pacientes, por eso no se aceptan (ni con otro nombre).
+const FILE_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp',
+  heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff',
+  pdf: 'application/pdf',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  rtf: 'application/rtf', txt: 'text/plain', csv: 'text/csv',
+};
+const SAFE_TYPES = new Set(Object.values(FILE_TYPES));
+const baseType = (t: string) => t.split(';')[0].trim().toLowerCase().replace('image/jpg', 'image/jpeg');
+
+/** Tipo con el que se guarda el archivo, o '' si no se acepta. Manda la extensión; sin extensión, el tipo que informa el equipo. */
+export function allowedType(name: string, type: string): string {
+  const t = baseType(type);
+  if (/html|svg|xml$|script/.test(t)) return '';
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(name.trim())?.[1].toLowerCase() || '';
+  if (ext && !/^\d+$/.test(ext)) return Object.hasOwn(FILE_TYPES, ext) ? FILE_TYPES[ext] : '';
+  return SAFE_TYPES.has(t) ? t : '';
+}
+
+/** Archivos guardados antes de esta regla: si el tipo no está en la lista, se devuelven como descarga y no como página. */
+const inert = (b: Blob) => (!b.type || SAFE_TYPES.has(baseType(b.type)) ? b : new Blob([b], { type: 'application/octet-stream' }));
+
 export interface PreparedFile { blob: Blob; name: string; type: string; size: number; thumb?: string }
 
 /** Achica fotos (JPEG, lado mayor 2000 px) y arma una miniatura. Los PDF quedan como están. */
 export async function prepareFile(file: File): Promise<PreparedFile> {
-  const isImg = /^image\//.test(file.type) && !/svg/.test(file.type);
+  const type = allowedType(file.name, file.type);
+  if (!type) throw new Error(`"${file.name}" no se puede adjuntar. Se aceptan fotos, PDF, Word, Excel, PowerPoint y texto.`);
+  const isImg = /^image\//.test(type);
   if (isImg) {
     try {
       const img = await loadImage(file);
@@ -77,7 +106,7 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
     }
   }
   if (file.size > MAX_BYTES) throw new Error(`"${file.name}" pesa ${(file.size / 1048576).toFixed(1)} MB. El máximo es ${MAX_BYTES / 1048576} MB.`);
-  return { blob: file, name: file.name, type: file.type || 'application/octet-stream', size: file.size };
+  return { blob: baseType(file.type) === type ? file : new Blob([file], { type }), name: file.name, type, size: file.size };
 }
 
 /** Prepara, guarda (equipo + subida a Drive) y devuelve el registro del adjunto para la ficha. */
@@ -113,14 +142,14 @@ async function findRemote(token: string, id: string): Promise<string | null> {
 /** Devuelve el archivo: del equipo, o lo baja de Drive (y lo deja guardado). */
 export async function getFile(id: string, patientId: string): Promise<Blob> {
   const row = await getRow(id);
-  if (row) return row.blob;
+  if (row) return inert(row.blob);
   let token: string;
   try { token = await getAccessToken(false); } catch { throw new Error('El archivo está en otro equipo. Conéctese con Google (arriba a la derecha) para bajarlo de Drive.'); }
   const remote = await findRemote(token, id);
   if (!remote) throw new Error('El archivo todavía no llegó a Drive desde el equipo donde se adjuntó. Abra Vitafolio en ese equipo con internet.');
   const r = await fetch(`${API}/files/${remote}?alt=media`, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(`No se pudo bajar el archivo de Drive (${r.status}).`);
-  const blob = await r.blob();
+  const blob = inert(await r.blob());
   await putRow({ id, blob, patientId, uploaded: true, savedAt: new Date().toISOString() });
   return blob;
 }
@@ -139,6 +168,11 @@ export async function removeFile(id: string) {
 export async function fileState(id: string): Promise<'local' | 'subido' | 'remoto'> {
   const row = await getRow(id).catch(() => undefined);
   return !row ? 'remoto' : row.uploaded ? 'subido' : 'local';
+}
+
+/** Archivos de este equipo que todavía no llegaron a Drive. */
+export async function filesNotUploaded(): Promise<number> {
+  return ((await req((await store('readonly')).getAll())) as FileRow[]).filter(r => !r.uploaded).length;
 }
 
 // ------------------------------------------------------------------
