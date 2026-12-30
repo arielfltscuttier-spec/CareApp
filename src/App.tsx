@@ -22,6 +22,7 @@ import { ReactivateModal, reactivateList } from './components/ReactivateModal';
 import { photoTarget, setPhotoTarget } from './services/phonePhoto';
 import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
+import { IdleLock } from './components/IdleLock';
 import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
@@ -205,7 +206,7 @@ export default function App() {
     return () => window.removeEventListener('careapp:secretary-setup', h);
   }, []);
   if (sec) return <SecretaryRoot onBack={() => setSec(false)} />;
-  return <DoctorApp />;
+  return <IdleLock><DoctorApp /></IdleLock>;
 }
 
 function DoctorApp() {
@@ -464,14 +465,17 @@ function DoctorApp() {
   // El permiso de Google dura 1 hora. Sin permiso este equipo deja de unirse con los demás
   // (por eso el celular mostraba menos pacientes que la PC). Se renueva solo:
   // - iPhone / app instalada: al abrir la app, ida y vuelta a Google sin mostrar nada.
+  //   Recién cuando ya se entró: en la entrada o con la pantalla bloqueada cortaría el ingreso.
+  const inside = entry !== 'login' && entry !== 'unlock';
   useEffect(() => {
-    trySilentReconnect();
-  }, []);
+    if (inside) trySilentReconnect();
+  }, [inside]);
   // - PC y navegadores con ventanita: en el próximo toque del médico (Google la cierra sola si ya dio permiso).
   const lastAutoRenew = useRef(0);
   useEffect(() => {
     if (syncStatus.state !== 'needs-login' || !savedEmail() || usesRedirectLogin()) return;
-    const onTap = () => {
+    const onTap = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('.idle-lock')) return; // está desbloqueando: no abrir otra ventana de Google
       if (Date.now() - lastAutoRenew.current < 10 * 60_000) return;
       lastAutoRenew.current = Date.now();
       syncNow(true);
@@ -1191,6 +1195,7 @@ function DoctorApp() {
             }}
             onDownloadBackup={handleDownloadBackup}
             onRestore={handleRestore}
+            onSync={() => syncNow(true)}
             lastBackupLabel={backupTick >= 0 ? lastBackupLabel() : ''}
             notify={notify}
             focus={settingsFocus}

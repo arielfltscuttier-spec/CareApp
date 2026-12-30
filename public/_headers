@@ -1,8 +1,13 @@
+# La política completa va por ahora en modo "Report-Only": avisa en la consola lo que bloquearía, sin cortar nada.
+# Para activarla: probar en la vista previa el ingreso con Google, Drive, el selector de la secretaria, los PDF y cada IA.
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' https://accounts.google.com https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' data: blob: https://*.googleapis.com https://accounts.google.com https://apis.google.com https://api.anthropic.com https://api.openai.com https://api.elevenlabs.io; frame-src 'self' blob: https://accounts.google.com https://docs.google.com https://content.googleapis.com; worker-src 'self' blob:; object-src 'none'
 /sw.js
   Cache-Control: no-cache
 /manifest.webmanifest
