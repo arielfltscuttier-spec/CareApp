@@ -28,6 +28,8 @@ import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
+import { LegalGate } from './components/Legal';
+import { LEGAL_VERSION, clearLocalAcceptance, localAcceptance } from './data/legal';
 import { LicenseBanner } from './components/LicenseBanner';
 import { HelpModal } from './components/HelpModal';
 import { InboxModule } from './components/InboxModule';
@@ -590,6 +592,17 @@ function DoctorApp() {
     const s = await fetchLicense(countPatients(latest.current.patients));
     if (s) setLicense(s);
   }, []);
+  // Política de privacidad y términos: lo aceptado al entrar pasa a la configuración del médico (y a sus otros equipos).
+  const [legalLater, setLegalLater] = useState(false);
+  const settled = loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current);
+  const legalPending = settled && settings.legalAccepted?.version !== LEGAL_VERSION;
+  useEffect(() => {
+    if (!settled || entry === 'login' || entry === 'unlock') return;
+    const a = localAcceptance();
+    if (a && legalPending) persist({ settings: { ...settingsRef.current, legalAccepted: a } });
+    if (a) clearLocalAcceptance();
+  }, [settled, legalPending, entry, persist]);
+
   useEffect(() => { if (loadState === 'ready') void checkLicense(); }, [loadState, patientCount, checkLicense]);
   useEffect(() => onToken(() => void checkLicense()), [checkLicense]);
   useEffect(() => { const t = setInterval(() => void checkLicense(), 30 * 60000); return () => clearInterval(t); }, [checkLicense]);
@@ -1197,13 +1210,16 @@ function DoctorApp() {
           />
         )}
 
-        {loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties === undefined && (
+        {legalPending && !legalLater && !localAcceptance() && (
+          <LegalGate onLater={() => setLegalLater(true)} onAccept={a => { persist({ settings: { ...settingsRef.current, legalAccepted: a } }); clearLocalAcceptance(); }} />
+        )}
+        {settled && (!legalPending || legalLater) && settings.specialties === undefined && (
           <SpecialtyIntro initial={guessSpecialties(settings)} onSave={ids => {
             persist({ settings: applySpecialties(settingsRef.current, ids) });
             notify('Listo. Las fichas de sus pacientes siguen a su especialidad.', 'success');
           }} />
         )}
-        {(askResearch || (loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties !== undefined && settings.researchMode === undefined)) && (
+        {(askResearch || (settled && (!legalPending || legalLater) && settings.specialties !== undefined && settings.researchMode === undefined)) && (
           <ResearchIntro onAnswer={yes => {
             persist({ settings: { ...settingsRef.current, researchMode: yes } });
             setAskResearch(false);

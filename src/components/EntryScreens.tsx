@@ -7,6 +7,8 @@ import { fileToResizedDataUrl } from '../utils/format';
 import { fetchEmail, getAccessToken, hasValidToken, preloadGoogle, savedEmail, takeRedirectResult } from '../services/googleAuth';
 import { PracticeEditor } from './PracticeEditor';
 import { placeSettings } from '../config/practice';
+import { AcceptBox } from './Legal';
+import { acceptNow } from '../data/legal';
 import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBiometrics } from '../services/appLock';
 
 /* ------------------------------------------------------------------ */
@@ -54,6 +56,7 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [error, setError] = useState('');
   const [step, setStep] = useState<'login' | 'bio'>('login');
   const [email, setEmail] = useState('');
+  const [accepted, setAccepted] = useState(false);
 
   useEffect(() => {
     preloadGoogle();
@@ -117,7 +120,8 @@ export const LoginScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     <Screen>
       <Brand big />
       <div className="flex flex-col gap-3">
-        <button onClick={login} disabled={busy} className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold rounded-xl py-3 flex items-center justify-center gap-2.5 disabled:opacity-60">
+        <AcceptBox checked={accepted} onChange={setAccepted} />
+        <button onClick={() => { acceptNow(getLang()); void login(); }} disabled={busy || !accepted} className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold rounded-xl py-3 flex items-center justify-center gap-2.5 disabled:opacity-60">
           {busy ? <Loader2 size={18} className="animate-spin" /> : <GoogleG />} Entrar con Google
         </button>
         {error ? <p className="text-sm text-red-600 text-center">{error}</p> : null}

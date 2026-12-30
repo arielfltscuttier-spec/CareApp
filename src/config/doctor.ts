@@ -64,6 +64,7 @@ export interface DoctorProfile {
   specialties?: import('./specialties').SpecialtyId[]; // especialidades elegidas al empezar (sin definir = todavía no eligió)
   researchMode?: boolean;     // hace estudios científicos (sin definir = todavía no se le preguntó)
   researchPlan?: ResearchPlan; // lo básico de su estudio
+  legalAccepted?: import('../data/legal').LegalAcceptance; // privacidad y términos: versión, fecha y hora en que los aceptó
 }
 
 /** Lo básico de un estudio con los propios pacientes. */

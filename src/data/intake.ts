@@ -29,6 +29,9 @@ export interface IntakeAnswers {
   pregnant: 'si' | 'no' | '';
   source: string;
   accept: boolean;         // declara que es verdad y acepta que el médico guarde sus datos
+  consent?: boolean;       // autoriza el uso de sus datos de salud (casilla aparte, nunca marcada de antemano)
+  consentAt?: string;      // ISO: cuándo tocó «Terminar» con la casilla marcada
+  consentVersion?: string; // versión del aviso de privacidad que tenía delante
   sign?: string;           // firma en pantalla (solo en la tablet del consultorio)
   booking?: import('./booking').BookingRequest; // turno pedido desde el enlace de turnos
 }
