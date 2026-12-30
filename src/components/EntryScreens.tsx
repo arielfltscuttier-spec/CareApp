@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LogoMark } from './Logo';
+import { AcceptBox } from './Legal';
+import { acceptNow } from '../data/legal';
 import { appLocale, getLang, setLocale, type Lang } from '../i18n';
 import { Fingerprint, Settings2, Plus, Building2, Stethoscope, Trash2, X, Save, LogOut, Loader2, ShieldCheck } from 'lucide-react';
 import type { DoctorProfile, Letterhead } from '../config/doctor';
@@ -7,8 +9,6 @@ import { fileToResizedDataUrl } from '../utils/format';
 import { fetchEmail, getAccessToken, hasValidToken, preloadGoogle, savedEmail, takeRedirectResult } from '../services/googleAuth';
 import { PracticeEditor } from './PracticeEditor';
 import { placeSettings } from '../config/practice';
-import { AcceptBox } from './Legal';
-import { acceptNow } from '../data/legal';
 import { biometricAvailable, enableLock, lockEnabled, markUnlocked, unlockWithBiometrics } from '../services/appLock';
 
 /* ------------------------------------------------------------------ */

@@ -28,8 +28,8 @@ import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
-import { LegalGate } from './components/Legal';
-import { LEGAL_VERSION, clearLocalAcceptance, localAcceptance } from './data/legal';
+import { LegalGate, LegalPage } from './components/Legal';
+import { LEGAL_VERSION, clearLocalAcceptance, legalFromHash, localAcceptance } from './data/legal';
 import { LicenseBanner } from './components/LicenseBanner';
 import { HelpModal } from './components/HelpModal';
 import { InboxModule } from './components/InboxModule';
@@ -198,6 +198,9 @@ const APPT_STATUS: Record<string, { label: string; cls: string }> = {
   cancelado: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-500' },
 };
 
+/** Páginas públicas de privacidad y términos (#privacidad, #terminos, #paciente): se leen sin entrar. */
+const legalPage = legalFromHash(window.location.hash);
+
 /** Si este equipo es de la secretaria, abre su versión (agenda, pacientes y cobros); si no, la del médico. */
 export default function App() {
   const [sec, setSec] = useState(() => !!readSecretaryLink());
@@ -206,6 +209,7 @@ export default function App() {
     window.addEventListener('careapp:secretary-setup', h);
     return () => window.removeEventListener('careapp:secretary-setup', h);
   }, []);
+  if (legalPage) return <LegalPage id={legalPage} />;
   if (sec) return <SecretaryRoot onBack={() => setSec(false)} />;
   return <DoctorApp />;
 }
