@@ -378,37 +378,97 @@ export async function callGemini(key: string, model: string, prompt: string | Ai
   return JSON.parse(text);
 }
 
+/**
+ * Claude arma un control interno con el esquema antes de responder y rechaza los que son muy grandes
+ * («The compiled grammar is too large»). El tope exacto no está publicado: el de la internación (más de 100 campos) no pasa.
+ * A esos se les manda el mismo esquema escrito en las instrucciones, y la app revisa la respuesta con `schemaProblem`.
+ */
+const MAX_CLAUDE_FIELDS = 60;
+export const countFields = (s: any): number => (s?.items ? countFields(s.items) : 0)
+  + Object.values(s?.properties || {}).reduce((n: number, x) => n + 1 + countFields(x), 0);
+const jsonRule = (schema: any) => `
+
+FORMATO DE LA RESPUESTA (obligatorio): un único objeto JSON válido que cumpla este esquema, sin texto antes ni después y sin marcas de código. Usá exactamente esos nombres de campos y no agregues otros. Lo que no figura va como "" o []. Dentro de los textos, escapá las comillas y los saltos de línea.
+${JSON.stringify(schema)}`;
+
+/** Lee el JSON aunque venga entre marcas de código o con una frase alrededor. */
+export const looseJson = (text: string) => JSON.parse(text.slice(Math.max(0, text.indexOf('{')), text.lastIndexOf('}') + 1));
+
+/**
+ * Primer lugar donde la respuesta no cumple el esquema ('' = bien). Un campo que falta no cuenta (queda vacío),
+ * pero un nombre desconocido sí: sería un dato leído que se perdería sin aviso.
+ */
+export function schemaProblem(v: any, s: any, at = 'respuesta'): string {
+  if (v === null || v === undefined) return '';
+  if (s.type === 'array') {
+    if (!Array.isArray(v)) return at;
+    for (let i = 0; i < v.length; i++) { const p = schemaProblem(v[i], s.items, `${at}[${i}]`); if (p) return p; }
+    return '';
+  }
+  if (s.type === 'object') {
+    if (typeof v !== 'object' || Array.isArray(v)) return at;
+    for (const k of Object.keys(v)) { const p = s.properties[k] ? schemaProblem(v[k], s.properties[k], `${at}.${k}`) : `${at}.${k}`; if (p) return p; }
+    return '';
+  }
+  return typeof v === 'object' ? at : '';
+}
+
 async function callClaude(key: string, model: string, prompt: string | AiPrompt, schema: any = JSON_SCHEMA, media: AiMedia[] = []) {
   if (media.some(m => m.mime.startsWith('audio/'))) throw new Error('Claude no escucha audio. Para grabar la consulta elija otra IA de audio en Configuración > Motor de IA.');
-  const { system, user } = asPrompt(prompt);
-  const content: any = media.length
-    ? [...media.map(m => (m.mime === 'application/pdf'
-        ? { type: 'document', source: { type: 'base64', media_type: m.mime, data: m.data } }
-        : { type: 'image', source: { type: 'base64', media_type: m.mime, data: m.data } })), { type: 'text', text: user }]
-    : user;
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
-  const base = {
-    model,
-    max_tokens: 16000,
-    ...(system ? { system } : {}),
-    output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema } },
-    messages: [{ role: 'user' as const, content }],
+  /** `plain`: el esquema va escrito en las instrucciones en vez de como control interno de Claude. */
+  const send = async (plain: boolean) => {
+    const { system, user } = asPrompt(plain ? withNote(prompt, jsonRule(schema)) : prompt);
+    const content: any = media.length
+      ? [...media.map(m => (m.mime === 'application/pdf'
+          ? { type: 'document', source: { type: 'base64', media_type: m.mime, data: m.data } }
+          : { type: 'image', source: { type: 'base64', media_type: m.mime, data: m.data } })), { type: 'text', text: user }]
+      : user;
+    const base = {
+      model,
+      max_tokens: plain ? 32000 : 16000,
+      ...(system ? { system } : {}),
+      output_config: { effort: 'medium' as const, ...(plain ? {} : { format: { type: 'json_schema' as const, schema } }) },
+      messages: [{ role: 'user' as const, content }],
+    };
+    try {
+      // Si el modelo elegido declina, el servicio reintenta solo con su modelo de respaldo.
+      return await client.beta.messages.stream({ ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }).finalMessage();
+    } catch (e: any) {
+      if (e?.status === 400 && /fallback/i.test(String(e?.message))) return client.beta.messages.stream(base).finalMessage();
+      throw e;
+    }
   };
-  let msg;
-  try {
-    // Si el modelo elegido declina, el servicio reintenta solo con su modelo de respaldo.
-    msg = await client.beta.messages.stream({ ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }).finalMessage();
-  } catch (e: any) {
-    if (e?.status === 400 && /fallback/i.test(String(e?.message))) msg = await client.beta.messages.stream(base).finalMessage();
-    else if (e?.status === 401) throw new Error('Anthropic no aceptó la clave. Revísela en Configuración > Motor de IA.');
-    else if (e?.status === 402 || /credit|balance/i.test(String(e?.message))) throw new Error('La cuenta de Anthropic no tiene saldo. Cargue crédito en platform.claude.com.');
-    else if (e?.status === 429 || e?.status === 529) throw new Error('Claude está saturado o se alcanzó el límite de su cuenta. Pruebe de nuevo en un minuto.');
-    else throw new Error(`Claude respondió: ${String(e?.message || e).slice(0, 200)}`);
+  const ask = async (plain: boolean) => {
+    let msg;
+    try {
+      msg = await send(plain);
+    } catch (e: any) {
+      if (!plain && e?.status === 400 && /grammar|compil/i.test(String(e?.message))) return null; // esquema demasiado grande para Claude
+      if (e?.status === 401) throw new Error('Anthropic no aceptó la clave. Revísela en Configuración > Motor de IA.');
+      if (e?.status === 402 || /credit|balance/i.test(String(e?.message))) throw new Error('La cuenta de Anthropic no tiene saldo. Cargue crédito en platform.claude.com.');
+      if (e?.status === 429 || e?.status === 529) throw new Error('Claude está saturado o se alcanzó el límite de su cuenta. Pruebe de nuevo en un minuto.');
+      throw new Error(`Claude respondió: ${String(e?.error?.error?.message || e?.message || e).slice(0, 200)}`);
+    }
+    if (msg.stop_reason === 'refusal') throw new Error('Claude no quiso responder este caso. Pruebe con otra IA.');
+    if (msg.stop_reason === 'max_tokens') throw new Error('La respuesta de Claude quedó cortada por ser muy larga. Pruebe con menos hojas o menos texto por vez.');
+    const text = msg.content.map((b: any) => (b.type === 'text' ? b.text : '')).join('');
+    if (!text) throw new Error('Claude no devolvió contenido. Pruebe de nuevo.');
+    return text;
+  };
+  if (countFields(schema) <= MAX_CLAUDE_FIELDS) {
+    const text = await ask(false);
+    if (text !== null) return JSON.parse(text);
   }
-  if (msg.stop_reason === 'refusal') throw new Error('Claude no quiso responder este caso. Pruebe con otra IA.');
-  const text = msg.content.map((b: any) => (b.type === 'text' ? b.text : '')).join('');
-  if (!text) throw new Error('Claude no devolvió contenido. Pruebe de nuevo.');
-  return JSON.parse(text);
+  // Sin el control interno, la respuesta se revisa acá. Si vino mal armada se pide una vez más.
+  for (let i = 0; ; i++) {
+    const text = await ask(true);
+    try {
+      const data = looseJson(text || '');
+      if (schemaProblem(data, schema)) throw new SyntaxError('La respuesta no cumple el esquema.');
+      return data;
+    } catch (e) { if (i) throw e; }
+  }
 }
 
 async function callChatGpt(key: string, model: string, prompt: string | AiPrompt, schema: any = JSON_SCHEMA, name = 'analisis_clinico', media: AiMedia[] = []) {
