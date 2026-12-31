@@ -4892,6 +4892,7 @@
 "{0} consulta(s) vuelven a pendiente.": "{0} consulta(s) voltam a pendente.",
 "{0} consultas clínicas previas.": "{0} consultas clínicas anteriores.",
 "{0} consultas, {1} internaciones": "{0} consultas, {1} internações",
+"La respuesta de Claude quedó cortada por ser muy larga. Pruebe con menos hojas o menos texto por vez.": "A resposta do Claude foi cortada por ser muito longa. Tente com menos folhas ou menos texto por vez.",
 "{0} devolvió una respuesta incompleta. Pruebe de nuevo.": "{0} devolveu uma resposta incompleta. Tente de novo.",
 "{0} días de evolución": "{0} dias de evolução",
 "{0} figura en los antecedentes del paciente. ¿Marcar igual \"No\"?": "{0} consta nos antecedentes do paciente. Marcar \"Não\" mesmo assim?",
