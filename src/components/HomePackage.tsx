@@ -149,10 +149,11 @@ export function packageWarnings(data: PackageData, d: PackageDraft): { id: strin
     add('terminados', 'No incluye recetas que ya terminaron:', data.ended.map(e => `${e.name} (${e.date})`));
   }
   if (d.sections.proxima && !d.next.trim()) add('sin-fecha', 'Sin fecha de próxima consulta, sale en blanco.', data.lateNext ? [`${tr('La última indicada ya pasó')}: ${data.lateNext}`] : ['']);
-  // La tabla de metas y la hoja de azúcar en casa usan valores generales distintos: que el médico elija uno.
+  // Si el médico cambió una de las dos metas de azúcar, que no salgan distintas en el mismo PDF.
   const glu = d.sections.metas && data.metabolic ? metabolicGoalRows(data.patient).find(r => r.key === 'glu') : undefined;
   const home = d.controls.find(c => c.id === 'glicemia');
-  if (glu && home?.on && home.goal.trim()) add('metas-distintas', 'Revise la meta de azúcar: la tabla de metas y el control en casa usan valores distintos.', [`${glu.goal} / ${home.goal}`]);
+  const range = (t: string) => (t.match(/\d+/g) || []).slice(0, 2).join('-');
+  if (glu && home?.on && home.goal.trim() && range(glu.goal) !== range(home.goal)) add('metas-distintas', 'Revise la meta de azúcar: la tabla de metas y el control en casa usan valores distintos.', [`${glu.goal} / ${home.goal}`]);
   add('sin-meta', 'Sin meta cargada, sale una línea para completar:', d.controls.filter(c => c.on && !c.goal.trim() && CONTROLS.find(x => x.id === c.id)!.keys.length).map(c => tr(c.label)));
   return out;
 }

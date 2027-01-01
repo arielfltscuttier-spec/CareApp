@@ -5,6 +5,7 @@ import { HomePackageDocument, packageWarnings } from '../src/components/HomePack
 import { DEFAULT_DOCTOR } from '../src/config/doctor';
 import { buildPackage, dxChoices, medSchedule } from '../src/data/homePackage';
 import type { PackageDraft } from '../src/data/homePackage';
+import { metabolicGoalRows } from '../src/data/metabolicGoals';
 import { doseHours, doseSlots } from '../src/data/homePlan';
 import type { Medication, Patient } from '../src/types/clinical';
 import { drugName, sameDrug } from '../src/utils/drugName';
@@ -151,11 +152,24 @@ describe('controles en casa', () => {
 });
 
 describe('metas sin contradicciones', () => {
+  const glu = (x: Patient) => metabolicGoalRows(x).find(r => r.key === 'glu')?.goal;
   const p = P({ structuredAntecedents: [HTA, DM, ant('E66.9', 'Obesidad')], history: [visit('05/01/2027', { vitals: { bp_systolic: '150', bp_diastolic: '90', weight: '100', height: '1.60' } })], labResults: [{ id: 'l', date: '2027-01-05', values: { glu: '180' } }] });
-  it('con tabla metabólica, la presión y el peso llevan la misma meta que la tabla; la de azúcar se avisa', () => {
+  it('con tabla metabólica, la presión y el peso llevan la misma meta que la tabla; la de azúcar también', () => {
     const { h, draft, w } = html(p);
     expect(draft.controls.find(c => c.id === 'presion')!.goal).toBe('menos de 130/80'); expect(h).not.toMatch(/135\/85/);
-    expect(draft.controls.find(c => c.id === 'peso')!.goal).toBe('90 kg'); expect(w).toContain('metas-distintas');
+    expect(draft.controls.find(c => c.id === 'peso')!.goal).toBe('90 kg'); expect(w).not.toContain('metas-distintas');
+    expect(glu(p)).toBe('80 a 130'); expect(h).not.toMatch(/70 a 99/);
+  });
+  it('azúcar en ayunas: 80 a 130 solo con diabetes, en adultos sin embarazo', () => {
+    const lab = { labResults: p.labResults };
+    expect(glu(P({ ...lab, structuredAntecedents: [ant('E66.9', 'Obesidad')] }))).toBe('70 a 99');
+    expect(glu(P({ ...lab, structuredAntecedents: [ant('', 'Diabetes tipo 2')] }))).toBe('80 a 130');
+    expect(glu(P({ ...lab, structuredAntecedents: [DM], birthDate: '2015-01-01' }))).toBe('70 a 99');
+    expect(glu(P({ ...lab, structuredAntecedents: [DM], specForms: [{ id: 'e', formId: 'obs-embarazo', date: '2026-10-01', values: { fum: '2026-09-01' } }] }))).toBe('70 a 99');
+  });
+  it('si el médico puso otra meta de azúcar, manda la suya y se avisa la diferencia', () => {
+    const own = { ...p, targets: { values: { glu: { low: 90, high: 150 } } } } as unknown as Patient;
+    expect(glu(own)).toBe('90 a 150'); expect(html(own).w).toContain('metas-distintas');
   });
   it('con más de 14 renglones sigue en otra hoja, con los títulos de las columnas', () => {
     const { h } = html(p, d => { d.logRows = 30; });

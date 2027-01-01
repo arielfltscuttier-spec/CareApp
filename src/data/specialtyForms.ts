@@ -324,6 +324,12 @@ const OBS_CONTROL: SpecForm = {
 export function latestPregnancy(all: SpecRecord[]): SpecRecord | undefined {
   return all.filter(r => r.formId === 'obs-embarazo' && !r.deleted).sort((a, b) => b.date.localeCompare(a.date))[0];
 }
+/** ¿Cursa un embarazo ahora, según la ficha obstétrica? */
+export const isPregnant = (p: Patient) => {
+  const preg = latestPregnancy((p.specForms || []).filter(r => !r.deleted));
+  const g = preg ? gestationalDays(preg.values, new Date()) : null;
+  return !!g && g.days >= 0 && g.days < 310;
+};
 
 
 /** Remedios a revisar antes de un procedimiento (ESGE/BSG 2021, ACC/AHA 2024, guía multisocietaria GLP-1 2024). */

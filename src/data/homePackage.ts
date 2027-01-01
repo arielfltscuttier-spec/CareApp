@@ -10,7 +10,7 @@ import { doseHours, planGoalsDate, planGoalsText } from './homePlan';
 import { ALL_DEFS, collectVitalColumns, fmt, hasTarget, refText, shortDate } from './labs';
 import { antStatus } from './problemStatus';
 import { isMetabolicPatient, metabolicGoalRows, weightGoal } from './metabolicGoals';
-import { gestationalDays, latestPregnancy } from './specialtyForms';
+import { isPregnant } from './specialtyForms';
 
 /**
  * Paquete para llevar a casa: un solo PDF informativo con lo que el médico elige.
@@ -145,12 +145,6 @@ export function medSchedule(freq: string, text = ''): string {
   return s(freq) || (/^(?:\d+(?:[.,/]\d+)?|[½¼¾]|una?|uma|medio|media)\s*(?!ve[cz])[\p{L}.]+\s+(.+)$/iu.exec(f)?.[1] ?? f);
 }
 const toMed = (m: { drug: string; dose?: string; freq?: string }, on: boolean, ask?: string): PackMed => ({ name: drugName(m.drug), when: medSchedule(m.freq || '', m.drug), dose: s(m.dose), on, ...(ask ? { ask } : {}) });
-
-const isPregnant = (p: Patient) => {
-  const preg = latestPregnancy((p.specForms || []).filter(r => !r.deleted));
-  const g = preg ? gestationalDays(preg.values, new Date()) : null;
-  return !!g && g.days >= 0 && g.days < 310;
-};
 
 function controlOf(p: Patient, d: ControlDef, dx: PackDx[], general: boolean, metabolic: boolean): PackControl {
   const cols = collectVitalColumns(p);
