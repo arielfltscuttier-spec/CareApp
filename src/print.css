@@ -98,8 +98,8 @@
 .fm-asa > div.sel { background: #111; color: #fff; font-weight: 800; font-style: normal; }
 .fm-head { border: 1px solid #222; text-align: center; font-weight: 800; padding: 2px; font-size: 9.5pt; margin-top: 8px; background: #f1f1f1; }
 .fm-title { text-align: center; font-size: 13pt; font-weight: 800; margin: 10px 0 8px; }
-.fm-const p { font-size: 11.5pt; line-height: 1.7; text-align: justify; margin: 8px 0; }
-.fm-const ol { font-size: 11.5pt; line-height: 1.7; margin: 4px 0 4px 28px; }
+.fm-const > p { font-size: 11.5pt; line-height: 1.7; text-align: justify; margin: 8px 0; }
+.fm-const > ol { font-size: 11.5pt; line-height: 1.7; margin: 4px 0 4px 28px; }
 
 /* ----- Certificado de aptitud laboral ----- */
 .oc-block { border: 1px solid #222; padding: 6px 8px; margin-bottom: 8px; font-size: 9pt; break-inside: avoid; page-break-inside: avoid; }
@@ -145,10 +145,14 @@
     page-break-after: always;
   }
   #print-root .doc-sheet:last-child { break-after: auto; page-break-after: auto; }
-  #print-root .doc-sheet.doc-flow { min-height: 0; }
+  #print-root .doc-sheet.doc-flow, #print-root .doc-sheet.doc-long { min-height: 0; }
   /* Hojas largas: el membrete se repite arriba de cada página impresa (como el encabezado de una tabla). */
-  #print-root .doc-sheet.doc-flow { display: table; width: 100%; border-collapse: collapse; }
-  #print-root .doc-sheet.doc-flow > .doc-head { display: table-header-group; break-inside: avoid; }
+  #print-root .doc-sheet.doc-flow, #print-root .doc-sheet.doc-long { display: table; width: 100%; border-collapse: collapse; }
+  #print-root .doc-sheet.doc-long > .doc-body { display: contents; }
+  #print-root .doc-sheet.doc-flow > .doc-head, #print-root .doc-sheet.doc-long > .doc-head,
+  #print-root .doc-sheet.doc-long > .doc-body > .doc-head { display: table-header-group; break-inside: avoid; }
+  /* La firma no se parte entre dos páginas. */
+  #print-root .doc-footer, #print-root .lhs-foot, #print-root .oc-sigs { break-inside: avoid; page-break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
@@ -173,6 +177,7 @@
 /* Ficha de estética: caras para marcar a mano */
 .aes-face { width: 62mm; height: 74mm; }
 .aes-anat { width: 48mm; }
+.doc-sheet.aes-sheet { padding: 10mm 12mm; }
 
 /* ----- Diseños de membrete personal (Configuración > Diseño del membrete) ----- */
 .doc-sheet { position: relative; }
@@ -223,7 +228,9 @@
 
 /* Logo de fondo (marca de agua): solo en hojas de una página */
 .lhs-wm { position: absolute; left: 50%; top: 52%; margin: -47.5mm 0 0 -47.5mm; width: 95mm; height: 95mm; pointer-events: none; z-index: 0; }
-.doc-flow .lhs-wm, .fm-tight .lhs-wm { display: none; }
+.doc-flow .lhs-wm, .doc-long .lhs-wm, .fm-tight .lhs-wm { display: none; }
+/* Hojas largas con pie chico (certificado laboral): la esquina taparía el final del texto. */
+.doc-long .lhs-foot:has(> .oc-foot) .lhs-fcorner { display: none; }
 /* Hoja pre-operatoria: tiene que entrar en una hoja, adornos más chicos */
 .fm-tight .lhs-foot { padding-bottom: 0; }
 .fm-tight .lhs-fband, .fm-tight .lhs-fcorner { display: none; }

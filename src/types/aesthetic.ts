@@ -45,6 +45,7 @@ export interface TouchUp {
 export interface AestheticRecord {
   id: string;
   date: string;                 // aaaa-mm-dd (fecha de la ficha)
+  placeId?: string;             // lugar donde se atendió ('personal' o id del membrete)
   lang: AestheticLang;
   course?: string;              // "Curso" (cuando se atiende en un curso / capacitación)
   address?: string;

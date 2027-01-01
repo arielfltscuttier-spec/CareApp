@@ -20,7 +20,7 @@ import type { IntakeAnswers, IntakeRecord } from './data/intake';
 import { QuickPatientPicker } from './components/QuickPatientPicker';
 import { ReactivateModal, reactivateList } from './components/ReactivateModal';
 import { photoTarget, setPhotoTarget } from './services/phonePhoto';
-import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
+import { LoginScreen, UnlockScreen, PlaceEditor, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
 import { IdleLock } from './components/IdleLock';
 import { ClinicalApp } from './components/ClinicalApp';
@@ -64,7 +64,6 @@ import { timeStr } from './utils/format';
 import { backfillPatient } from './utils/episodes';
 
 const SS_WORKPLACE = 'careapp_workplace_today';
-const LS_LETTERHEAD = 'medigestion_letterhead';
 type Entry = 'login' | 'unlock' | 'workplace' | 'app';
 
 function readWorkplace(): string | null {
@@ -224,6 +223,7 @@ function DoctorApp() {
   const [saveState, setSaveState] = useState<SaveState>({ state: 'idle' });
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
+  const [placeEdit, setPlaceEdit] = useState<string | null>(null);
   const [showResearch, setShowResearch] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
   const [askResearch, setAskResearch] = useState(false);
@@ -278,7 +278,10 @@ function DoctorApp() {
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
     window.addEventListener('careapp:open-settings', h);
-    return () => window.removeEventListener('careapp:open-settings', h);
+    // Completar el membrete de un lugar desde la vista previa de un documento.
+    const place = (e: Event) => setPlaceEdit((e as CustomEvent).detail);
+    window.addEventListener('careapp:edit-place', place);
+    return () => { window.removeEventListener('careapp:open-settings', h); window.removeEventListener('careapp:edit-place', place); };
   }, []);
   const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean; action?: 'dictate' | 'recipe' }>({ n: 0 });
   // Ficha previa: mandarla, llenarla en este equipo o revisar la que llegó por WhatsApp.
@@ -751,7 +754,6 @@ function DoctorApp() {
           onChoose={id => {
             try {
               sessionStorage.setItem(SS_WORKPLACE, id);
-              localStorage.setItem(LS_LETTERHEAD, id);
             } catch {
               /* ignorar */
             }
@@ -1179,6 +1181,8 @@ function DoctorApp() {
             }}
           />
         )}
+
+        {placeEdit && <PlaceEditor profile={settings} placeId={placeEdit} onSave={p => persist({ settings: p })} onClose={() => setPlaceEdit(null)} notify={notify} />}
 
         {showHelp && (
           <HelpModal name={settings.name} specialty={settings.specialty} notify={notify} onClose={() => setShowHelp(false)}

@@ -7,7 +7,7 @@ import type { SessionPackage } from '../types/packages';
 import { expiringLots } from '../types/packages';
 import { TouchUpSection } from './TouchUpSection';
 import { nextApplication, touchUpsOf } from '../utils/touchUps';
-import { isoDay } from '../config/practice';
+import { isoDay, todayWorkplace } from '../config/practice';
 import { FaceMap } from './FaceMap';
 import { BeforeAfter } from './BeforeAfter';
 import type { Attachment, Patient } from '../types/clinical';
@@ -74,7 +74,7 @@ function repeatRecord(p: Patient, prev: AestheticRecord): AestheticRecord {
 function newRecord(p: Patient, lang: AestheticLang): AestheticRecord {
   const now = new Date().toISOString();
   return {
-    id: uid('aes'), date: isoToday(), lang, address: p.origin || '', plan: [], payments: [], filler: [], toxin: [],
+    id: uid('aes'), date: isoToday(), placeId: todayWorkplace(), lang, address: p.origin || '', plan: [], payments: [], filler: [], toxin: [],
     anamnesis: anamnesisFromPatient(p), createdAt: now, editedAt: now,
   };
 }
@@ -194,6 +194,8 @@ export const AestheticPanel: React.FC<{ patient: Patient; allPatients?: Patient[
           subtitle={`${patient.fullName} · ${isoToDisplay(print.date)}`}
           onClose={() => setPrint(null)}
           document={<AestheticDocument patient={patient} profile={profile} rec={print} />}
+          place={{ placeId: print.placeId }}
+          onRememberPlace={placeId => { onSave((patient.aesthetic || []).map(x => (x.id === print.id ? { ...x, placeId, editedAt: new Date().toISOString() } : x))); setPrint({ ...print, placeId }); }}
           fileTitle={safeFileName(`Ficha_estetica_${patient.fullName}_${isoToDisplay(print.date)}`)}
           sendTo={{ name: patient.fullName, phone: patient.phone, what: 'la ficha de estética' }}
           extraActions={

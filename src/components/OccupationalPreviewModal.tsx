@@ -18,7 +18,8 @@ export const OccupationalPreviewModal: React.FC<{
   onClose: () => void;
   patient: Patient | null;
   evaluation: OccupationalEvaluation | null;
-}> = ({ isOpen, onClose, patient, evaluation }) => {
+  onRememberPlace?: (placeId: string) => void;
+}> = ({ isOpen, onClose, patient, evaluation, onRememberPlace }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<Tab>('completo');
   if (!isOpen || !patient || !evaluation) return null;
@@ -39,6 +40,8 @@ export const OccupationalPreviewModal: React.FC<{
       onTab={id => setTab(id as Tab)}
       onClose={onClose}
       document={doc}
+      place={{ placeId: evaluation.placeId }}
+      onRememberPlace={onRememberPlace}
       sendTo={{ name: patient.fullName, phone: patient.phone, what }}
       fileTitle={`${name}_${safeFileName(patient.fullName)}_${safeFileName(evaluation.date)}`}
     />
