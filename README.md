@@ -1,4 +1,4 @@
-# CareApp
+# Vitafolio
 
 App para médicos basada en MediGestión PRO 2.0 (que sigue funcionando aparte, sin cambios).
 Funciona en PC, tablet y celular (iOS y Android) desde el navegador, con los mismos datos en todos los equipos.
@@ -14,7 +14,7 @@ Funciona en PC, tablet y celular (iOS y Android) desde el navegador, con los mis
 - No hay base de datos propia ni servidor con datos de pacientes.
 
 Para pasar los pacientes desde MediGestión: en MediGestión, Configuración > "Descargar respaldo ahora";
-en CareApp, Configuración > "Restaurar o importar desde MediGestión" y elegir ese archivo.
+en Vitafolio, Configuración > "Restaurar o importar desde MediGestión" y elegir ese archivo.
 
 ## Desarrollo
 
@@ -38,7 +38,7 @@ El ID de cliente ya viene puesto en `src/services/googleAuth.ts`. Al publicar la
 
 Pasos de referencia, por si hay que rehacerlo:
 
-1. Entrar a https://console.cloud.google.com y crear un proyecto nuevo, por ejemplo "CareApp".
+1. Entrar a https://console.cloud.google.com y crear un proyecto nuevo, por ejemplo "Vitafolio".
 2. "APIs y servicios" > "Biblioteca": habilitar **Google Drive API**.
 3. "APIs y servicios" > "Pantalla de consentimiento de OAuth": tipo **Externo**, nombre de la app, correo de soporte.
    En "Permisos/Alcances" agregar `.../auth/drive.appdata` y `.../auth/userinfo.email`.

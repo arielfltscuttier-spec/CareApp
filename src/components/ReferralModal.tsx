@@ -4,6 +4,7 @@ import type { ClinicalDiagnosis, Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
 import { doctorSpecialties } from '../config/specialties';
 import { DocumentModal } from './DocumentModal';
+import type { PlaceRef } from '../config/letterhead';
 import { ReferralDocument, ReferralPanel } from './PatientPapers';
 import type { ReferralChoice } from './PatientPapers';
 import { REFERRAL_TARGETS, referralTargetsFor } from '../data/referrals';
@@ -24,9 +25,12 @@ import type { ReferralContext } from '../data/referralSummary';
 export const ReferralModal: React.FC<{
   patient: Patient;
   context: ReferralContext;
+  /** Lugar de la consulta o de la internación (decide el membrete). */
+  place: PlaceRef;
+  onRememberPlace?: (placeId: string) => void;
   onClose: () => void;
   notify?: (m: string, t?: 'info' | 'success' | 'error') => void;
-}> = ({ patient, context, onClose, notify }) => {
+}> = ({ patient, context, place, onRememberPlace, onClose, notify }) => {
   const profile = useDoctor();
   const targets = useMemo(() => referralTargetsFor(doctorSpecialties(profile)), [profile]);
   const firstTarget = targets[0]?.id || 'otra';
@@ -168,6 +172,8 @@ export const ReferralModal: React.FC<{
       subtitle={patient.fullName}
       onClose={onClose}
       document={<ReferralDocument patient={patient} profile={profile} choice={choice} />}
+      place={place}
+      onRememberPlace={onRememberPlace}
       sidePanel={panel}
       fileTitle={`${label} - ${patient.fullName}`}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: label }}

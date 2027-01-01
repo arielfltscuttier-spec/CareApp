@@ -1,4 +1,4 @@
-// Licencias de CareApp: prueba gratis, cuenta paga y de por vida.
+// Licencias de Vitafolio: prueba gratis, cuenta paga y de por vida.
 // Se guarda una ficha por Gmail en Cloudflare KV (enlace "LICENSES"). Sin KV la app queda abierta como antes.
 // Variables (Cloudflare > Settings > Variables and secrets):
 //   LIFETIME_EMAILS  Gmail con licencia de por vida (separados por coma)

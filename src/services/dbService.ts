@@ -238,7 +238,7 @@ const isBlank = (v: any) =>
   v == null || v === '' || v === 0 || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
 
 /**
- * Importa un respaldo .json (de CareApp o de MediGestión) UNIÉNDOLO con lo que ya hay en este equipo.
+ * Importa un respaldo .json (de Vitafolio o de MediGestión) UNIÉNDOLO con lo que ya hay en este equipo.
  * Nunca borra pacientes: los nuevos se agregan y los que ya estaban se completan (consultas, internaciones,
  * etc. se suman por id). Así, pasar un respaldo de la PC al celular no hace perder lo cargado en el celular.
  */
@@ -313,7 +313,7 @@ export async function downloadBackup(): Promise<void> {
   const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `CareApp_respaldo_${dateStamp()}.json`;
+  a.download = `Vitafolio_respaldo_${dateStamp()}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();

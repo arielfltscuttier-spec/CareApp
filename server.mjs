@@ -1,4 +1,4 @@
-// CareApp — servidor local (solo Node.js, sin dependencias externas)
+// Vitafolio — servidor local (solo Node.js, sin dependencias externas)
 //
 // - Muestra la app compilada (dist/) y pasa los pedidos de IA a Gemini con la clave de esta PC.
 // - No guarda pacientes: los datos están en el navegador y en el Google Drive del médico.
@@ -7,7 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAi, cleanMedia } from './ai-core.mjs';
+import { createAi, cleanMedia, aiErrorMessage, validStructured } from './ai-core.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -143,7 +143,7 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 200, { success: true, analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);
-      return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
+      return sendJson(res, 502, { success: false, error: aiErrorMessage(e) });
     }
   }
 
@@ -154,13 +154,13 @@ async function handleApi(req, res, pathname) {
     }
     const body = await readBody(req);
     const media = cleanMedia(body?.media);
-    if (!body || typeof body.prompt !== 'string' || !body.schema || body.prompt.length > 60000 || !media) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
+    if (!validStructured(body) || !media) return sendJson(res, 400, { success: false, error: 'Pedido inválido.' });
     try {
-      const { analysis, model } = await callGemini(body, { prompt: body.prompt, schema: body.schema, raw: true, media });
+      const { analysis, model } = await callGemini(body, { prompt: body.prompt, system: body.system, schema: body.schema, raw: true, media });
       return sendJson(res, 200, { success: true, data: analysis, source: model });
     } catch (e) {
       console.warn('Fallo de la IA:', e.message);
-      return sendJson(res, 502, { success: false, error: `No se pudo obtener respuesta de la IA. ${e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message}` });
+      return sendJson(res, 502, { success: false, error: aiErrorMessage(e) });
     }
   }
 
@@ -228,7 +228,7 @@ const server = http.createServer(async (req, res) => {
 
 server.on('error', err => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`\n✖ El puerto ${PORT} ya está en uso. Probablemente CareApp ya está abierto en otra ventana negra.`);
+    console.error(`\n✖ El puerto ${PORT} ya está en uso. Probablemente Vitafolio ya está abierto en otra ventana negra.`);
     console.error('  Abra http://localhost:' + PORT + ' en el navegador, o cierre la otra ventana e intente de nuevo.\n');
   } else {
     console.error(err);
@@ -238,7 +238,7 @@ server.on('error', err => {
 
 server.listen(PORT, HOST, () => {
   console.log('==============================================');
-  console.log(' CareApp funcionando');
+  console.log(' Vitafolio funcionando');
   console.log(` Abra en el navegador:  http://localhost:${PORT}`);
   console.log(` IA clínica:            ${GEMINI_KEY_VALID ? 'activada (' + GEMINI_MODEL + ')' : 'no configurada (opcional)'}`);
   if (!['127.0.0.1', 'localhost', '::1'].includes(HOST)) {

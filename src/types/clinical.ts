@@ -24,6 +24,21 @@ export interface StructuredAntecedent {
   dxDate?: string; // dd/mm/aaaa: fecha en que se hizo el diagnóstico (se completa solo al guardar la consulta)
   adherence?: '' | 'Regular' | 'Irregular'; // ¿cumple regularmente el tratamiento?
   chronic?: boolean; // el médico lo marcó como crónico (true) o agudo (false); sin marcar = según el código CIE-10
+  status?: import('../data/problemStatus').ProblemStatus; // estado; sin dato = se deduce (registros viejos)
+  auto?: boolean;       // el estado lo puso el programa: se recalcula con las hojas hasta que el médico lo confirme
+  statusAt?: string;    // cuándo lo decidió el médico
+  resolvedDate?: string; // dd/mm/aaaa
+  sources?: ProblemSource[]; // hojas donde figura
+}
+
+export type SourceKind = 'consulta' | 'ingreso' | 'evolucion' | 'alta' | 'preoperatorio' | 'laboral';
+/** Hoja de la ficha donde figura un problema. */
+export interface ProblemSource {
+  kind: SourceKind;
+  id: string;      // consulta, internación o evaluación
+  date: string;    // dd/mm/aaaa
+  resolved?: boolean; // esa hoja lo da por resuelto
+  gone?: boolean;  // la hoja se borró o ya no lo menciona (se guarda para que el médico decida)
 }
 
 export interface Medication {
@@ -128,6 +143,7 @@ export interface Patient {
   homeLog?: import('../data/homePlan').HomeLogEntry[]; // lo que el paciente anotó en su casa (presión, azúcar, remedios tomados…)
   programs?: { on?: string[]; off?: string[] }; // seguimientos agregados o quitados a mano
   antecedentsBackfilled?: boolean; // ya se pasaron los diagnósticos anteriores a la lista de antecedentes
+  problemSync?: string[]; // diagnósticos de las hojas que ya se pasaron a antecedentes (para no repetirlos ni traer de vuelta lo que el médico quitó)
   createdAt?: string;
   updatedAt?: string;
   contactedAt?: string; // aaaa-mm-dd: se le escribió para que vuelva ("Pacientes para reactivar")

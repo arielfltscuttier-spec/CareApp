@@ -7,8 +7,10 @@ import { logAccess } from '../services/accessLog';
 import { PrintPortal } from './PrintPortal';
 import { printWithTitle } from '../utils/format';
 import { LetterheadContext, useDoctor } from '../config/doctor';
-
-const LH_KEY = 'medigestion_letterhead';
+import { PERSONAL_PLACE } from '../config/practice';
+import { letterheadGaps, resolveLetterhead, type PlaceRef } from '../config/letterhead';
+import { markLongSheets } from '../services/printLayout';
+import { LetterheadBar } from './LetterheadBar';
 
 export interface DocTab {
   id: string;
@@ -28,8 +30,10 @@ interface DocumentModalProps {
   accent?: 'teal' | 'amber';
   /** false = el documento tiene su propio encabezado y no admite cambiar de membrete. */
   letterheads?: boolean;
-  /** Membrete sugerido al abrir (id). Si no se indica se recuerda el último usado. */
-  defaultLetterhead?: string;
+  /** Lugar de donde sale el documento: decide el membrete. Sin este dato sale con el personal y se avisa. */
+  place?: PlaceRef;
+  /** Guarda en el registro (internación, ficha…) el membrete que eligió el médico. */
+  onRememberPlace?: (placeId: string) => void;
   /** Formulario al costado de la vista previa (no se imprime). */
   sidePanel?: React.ReactNode;
   /** Paciente a quien enviar el documento por WhatsApp (activa el botón "Enviar por WhatsApp"). */
@@ -50,23 +54,33 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   extraActions,
   accent = 'teal',
   letterheads = true,
-  defaultLetterhead,
+  place,
+  onRememberPlace,
   sidePanel,
   sendTo,
   onSaveToChart,
 }) => {
   const profile = useDoctor();
-  const [lhId, setLhId] = useState<string>(() => {
-    if (defaultLetterhead) return defaultLetterhead;
-    try { return localStorage.getItem(LH_KEY) || 'personal'; } catch { return 'personal'; }
-  });
   const lhList = profile.letterheads || [];
+  const resolved = resolveLetterhead(profile, place);
+  // Lo elegido a mano vale solo mientras esta ventana está abierta: nunca pasa a otro documento.
+  const [picked, setPicked] = useState<string | null>(null);
+  const manual = picked !== null && (picked === PERSONAL_PLACE || lhList.some(l => l.id === picked)) && !(picked === resolved.id && resolved.status === 'lugar');
+  const lhId = manual ? picked! : resolved.id;
   const lh = letterheads ? lhList.find(l => l.id === lhId) || null : null;
-  const chooseLh = (id: string) => {
-    setLhId(id);
-    try { localStorage.setItem(LH_KEY, id); } catch { /* ignorar */ }
-  };
+  const blocked = letterheadGaps(lh).blank;
   const previewRef = useRef<HTMLDivElement>(null);
+  // Hojas de más de una página: se marcan para que el membrete se repita al imprimir.
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const el = previewRef.current;
+    if (!el) return;
+    const mark = () => setLong(markLongSheets(el, document.getElementById('print-root')));
+    mark();
+    const ro = new ResizeObserver(mark);
+    el.querySelectorAll('.doc-sheet, .doc-body > *').forEach(x => ro.observe(x));
+    return () => ro.disconnect();
+  });
   const [send, setSend] = useState<{ phone: string; text: string } | null>(null);
   const [busy, setBusy] = useState<'' | 'pdf' | 'wa' | 'file' | 'chart'>('');
   /** Celular: el enlace ya está listo; falta tocar "Abrir el chat" (el teléfono solo abre WhatsApp desde un toque). */
@@ -152,7 +166,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const tabActive = accent === 'amber' ? 'text-amber-700 border-amber-600' : 'text-teal-700 border-teal-600';
 
   return (
-    <div className="fixed inset-0 bg-slate-950/75 flex justify-center items-center z-50 p-2 md:p-4 print:hidden">
+    <div data-documento className="fixed inset-0 bg-slate-950/75 flex justify-center items-center z-50 p-2 md:p-4 print:hidden">
       <div className={'bg-white rounded-2xl w-full shadow-2xl flex flex-col max-h-[95vh] overflow-hidden ' + (sidePanel ? 'max-w-[1300px]' : 'max-w-[1000px]')}>
         <div className="bg-slate-900 text-white p-4 px-6 flex justify-between items-center">
           <div>
@@ -179,6 +193,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             ))}
           </div>
         ) : null}
+
+        {letterheads ? <LetterheadBar profile={profile} resolved={resolved} written={place?.placeName} value={lhId} manual={manual} long={long} onChoose={setPicked} onRemember={onRememberPlace} /> : null}
 
         {sidePanel ? (
           <div className="flex-1 min-h-0 flex flex-col md:flex-row">
@@ -212,17 +228,17 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </a>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button onClick={doSend} disabled={!!busy} data-testid="enviar-enlace" className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                <button onClick={doSend} disabled={!!busy || blocked} data-testid="enviar-enlace" className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
                   {busy === 'wa' ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />} {busy === 'wa' ? 'Preparando el documento…' : 'Enviar al chat del paciente (recomendado)'}
                 </button>
-                <button onClick={doSendFile} disabled={!!busy} data-testid="enviar-archivo" className="bg-white hover:bg-green-100 disabled:opacity-60 text-green-800 border border-green-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                <button onClick={doSendFile} disabled={!!busy || blocked} data-testid="enviar-archivo" className="bg-white hover:bg-green-100 disabled:opacity-60 text-green-800 border border-green-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
                   {busy === 'file' ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={15} />} Mandar el archivo PDF
                 </button>
               </div>
             )}
             <ul className="text-[11px] text-slate-600 list-disc pl-4 space-y-0.5">
               <li>{'Recomendado: se abre directo el chat del paciente con el mensaje y un enlace al documento. Solo hay que pulsar enviar.'}</li>
-              <li>{'El PDF queda guardado en su Google Drive, carpeta "CareApp - Documentos enviados". Si lo borra de ahí, el enlace deja de funcionar.'}</li>
+              <li>{'El PDF queda guardado en su Google Drive, carpeta "Documentos enviados". Si lo borra de ahí, el enlace deja de funcionar.'}</li>
               <li>{touch
                 ? 'Mandar el archivo PDF: se abre "Compartir"; elija WhatsApp y el contacto del paciente. El mensaje queda copiado para pegarlo.'
                 : 'Mandar el archivo PDF: se descarga el PDF y se abre el chat; después arrastre el PDF al chat.'}</li>
@@ -237,28 +253,17 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             Para imprimir pulse “Imprimir”. Para tener el archivo use <b>“Descargar PDF”</b>{sendTo ? <> o mándelo directo con <b>“Enviar por WhatsApp”</b></> : null}.
           </p>
           <div className="flex items-center gap-2 flex-wrap">
-            {letterheads && lhList.length > 0 ? (
-              <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                Membrete:
-                <select value={lh ? lh.id : 'personal'} onChange={e => chooseLh(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold">
-                  <option value="personal">Personal ({profile.name})</option>
-                  {lhList.map(l => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
             {extraActions}
             {onSaveToChart ? (
-              <button onClick={() => void saveChart()} disabled={!!busy} className="bg-teal-50 hover:bg-teal-100 disabled:opacity-60 text-teal-800 border border-teal-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Guarda este documento en PDF dentro de la ficha del paciente" data-testid="guardar-en-ficha">
+              <button onClick={() => void saveChart()} disabled={!!busy || blocked} className="bg-teal-50 hover:bg-teal-100 disabled:opacity-60 text-teal-800 border border-teal-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Guarda este documento en PDF dentro de la ficha del paciente" data-testid="guardar-en-ficha">
                 {busy === 'chart' ? <Loader2 size={15} className="animate-spin" /> : <FolderDown size={15} />} Guardar en la ficha
               </button>
             ) : null}
-            <button onClick={downloadPdf} disabled={!!busy} className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Descarga el documento como archivo PDF">
+            <button onClick={downloadPdf} disabled={!!busy || blocked} className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Descarga el documento como archivo PDF">
               {busy === 'pdf' ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Descargar PDF
             </button>
             {sendTo ? (
-              <button onClick={() => { setSendMsg(''); setSend(send ? null : { phone: sendTo.phone || '', text: defaultText() }); }} className="bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Envía este documento en PDF por WhatsApp">
+              <button onClick={() => { setSendMsg(''); setSend(send ? null : { phone: sendTo.phone || '', text: defaultText() }); }} disabled={blocked} className="bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="Envía este documento en PDF por WhatsApp">
                 <MessageCircle size={15} /> Enviar por WhatsApp
               </button>
             ) : null}
@@ -267,7 +272,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             </button>
             <button
               onClick={() => { logAccess('Imprimió', { patient: sendTo?.name, detail: fileTitle }); printWithTitle(fileTitle); }}
-              className={`${primary} text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5`}
+              disabled={blocked}
+              className={`${primary} disabled:opacity-60 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5`}
             >
               <Printer size={15} /> Imprimir
             </button>

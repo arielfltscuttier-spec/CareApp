@@ -2,9 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { ClipboardList, Check, Loader2, Sparkles } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { displayToIso } from '../data/labs';
+import { hasClinicalData } from '../utils/problems';
 import { buildPatientDossier } from '../utils/aiDossier';
-import { askStructured, engineInfo, loadAiPrefs } from '../services/aiEngines';
-import { readerEngine } from '../services/labReader';
+import { DATA_RULE, askStructured, engineFor, engineInfo, loadAiPrefs } from '../services/aiEngines';
 import { patientAgeLabel } from '../types/clinical';
 
 type Notify = (m: string, t?: 'info' | 'success' | 'error') => void;
@@ -80,22 +80,22 @@ export const PatientInsights: React.FC<{ patient: Patient; notify: Notify }> = (
     try { return JSON.parse(sessionStorage.getItem(cacheKey) || 'null'); } catch { return null; }
   });
   const [busy, setBusy] = useState(false);
-  const engine = readerEngine();
-  const hasData = (patient.history || []).length > 0 || (patient.labResults || []).length > 0;
+  const engine = engineFor('clinico');
+  const hasData = hasClinicalData(patient);
 
   const run = async () => {
     if (!engine) return notify('Para el resumen hace falta una IA. Elíjala en Configuración > Motor de IA.', 'error');
     setBusy(true);
     try {
       const age = patientAgeLabel(patient);
-      const prompt = `Sos un asistente de un médico. Con la ficha de abajo, hacé un resumen para leer en 20 segundos antes de atender.
-- "bullets": 3 a 6 puntos de máximo 15 palabras: problemas activos, tratamiento actual, último control y cómo vienen los valores clave.
+      const system = `Sos un asistente de un médico. Con la ficha que trae el mensaje del usuario, hacé un resumen para leer en 20 segundos antes de atender.
+- "bullets": 3 a 6 puntos de máximo 15 palabras: problemas activos, si está internado (motivo y evolución), tratamiento actual, último control y cómo vienen los valores clave.
 - "watch": 0 a 4 puntos de máximo 15 palabras con lo que conviene revisar hoy (valores fuera de meta, controles atrasados, estudios pedidos sin resultado, interacciones).
+Los episodios agudos, lo resuelto y lo que figura «por confirmar» NO son problemas activos: no los presentes como tales. Los datos laborales van aparte. Los remedios marcados para revisar antes de una cirugía no son medicación habitual.
 No expliques enfermedades. No inventes nada que no esté en la ficha. En español.
-
-Paciente${age ? ` de ${age} años` : ''}.
-${buildPatientDossier(patient)}`;
-      const r = await askStructured(engine, prompt, SCHEMA, 'resumen_paciente', loadAiPrefs());
+${DATA_RULE}`;
+      const user = `Paciente${age ? ` de ${age} años` : ''}.\n${buildPatientDossier(patient)}`;
+      const r = await askStructured(engine, { system, user }, SCHEMA, 'resumen_paciente', loadAiPrefs());
       const v = { bullets: (r.data?.bullets || []).map(String).slice(0, 6), watch: (r.data?.watch || []).map(String).slice(0, 4), source: r.source };
       setSum(v);
       try { sessionStorage.setItem(cacheKey, JSON.stringify(v)); } catch { /* sin espacio */ }

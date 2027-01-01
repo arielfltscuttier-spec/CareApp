@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ClinicalDiagnosis, Medication, Patient } from '../types/clinical';
-import { doseHours, doseSlots, homeTasks, planGoalsText, planMeds } from '../data/homePlan';
+import { doseHours, doseSlots, homeTasks, planEnded, planGoalsDate, planGoalsText, planMeds } from '../data/homePlan';
 import type { PlanConsult } from '../data/homePlan';
 import type { DoctorProfile } from '../config/doctor';
 import { useDoctor } from '../config/doctor';
@@ -10,11 +10,13 @@ import { clinicalSummary, currentPlan } from '../data/clinicalSummary';
 import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { posology } from './documents/ClinicalDocument';
 import { DocumentModal } from './DocumentModal';
+import { todayRef } from '../config/letterhead';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, refText, shortDate, aStage, gStage } from '../data/labs';
 import type { LabColumn } from '../data/labs';
 import { activePrograms, checkStatuses, contextFor, followupsOf } from '../data/programs';
 import { latestPregnancy, gestationalDays } from '../data/specialtyForms';
-import { dxKey } from '../utils/episodes';
+import { antStatus } from '../data/problemStatus';
+import { dxKey, isStandingAntecedent } from '../utils/episodes';
 import { VACCINES_BR, VACCINES_PY, MILESTONES, ageMonths } from '../data/vaccines';
 import { REFERRAL_TARGETS, referralTargetsFor } from '../data/referrals';
 import type { ReferralTarget } from '../data/referrals';
@@ -141,6 +143,7 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
   const next = upcoming(p);
   if (consult?.nextVisit && !next.some(n => n.what === 'Próxima consulta')) next.unshift({ what: 'Próxima consulta', when: shortDate(consult.nextVisit), late: false });
   const indications = planGoalsText(p, consult);
+  const goalsDate = planGoalsDate(p, consult);
   const metab = isMetabolicPatient(p, consult);
   return (
     <>
@@ -164,6 +167,7 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
 
       {indications ? (<>
         <div className="doc-h">Lo que tengo que hacer</div>
+        {goalsDate && goalsDate !== todayStr() ? <p className="doc-small">{`Indicado el ${goalsDate}`}</p> : null}
         <p className="doc-text" style={{ whiteSpace: 'pre-line' }}>{indications}</p>
       </>) : null}
 
@@ -257,8 +261,8 @@ export const ReferralDocument: React.FC<{ patient: Patient; profile: DoctorProfi
   // Remedios: los de la última receta; si hoy no se recetó nada, los de la receta anterior o los tratamientos de sus antecedentes.
   let meds = currentMeds(p);
   if (!meds.length) meds = ([...(p.history || [])].sort((a, b) => Number(b.id) - Number(a.id)).find(h => (h.medications || []).some(m => m.drug))?.medications || []).filter(m => m.drug);
-  const antMeds = (p.structuredAntecedents || []).filter(a => a.treatment && a.medication).map(a => a.medication!.trim());
-  const ant = (p.structuredAntecedents || []).map(x => x.name).join(', ') || p.antecedents || '';
+  const antMeds = (p.structuredAntecedents || []).filter(a => isStandingAntecedent(a) && a.treatment && a.medication).map(a => a.medication!.trim());
+  const ant = (p.structuredAntecedents || []).filter(isStandingAntecedent).map(x => x.name).join(', ') || p.antecedents || '';
   const dx = diagnosesOf(p);
   const adm = (p.admissions || []).filter(x => x.status === 'active').at(-1);
   const admTxt = adm ? `Internado/a desde el ${adm.date}${adm.sanatorium ? ` en ${adm.sanatorium}` : ''}${adm.room ? ` (${adm.room})` : ''}${adm.reason ? ` por ${adm.reason}` : ''}${adm.diagnoses?.length ? `. Diagnósticos de ingreso: ${adm.diagnoses.join('; ')}` : ''}.` : '';
@@ -754,6 +758,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const first: PaperId[] = [...(mine.includes('gineco') ? ['embarazo' as PaperId] : []), ...(mine.includes('cardio') ? ['presion' as PaperId] : []), ...(mine.includes('pediatria') ? ['vacunas' as PaperId] : [])];
   const base = papersFor(patient);
   const ids: PaperId[] = ['resumen', ...first.filter(id => base.includes(id)), ...base.filter(id => !first.includes(id))];
+  const toConfirm = (patient.structuredAntecedents || []).filter(a => antStatus(a) === 'pendiente');
   const autoText = useMemo(() => clinicalSummary(patient, consult), [patient, consult]);
   const [edited, setEdited] = useState<string | null>(null);
   const summary = edited ?? autoText;
@@ -761,6 +766,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
   const [withRx, setWithRx] = useState(true);
   const tabs = ids.map(id => ({ id, label: PAPER_LABEL[id] }));
   const [tab, setTab] = useState<PaperId>(initialTab && ids.includes(initialTab) ? initialTab : initialTab === 'derivacion' ? 'derivacion' : ids[0]);
+  const ended = tab === 'plan' || tab === 'remedios' || tab === 'metas' ? planEnded(patient, consult) : [];
   const P = { patient, profile };
   const doc = tab === 'resumen' ? <ClinicalSummaryDocument {...P} consult={consult} text={summary} withRx={withRx} />
     : tab === 'plan' ? <HealthPlanDocument {...P} consult={consult} />
@@ -785,14 +791,22 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
       activeTab={tab}
       onTab={id => setTab(id as PaperId)}
       document={doc}
+      place={consult?.placeId ? { placeId: consult.placeId } : todayRef()}
       sidePanel={tab === 'derivacion' ? <ReferralPanel choice={choice} setChoice={setChoice} targets={targets} />
         : tab === 'resumen' ? (
           <div className="space-y-3 text-sm" data-testid="panel-resumen">
             <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Texto del resumen</span>
               <textarea rows={14} className="w-full border border-slate-300 rounded-lg px-2 py-2 bg-white" value={summary} onChange={e => setEdited(e.target.value)} /></label>
             <p className="text-xs text-slate-500">Sale de la ficha. Revíselo y corríjalo antes de enviarlo: los cambios valen solo para este envío.</p>
+            {toConfirm.length > 0 && <p className="text-xs text-amber-900 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-2.5 py-2" data-testid="resumen-no-incluye"><b>No incluye lo que falta confirmar:</b> {toConfirm.map(a => a.name).join('; ')}</p>}
             {edited !== null ? <button type="button" className="text-xs font-bold text-blue-700 underline" onClick={() => setEdited(null)}>Volver al texto de la ficha</button> : null}
             {hasRx ? <label className="flex items-center gap-2 font-semibold"><input type="checkbox" className="h-4 w-4" checked={withRx} onChange={e => setWithRx(e.target.checked)} /> <span>Agregar la receta</span></label> : null}
+          </div>
+        ) : ended.length ? (
+          <div className="text-sm text-amber-900 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-3 py-2.5 space-y-1" data-testid="recetas-terminadas">
+            <b>No incluye recetas que ya terminaron</b>
+            <ul className="list-disc ml-4">{ended.map((e, i) => <li key={i}>{[e.med.drug, e.med.conc].filter(Boolean).join(' ')} ({e.date})</li>)}</ul>
+            <p className="text-xs">Si todavía lo toma, recételo en la consulta de hoy o anótelo como tratamiento en sus antecedentes.</p>
           </div>
         ) : undefined}
       fileTitle={`${label} - ${patient.fullName}`}

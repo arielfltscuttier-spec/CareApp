@@ -1,5 +1,5 @@
 /**
- * "Foto con el celular": la PC muestra un código QR con la dirección de CareApp y el paciente
+ * "Foto con el celular": la PC muestra un código QR con la dirección de Vitafolio y el paciente
  * (#foto=<id>, después del # para que no viaje a ningún servidor). El celular lo abre, saca la foto,
  * la guarda en la ficha y la sube al Drive del médico; la PC la ve en unos segundos.
  */

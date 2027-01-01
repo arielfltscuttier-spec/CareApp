@@ -9,7 +9,7 @@ import {
   getAllRecords, getMeta, getRevision, isPatientKey, markSynced, setMeta, writeRecords, RecordKey, StoredRecord,
 } from './localStore';
 import { loadDb, DbSnapshot, isAgendaKey, isLogKey, isExpenseKey, isAiKey } from './dbService';
-import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail } from './googleAuth';
+import { fetchEmail, forgetToken, getAccessToken, NeedsLoginError, savedEmail, setSavedEmail } from './googleAuth';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -194,6 +194,7 @@ export class DriveSync<B> {
   private listeners = new Set<(s: SyncStatus) => void>();
   private running: Promise<void> | null = null;
   private again = false;
+  private checkedToken = ''; // permiso de Google del que ya se comprobó la cuenta
 
   constructor(private hooks: SyncHooks<B>) {}
 
@@ -288,13 +289,17 @@ export class DriveSync<B> {
     }
     let email = knownEmail;
     try {
-      if (!email || interactive) email = await fetchEmail(token);
       const account = await getMeta<string>('account');
+      // Cada permiso nuevo se comprueba una vez: en el celular se puede volver de Google con otra cuenta.
+      if (!email || interactive || token !== this.checkedToken) email = await fetchEmail(token, !account);
       if (account && account !== email) {
+        forgetToken();
         throw new AccountMismatchError(
           `Los datos de este equipo pertenecen a ${account}. Entre con esa cuenta de Google (está conectada ${email}).`
         );
       }
+      this.checkedToken = token;
+      if (account && email !== knownEmail) setSavedEmail(email); // el celular pudo haber borrado el correo recordado
       this.set({ state: 'syncing', email });
       const work = () => this.exchange(token);
       const locks = (navigator as any).locks;

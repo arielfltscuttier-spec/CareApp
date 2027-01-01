@@ -1,4 +1,4 @@
-/** Mensajes al administrador de CareApp: consultas, mejoras y quejas (servidor: feedback-core.mjs). */
+/** Mensajes al administrador de Vitafolio: consultas, mejoras y quejas (servidor: feedback-core.mjs). */
 import { getAccessToken, hasValidToken } from './googleAuth';
 
 export type FeedbackKind = 'mejora' | 'queja' | 'consulta';

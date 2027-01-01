@@ -167,7 +167,7 @@ const LabReports: React.FC<{ patient: Patient; notify: Notify }> = ({ patient, n
     .sort((a, b) => b.date.localeCompare(a.date));
   if (!list.length) return null;
   const open = async (id: string) => {
-    try { const b = await getFile(id, patient.id); window.open(URL.createObjectURL(b), '_blank'); }
+    try { const b = await getFile(id, patient.id); window.open(URL.createObjectURL(b.type ? b : new Blob([b], { type: 'application/pdf' })), '_blank'); }
     catch (e: any) { notify(e?.message || 'No se pudo abrir el archivo.', 'error'); }
   };
   return (

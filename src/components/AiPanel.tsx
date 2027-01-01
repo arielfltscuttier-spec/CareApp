@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { logAccess } from '../services/accessLog';
-import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus, ExternalLink, Settings } from 'lucide-react';
-import { askEngine, defaultInAppEngine, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
+import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus, Settings } from 'lucide-react';
+import { askEngine, clinicalEngines, engineFor, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
 import type { EngineId } from '../services/aiEngines';
+import { AiWebButtons } from './MedicalAis';
 
 export interface AiState { loading: boolean; analysis: any | null; source?: string; error?: string }
 
@@ -12,7 +13,7 @@ export interface AiMed { drug: string; conc: string; presentation: string; qty: 
  *  Solo viaja sexo, edad y el texto clínico (sin nombre, C.I. ni teléfono). */
 export async function runClinicalAi(mode: 'consult' | 'admission', patient: { gender: string; age: string }, dossier: string, engine?: EngineId): Promise<AiState> {
   logAccess('Consultó a la IA (caso sin nombre ni C.I.)', { detail: engine || '' });
-  const id = engine || defaultInAppEngine();
+  const id = engine || engineFor('clinico');
   if (!id) return { loading: false, analysis: null, error: 'No hay una IA que responda dentro de la ficha. En Configuración > Motor de IA elija Gemini, Claude o ChatGPT y pegue su clave.' };
   try {
     const r = await askEngine(id, mode, patient, dossier);
@@ -85,23 +86,10 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
     window.addEventListener('careapp:ai-prefs', h);
     return () => window.removeEventListener('careapp:ai-prefs', h);
   }, []);
-  const inApp = prefs.selected.filter(id => runsInApp(id, prefs));
+  const inApp = clinicalEngines(prefs);
   const onWeb = externalCase ? prefs.selected.filter(id => !runsInApp(id, prefs) && engineInfo(id)?.web) : [];
   const [lastEngine, setLastEngine] = useState<EngineId | null>(null);
   const run = (id: EngineId) => { setLastEngine(id); onRun(id); };
-  const openWeb = async (id: EngineId) => {
-    const info = engineInfo(id);
-    const text = externalCase?.();
-    if (!info?.web || !text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      notify?.(`Caso copiado sin nombre ni C.I. Pegue el texto en ${info.name} (Ctrl+V).`, 'success');
-    } catch {
-      notify?.('No se pudo copiar el caso al portapapeles.', 'error');
-    }
-    window.open(info.web, '_blank', 'noopener');
-  };
-
   const SusRow = (x: any, i: number, p: string) => (
     <div key={p + i} className="border rounded-lg p-2 mt-1 flex justify-between gap-2 bg-white">
       <div className="text-xs"><b>{x.diagnosis}</b> {x.cie10 && <span className="font-mono text-slate-500">({x.cie10})</span>}
@@ -127,17 +115,7 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
           ))}
         </div>
       )}
-      {onWeb.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-slate-600">Llevar el caso a:</span>
-          {onWeb.map(id => (
-            <button key={id} type="button" onClick={() => openWeb(id)}
-              className="px-2.5 py-1 rounded-lg border border-violet-200 text-violet-800 font-semibold hover:bg-violet-50 flex items-center gap-1">
-              {engineInfo(id)?.name} <ExternalLink size={11} />
-            </button>
-          ))}
-        </div>
-      )}
+      {externalCase && onWeb.length > 0 && <AiWebButtons ids={onWeb} externalCase={externalCase} notify={notify} />}
       {inApp.length === 0 && onWeb.length === 0 && (
         <div className="text-xs bg-slate-50 border rounded-lg px-3 py-2 text-slate-600">
           No tiene ninguna IA elegida para esta pantalla. <button type="button" onClick={openAiSettings} className="font-bold text-violet-700 underline">Elegir IA</button>

@@ -2,9 +2,9 @@
 export interface HelpTopic { q: string; a: string[] }
 
 export const HELP_TOPICS: HelpTopic[] = [
-  { q: '¿Cómo pongo CareApp como una app en mi celular?', a: [
-    'Android: abra CareApp en Chrome, toque los tres puntos y elija "Agregar a la pantalla de inicio" o "Instalar app".',
-    'iPhone: abra CareApp en Safari, toque el botón Compartir y elija "Agregar a inicio".',
+  { q: '¿Cómo pongo Vitafolio como una app en mi celular?', a: [
+    'Android: abra Vitafolio en Chrome, toque los tres puntos y elija "Agregar a la pantalla de inicio" o "Instalar app".',
+    'iPhone: abra Vitafolio en Safari, toque el botón Compartir y elija "Agregar a inicio".',
   ] },
   { q: '¿Cómo veo mis pacientes en otro equipo?', a: [
     'Entre en el otro equipo con el mismo Gmail.',
@@ -38,7 +38,9 @@ export const HELP_TOPICS: HelpTopic[] = [
   ] },
   { q: '¿Cómo elijo qué IA usar?', a: [
     'Toque Configuración y después "Motor de IA".',
-    'Puede marcar varias. Si una falla, CareApp prueba con la siguiente que responde dentro de la ficha.',
+    'Elija una IA para cada tarea: audio, lectura de análisis, y diagnósticos y sugerencias.',
+    'Si no sabe cuál, toque "Configurar por mí": abre la página de la clave y usted solo la pega.',
+    'Cada IA se paga con la cuenta de usted en esa empresa, no con Vitafolio.',
     'Lo que dice la IA es una sugerencia: usted revisa y decide.',
   ] },
   { q: '¿Cómo hago una copia de respaldo?', a: [
@@ -47,6 +49,6 @@ export const HELP_TOPICS: HelpTopic[] = [
   ] },
   { q: 'No veo una novedad de la app, ¿qué hago?', a: [
     'Guarde lo que esté escribiendo.',
-    'Cierre CareApp del todo y vuelva a abrirla.',
+    'Cierre Vitafolio del todo y vuelva a abrirla.',
   ] },
 ];

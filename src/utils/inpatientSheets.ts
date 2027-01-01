@@ -7,7 +7,8 @@ import { admissionAfterEvolution, admissionDateLocked, evolutionDateProblem } fr
 import { newId } from '../components/HospitalShared';
 import { acceptDoubt, hasDoubt, joinList } from '../services/inpatientReader';
 import type { InpatientReading, ReadDischarge, ReadLab } from '../services/inpatientReader';
-import { antsFromRows, cleanDxName, dxNameOnly, findCie, medicationSummary, mergeAntecedents, rowFromAnt } from './episodes';
+import { antsFromRows, applyListEdit, applyTextEdit, mergeAntecedents, rowFromAnt } from './episodes';
+import { previousTo, reconcile } from './problems';
 import { dmyToIso, parseDmy, timeStr, todayStr } from './format';
 
 /**
@@ -76,25 +77,40 @@ const fieldsFrom = (o: unknown, defs: Def[]): SheetField[] => defs
   .map(([key, label, kind]) => ({ key, label, value: asText(getPath(o, key)).trim(), ...(kind === 'list' ? { list: true } : {}), ...(kind === 'long' ? { long: true } : {}) }))
   .filter(f => f.value);
 
-/** Historia de ingreso con los antecedentes de la ficha (son una sola lista, la del paciente). */
+/**
+ * Historia de ingreso con los antecedentes de la ficha (son una sola lista, la del paciente).
+ * Muestra lo activo y lo importante; los episodios, lo resuelto y lo pendiente se ven y deciden en la ficha.
+ */
 export function entryFor(p: Patient | undefined, a: Admission): AdmissionEntry {
-  const master = p?.structuredAntecedents || [];
+  const master = previousTo(p?.structuredAntecedents || [], a.id);
   const rows = master.map(x => rowFromAnt(x, newId()));
-  if (a.entry) return { ...a.entry, pathHistory: master.length ? rows : (a.entry.pathHistory || []) };
+  if (a.entry) return { ...a.entry, pathHistory: p?.structuredAntecedents?.length ? rows : (a.entry.pathHistory || []) };
   return { ...emptyEntry(), motive: a.reason, pathHistory: rows, pathOther: p?.antecedents || '', diagnoses: [...a.diagnoses] };
 }
 
-/** Registra el alta: los diagnósticos finales pasan a los antecedentes del paciente, con su fecha y tratamiento. */
-export function dischargePatient(p: Patient, admissionId: number | string, d: DischargeInfo): Patient {
-  const adm = (p.admissions || []).find(a => a.id === admissionId);
-  const names = (d.diagnoses.length ? d.diagnoses : adm?.diagnoses || []).map(cleanDxName).filter(Boolean);
-  const meds = medicationSummary(d.medications || []);
-  const adds = names.map(n => ({ code: findCie(n), name: dxNameOnly(n), time: '', treatment: !!meds, medication: meds, dxDate: adm?.date || d.date }));
-  return {
+/**
+ * Guarda la historia de ingreso. `opened`: la hoja como estaba al abrirla, para aplicar solo lo que el médico cambió
+ * y no borrar lo que entró a la ficha desde otra pantalla.
+ */
+export function saveEntryIn(p: Patient, admissionId: number | string, en: AdmissionEntry, opened: AdmissionEntry, extra: (a: Admission) => Partial<Admission> = () => ({})): Patient {
+  const current = p.structuredAntecedents || [];
+  const base = antsFromRows(opened.pathHistory || [], current);
+  return reconcile({
     ...p,
-    structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], adds),
+    structuredAntecedents: applyListEdit(current, base, antsFromRows(en.pathHistory, current)),
+    antecedents: applyTextEdit(p.antecedents, opened.pathOther, en.pathOther),
+    admissions: (p.admissions || []).map(a => (a.id === admissionId ? {
+      ...a, entry: en, reason: a.reason || en.motive, diagnoses: en.diagnoses.length ? en.diagnoses : a.diagnoses, editedAt: new Date().toISOString(), ...extra(a),
+    } : a)),
+  });
+}
+
+/** Registra el alta. Los diagnósticos finales llegan a los antecedentes con su estado: lo agudo y lo resuelto no queda como activo. */
+export function dischargePatient(p: Patient, admissionId: number | string, d: DischargeInfo): Patient {
+  return reconcile({
+    ...p,
     admissions: (p.admissions || []).map(a => (a.id === admissionId ? { ...a, status: 'discharged' as const, discharge: d, editedAt: new Date().toISOString() } : a)),
-  };
+  });
 }
 
 const evoKey = (e: Pick<Evolution, 'date' | 'time'>) => dmyToIso(e.date) + (e.time || '');
@@ -287,6 +303,8 @@ export function applySheets(c: Ctx, attachments: Attachment[] = []): Patient {
   let a: Admission = { ...c.admission, ...(c.isNew ? {} : { editedAt: now }) };
 
   for (const sh of of('admission')) a = applyFields(c, sh, a);
+  // Si la hoja trae otro sanatorio, el membrete anterior ya no vale: se vuelve a buscar por el nombre idéntico o se pregunta.
+  if (a.sanatorium !== c.admission.sanatorium) a = { ...a, placeId: undefined };
 
   for (const sh of of('entry')) {
     let en = applyFields(c, sh, entryFor(c.patient, c.admission), ['allergies']);
@@ -300,8 +318,8 @@ export function applySheets(c: Ctx, attachments: Attachment[] = []): Patient {
       return r?.treatment && !x.treatment ? { ...x, treatment: true, medication: r.medication } : x;
     });
     p.structuredAntecedents = mergeAntecedents(known, read);
-    en = { ...en, pathHistory: p.structuredAntecedents.map(x => rowFromAnt(x, newId())) };
-    p.antecedents = en.pathOther;
+    en = { ...en, pathHistory: previousTo(p.structuredAntecedents, a.id).map(x => rowFromAnt(x, newId())) };
+    p.antecedents = applyTextEdit(p.antecedents, entryFor(c.patient, c.admission).pathOther, en.pathOther);
     a = { ...a, entry: en, reason: a.reason || en.motive, diagnoses: a.diagnoses.length ? a.diagnoses : en.diagnoses };
   }
 
@@ -345,5 +363,5 @@ export function applySheets(c: Ctx, attachments: Attachment[] = []): Patient {
     if (read.length && mode !== 'keep') d = { ...d, medications: mode === 'add' ? joinList(base.medications, read) : read };
     p = dischargePatient(p, a.id, d);
   }
-  return p;
+  return reconcile(p);
 }
