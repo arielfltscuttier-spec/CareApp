@@ -27,7 +27,7 @@ export interface HomeLogEntry {
 }
 
 /** Lo que se usa de la consulta de hoy (puede ser el borrador sin guardar). */
-export type PlanConsult = Pick<Partial<ConsultationRecord>, 'medications' | 'goals' | 'nextVisit' | 'diagnoses'>;
+export type PlanConsult = Pick<Partial<ConsultationRecord>, 'medications' | 'goals' | 'nextVisit' | 'diagnoses' | 'placeId'>;
 
 const byIdDesc = (p: Patient) => [...(p.history || [])].sort((a, b) => Number(b.id) - Number(a.id));
 

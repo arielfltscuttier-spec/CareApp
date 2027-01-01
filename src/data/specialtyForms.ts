@@ -48,6 +48,7 @@ export interface SpecRecord {
   formId: string;
   date: string;        // aaaa-mm-dd
   values: FValues;
+  placeId?: string;    // lugar donde se atendió ('personal' o id del membrete)
   createdAt: string;
   editedAt: string;    // la unión entre equipos usa este campo
   deleted?: boolean;

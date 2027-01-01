@@ -1,5 +1,6 @@
 import { getCountry, isPt } from '../i18n';
 import { getAccessToken } from './googleAuth';
+import { pageCut, unbreakableSpans, type Span } from './printLayout';
 /**
  * PDF de cualquier documento de la app (receta, órdenes, certificados…) y envío por WhatsApp.
  * - El PDF se arma en el propio equipo a partir de la vista previa (no sale a ningún servidor).
@@ -40,25 +41,6 @@ export const waLink = (phone: string, text: string) => {
 };
 
 /** Convierte las hojas A4 (.doc-sheet) que hay dentro de `root` en un PDF. */
-/** Corta la página en una franja blanca (sin partir un renglón por la mitad); busca hasta ~2 renglones más arriba. */
-function cleanCut(ctx: CanvasRenderingContext2D | null, width: number, y: number, h: number): number {
-  if (!ctx) return h;
-  const look = Math.min(160, h - 40);
-  if (look <= 0) return h;
-  try {
-    const data = ctx.getImageData(0, y + h - look, width, look).data;
-    for (let row = look - 1; row >= 0; row--) {
-      let white = true;
-      for (let x = 0; x < width; x += 3) {
-        const i = (row * width + x) * 4;
-        if (data[i] < 235 || data[i + 1] < 235 || data[i + 2] < 235) { white = false; break; }
-      }
-      if (white) return h - (look - 1 - row);
-    }
-  } catch { /* lienzo protegido: se corta donde cae */ }
-  return h;
-}
-
 export async function pdfFromSheets(root: HTMLElement): Promise<Blob> {
   const sheets = Array.from(root.querySelectorAll<HTMLElement>('.doc-sheet'));
   if (!sheets.length) throw new Error('No hay ningún documento para convertir.');
@@ -74,13 +56,14 @@ export async function pdfFromSheets(root: HTMLElement): Promise<Blob> {
     // Hojas largas: el membrete (encabezado) se repite arriba de cada página, y se deja margen abajo.
     let headPx = 0;
     let padPx = 0;
+    let spans: Span[] = [];
     if (canvas.height > pagePx + 4) {
       const head = sheet.querySelector<HTMLElement>(':scope > .doc-head, :scope > .doc-body > .doc-head');
       if (head) headPx = Math.ceil((head.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top) * ratio);
       if (headPx > pagePx * 0.4) headPx = 0;
       padPx = Math.round((parseFloat(getComputedStyle(sheet).paddingBottom) || 0) * ratio);
+      spans = unbreakableSpans(sheet).map(([a, b]) => [Math.floor(a * ratio) - 1, Math.ceil(b * ratio) + 1]);
     }
-    const ctx = canvas.getContext('2d');
     let y = 0;
     let page = 0;
     while (y < canvas.height - 4) {
@@ -88,7 +71,7 @@ export async function pdfFromSheets(root: HTMLElement): Promise<Blob> {
       let h = Math.min(pagePx - top, canvas.height - y);
       if (y + h < canvas.height) {
         h = Math.max(40, pagePx - top - padPx);
-        h = cleanCut(ctx, canvas.width, y, h);
+        h = pageCut(y, y + h, spans) - y;
       }
       const part = document.createElement('canvas');
       part.width = canvas.width;

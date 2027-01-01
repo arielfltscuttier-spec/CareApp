@@ -61,6 +61,7 @@ import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
 import { useDoctor } from '../config/doctor';
+import { institutionPlace, preopRef, todayRef, withPreopPlace, type PlaceRef } from '../config/letterhead';
 import { tr } from '../i18n';
 import { doctorSpecialties } from '../config/specialties';
 import { addDays, isProvisionalId, isProvisionalName, motherLabel, newbornDue, newbornMissing, newbornPending, provisionalId, provisionalName, todayIso, addMonths, NEWBORN_MONTHS } from '../data/newborn';
@@ -515,7 +516,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
-  const [referral, setReferral] = useState<{ patient: Patient; context: ReferralContext } | null>(null);
+  const [referral, setReferral] = useState<{ patient: Patient; context: ReferralContext; place: PlaceRef } | null>(null);
   // Evaluación pre-quirúrgica dentro de la consulta (y desde la ficha)
   const [preop, setPreop] = useState<{ value: PreopEvaluation; isNew: boolean } | null>(null);
   const [preopPrint, setPreopPrint] = useState<number | string | null>(null);
@@ -806,14 +807,14 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       meds: draft.medications.map(m => m.drug).filter(Boolean),
       diagnosis: draft.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; '),
     } : { from: 'ficha' as const, vitals: vitalsFromConsult(patient?.history[0]?.vitals), examText: patient?.history[0]?.physicalExam };
-    setPreop({ value: newPreopFor(pn, src), isNew: true });
+    setPreop({ value: { ...newPreopFor(pn, src), placeId: draft ? draft.placeId : todayWorkplace() }, isNew: true });
   };
 
   /** Interconsulta: la base es la anamnesis de la consulta abierta (o la última consulta si se pide desde la ficha). */
   const openReferral = () => {
     const pn = patientNow();
     if (!pn) return;
-    if (!draft) { setReferral({ patient: pn, context: contextFromChart(pn) }); return; }
+    if (!draft) { setReferral({ patient: pn, context: contextFromChart(pn), place: todayRef() }); return; }
     setReferral({
       patient: pn,
       context: {
@@ -823,6 +824,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         studies: (draft.studyResults || []).filter(x => x.content.trim()),
         dossier: buildConsultDossier(pn, draft),
       },
+      place: { placeId: draft.placeId },
     });
   };
 
@@ -839,7 +841,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
   const preopModals = patient && (
     <>
-      {referral && <ReferralModal patient={referral.patient} context={referral.context} notify={notify} onClose={() => setReferral(null)} />}
+      {referral && <ReferralModal patient={referral.patient} context={referral.context} place={referral.place} notify={notify} onClose={() => setReferral(null)} />}
       {preop && (
         <PreopEditor
           patient={patientNow() || patient} initial={preop.value} isNew={preop.isNew} onClose={() => setPreop(null)}
@@ -849,7 +851,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       )}
       {preopPrint != null && (() => {
         const e = (patient.preopEvaluations || []).find(x => x.id === preopPrint);
-        return e ? <DocumentModal title="Evaluación pre-quirúrgica" subtitle={patient.fullName} onClose={() => setPreopPrint(null)} document={<PreopDocument patient={patient} data={e} profile={profile} />} fileTitle={`Evaluacion_prequirurgica_${patient.fullName.replace(/[^\w]+/g, '_')}`} sendTo={{ name: patient.fullName, phone: patient.phone, what: 'su evaluación pre-quirúrgica' }} /> : null;
+        return e ? <DocumentModal title="Evaluación pre-quirúrgica" subtitle={patient.fullName} onClose={() => setPreopPrint(null)} document={<PreopDocument patient={patient} data={e} profile={profile} />} place={preopRef(patient, e)} onRememberPlace={placeId => onSavePatients(patients.map(p => (p.id === patient.id ? withPreopPlace(p, e.id, placeId) : p)))} fileTitle={`Evaluacion_prequirurgica_${patient.fullName.replace(/[^\w]+/g, '_')}`} sendTo={{ name: patient.fullName, phone: patient.phone, what: 'su evaluación pre-quirúrgica' }} /> : null;
       })()}
     </>
   );
@@ -877,8 +879,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     }
     let admId: number | string = '';
     const rec = saveConsult((p, r) => {
-      const lastSan = (p.admissions || [])[0]?.sanatorium || '';
-      const adm = newAdmission(lastSan);
+      // Solo se completa el sanatorio si la consulta fue en esa institución; no se supone el de la internación anterior.
+      const adm = newAdmission(institutionPlace(profile, r.placeId));
       admId = adm.id;
       const dx = r.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name));
       const rows = p.structuredAntecedents.map(x => ({ id: Math.random(), condition: x.name, treatment: x.treatment ? x.medication || 'En tratamiento' : '', since: x.time || (x.dxDate ? `desde ${x.dxDate}` : '') }));

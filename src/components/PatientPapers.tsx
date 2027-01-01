@@ -10,6 +10,7 @@ import { clinicalSummary, currentPlan } from '../data/clinicalSummary';
 import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { posology } from './documents/ClinicalDocument';
 import { DocumentModal } from './DocumentModal';
+import { todayRef } from '../config/letterhead';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, refText, shortDate, aStage, gStage } from '../data/labs';
 import type { LabColumn } from '../data/labs';
 import { activePrograms, checkStatuses, contextFor, followupsOf } from '../data/programs';
@@ -785,6 +786,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
       activeTab={tab}
       onTab={id => setTab(id as PaperId)}
       document={doc}
+      place={consult?.placeId ? { placeId: consult.placeId } : todayRef()}
       sidePanel={tab === 'derivacion' ? <ReferralPanel choice={choice} setChoice={setChoice} targets={targets} />
         : tab === 'resumen' ? (
           <div className="space-y-3 text-sm" data-testid="panel-resumen">
