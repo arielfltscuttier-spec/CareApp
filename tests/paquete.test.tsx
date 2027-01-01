@@ -145,6 +145,27 @@ describe('controles en casa', () => {
       expect(c.on).toBe(true); expect(c.goal).toBe(''); expect(c.note).not.toMatch(/180/);
     }
   });
+  it('reconoce el embarazo sin la ficha obstétrica y avisa', () => {
+    const dx = (code: string, name: string, date = '05/01/2027') => visit(date, { diagnoses: [{ code, name }] });
+    const go = (o: object) => html(P({ birthDate: '1997-01-01', structuredAntecedents: [HTA], ...o }));
+    for (const o of [{ history: [dx('O24.4', 'Diabetes mellitus en el embarazo')] }, { history: [dx('Z34', 'Control de embarazo')] }, { history: [dx('', 'Embarazo de 20 semanas')] },
+      { intakes: [{ id: 'i', pregnant: 'si', receivedAt: '2026-12-20T10:00:00Z' }] }]) {
+      const { h, draft, w } = go(o);
+      expect(w).toContain('embarazo'); expect(draft.controls[0].goal).toBe(''); expect(h).not.toMatch(/135\/85|180\/110|80 a 130/);
+    }
+    expect(ctl(go({ history: [dx('O24.4', 'Diabetes mellitus en el embarazo')] }).draft)).toEqual(['presion', 'glicemia']);
+    // Ya no: embarazo viejo, o parto posterior.
+    for (const history of [[dx('Z34', 'Control de embarazo', '05/01/2026')], [dx('O80', 'Parto único espontáneo', '08/01/2027'), dx('Z34', 'Control de embarazo', '05/12/2026')], [dx('E11.9', 'Diabetes tipo 2')]])
+      expect(go({ history }).w).not.toContain('embarazo');
+  });
+  it('frecuencias en portugués, con barra y en texto libre', () => {
+    for (const f of ['48/48h', '48/48 h', '72/72h', 'a cada 8 horas se sentir dor', 'cada 6 horas cuando tenga fiebre']) {
+      expect(doseHours(f)).toEqual([]); expect(doseSlots(f)).toBeNull(); expect(medSchedule(f)).toBe(f);
+    }
+    expect(doseHours('8/8h')).toEqual(doseHours('cada 8 horas')); expect(doseHours('12/12 h')).toEqual(['8:00', '20:00']); expect(doseHours('24/24h')).toEqual(['8:00']);
+    expect(medSchedule('', 'Dipirona 500 mg si hay dolor')).toBe('si hay dolor'); expect(drugName('Dipirona 500 mg si hay dolor')).toBe('Dipirona');
+    expect(medSchedule('', 'Dipirona 500 mg se tiver febre')).toBe('se tiver febre');
+  });
   it('un peso meta sugerido por el programa no se imprime como meta', () => {
     const { draft, w } = html(P({ structuredAntecedents: [ant('I50.9', 'ICC')], history: [visit('05/01/2027', { vitals: { weight: '80' } })] }));
     expect(draft.controls.find(c => c.id === 'peso')).toMatchObject({ on: true, last: '80 kg', goal: '' }); expect(w).toContain('sin-meta');
@@ -170,6 +191,7 @@ describe('metas sin contradicciones', () => {
   it('si el médico puso otra meta de azúcar, manda la suya y se avisa la diferencia', () => {
     const own = { ...p, targets: { values: { glu: { low: 90, high: 150 } } } } as unknown as Patient;
     expect(glu(own)).toBe('90 a 150'); expect(html(own).w).toContain('metas-distintas');
+    expect(html(own, d => { d.controls.find(c => c.id === 'glicemia')!.goal = '90 a 150'; }).w).not.toContain('metas-distintas');
   });
   it('con más de 14 renglones sigue en otra hoja, con los títulos de las columnas', () => {
     const { h } = html(p, d => { d.logRows = 30; });

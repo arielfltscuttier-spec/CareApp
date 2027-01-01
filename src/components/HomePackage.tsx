@@ -137,6 +137,7 @@ const Area: React.FC<{ label: string; rows?: number; value: string; onChange: (v
 export function packageWarnings(data: PackageData, d: PackageDraft): { id: string; title: string; text: string }[] {
   const out: { id: string; title: string; text: string }[] = [];
   const add = (id: string, title: string, l: string[]) => { if (l.length) out.push({ id, title, text: l.join('; ') }); };
+  if (data.pregnant) add('embarazo', 'La ficha indica embarazo: no se ponen metas ni avisos generales de adulto.', [tr('Escriba usted las metas que correspondan.')]);
   const choices = dxChoices(data, d).filter(c => !d.hidden.includes(c.key)).flatMap(c => c.items);
   if (!d.showDxNames) add('sin-codigo', 'Sin código CIE-10, no salen mientras no muestre el nombre:', choices.filter(x => !x.code).map(x => x.name));
   if (d.sections.antecedentes) {

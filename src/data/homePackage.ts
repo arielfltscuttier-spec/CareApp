@@ -57,7 +57,7 @@ interface ControlDef {
 export const CONTROLS: ControlDef[] = [
   { id: 'presion', label: 'Presión arterial', column: 'Presión (máx/mín)', keys: ['pas', 'pad'], unit: 'mmHg', when: { code: /^I1[0-35]/, name: /^hipertensi[oó]n( arterial)?\b(?!.*(ocular|pulmonar|portal|intracran))|\bhta\b/i }, goal: 'menos de 135/85 en casa',
     note: 'Sentado, después de 5 minutos de descanso, con el brazo apoyado. Ir a la guardia si está en 180/110 o más con dolor de pecho, falta de aire, dolor de cabeza fuerte, visión borrosa, confusión o debilidad de un lado.' },
-  { id: 'glicemia', label: 'Glicemia (azúcar)', column: 'Azúcar', keys: ['capglu'], unit: 'mg/dL', when: { code: /^E1[0-4]/, name: /^(diabetes(?! ins[ií]pida)|dm\b)/i }, goal: '80 a 130 en ayunas y antes de comer; menos de 180 a las 2 horas de comer',
+  { id: 'glicemia', label: 'Glicemia (azúcar)', column: 'Azúcar', keys: ['capglu'], unit: 'mg/dL', when: { code: /^(E1[0-4]|O24)/, name: /^(diabetes(?! ins[ií]pida)|dm\b)/i }, goal: '80 a 130 en ayunas y antes de comer; menos de 180 a las 2 horas de comer',
     note: 'Anote si fue en ayunas o después de comer. Llamar a su médico o ir a la guardia si tiene menos de 70 que no mejora, o más de 300 dos veces seguidas.' },
   { id: 'peso', label: 'Peso', column: 'Peso (kg)', keys: ['weight'], unit: 'kg', when: { code: /^(E66|I50)/, name: /^obesidad|^insuficiencia card[ií]aca|\bicc\b/i }, note: 'Siempre a la misma hora, con poca ropa y en la misma balanza.' },
   { id: 'cintura', label: 'Circunferencia abdominal', column: 'Cintura (cm)', keys: ['waist'], unit: 'cm', note: 'De pie, con la cinta a la altura del ombligo y sin apretar.' },
@@ -89,6 +89,7 @@ export interface PackageData {
   adviceDate: string;
   /** Metas generales permitidas (adulto sin embarazo); si no, solo las que puso el médico. */
   generalGoals: boolean;
+  pregnant: boolean;
   /** Lleva la tabla de metas de obesidad / síndrome metabólico. */
   metabolic: boolean;
 }
@@ -174,7 +175,8 @@ export function buildPackage(saved: Patient, consult?: PackageVisit | null): { d
   const visitDx = uniqDx((visit?.diagnoses || []).map(d => toDx(d.code, d.name)));
   const antecedents = uniqDx(ants.filter(isStandingAntecedent).map(a => toDx(a.code, a.name)));
   const age = patientAgeYears(p);
-  const generalGoals = age !== null && age >= 18 && !isPregnant(p);
+  const pregnant = isPregnant(p);
+  const generalGoals = age !== null && age >= 18 && !pregnant;
 
   const metabolic = generalGoals && isMetabolicPatient(p);
 
@@ -207,7 +209,7 @@ export function buildPackage(saved: Patient, consult?: PackageVisit | null): { d
 
   return {
     data: {
-      patient: p, visit, visitDx, antecedents, generalGoals, metabolic, freeText: s(p.antecedents),
+      patient: p, visit, visitDx, antecedents, generalGoals, pregnant, metabolic, freeText: s(p.antecedents),
       toConfirm: ants.filter(a => antStatus(a) === 'pendiente').map(a => a.name),
       stays: [...(p.admissions || [])].sort((a, b) => (dmyToIso(b.date) || '').localeCompare(dmyToIso(a.date) || ''))
         .map(a => ({ id: String(a.id), text: stayText(a), dx: uniqDx(finalDiagnoses(a).map(t => { const d = parseDxText(t); return toDx(d.code, d.name); })) })),
