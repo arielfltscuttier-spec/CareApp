@@ -62,6 +62,6 @@ export function unbreakableSpans(sheet: HTMLElement): Span[] {
     range.selectNodeContents(n);
     Array.from(range.getClientRects()).forEach(add);
   }
-  sheet.querySelectorAll<HTMLElement>('img, tr, .doc-med, .doc-study, .doc-consult, .doc-footer, .lhs-foot, .oc-sigs, .oc-block, .oc-apt, .fm-row').forEach(e => add(e.getBoundingClientRect()));
+  sheet.querySelectorAll<HTMLElement>('img, tr, .doc-keep, .doc-med, .doc-study, .doc-consult, .doc-footer, .lhs-foot, .oc-sigs, .oc-block, .oc-apt, .fm-row').forEach(e => add(e.getBoundingClientRect()));
   return out;
 }
