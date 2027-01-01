@@ -54,10 +54,13 @@ export function planGoalsText(p: Patient, consult?: PlanConsult | null): string 
 /** Fecha de esas indicaciones cuando no son de la consulta de hoy («reposo 3 días» solo se entiende con su fecha). */
 export const planGoalsDate = (p: Patient, consult?: PlanConsult | null): string => (consult?.goals?.trim() ? '' : byIdDesc(p).find(h => h.goals?.trim())?.date || '');
 
+/** No es una toma fija de todos los días (semanal, cada 48 horas, lunes y viernes, si hay dolor…): se muestra lo que escribió el médico. */
+const NOT_DAILY = /semana|mensual|mensal|quincen|(al|por|cada|ao)\s*m[eê]s\b|cada\s*(?!1\b)\d+\s*d[ií]as|cada\s*(?:2[5-9]|[3-9]\d|\d{3,})\s*h|d[ií]as? alternad?os|d[ií]a por medio|dia sim|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|segunda|ter[cç]a|quarta|quinta|sexta|(^|\s)si\s|(^|\s)se (dor|febre|houver|tiver|necess)|seg[uú]n|necesi|necess|a demanda|sob demanda|condicional|\bsos\b|\bprn\b|en caso de|em caso de/;
+
 /** De "cada 8 horas" / "2 veces al día" / "a la noche" a los momentos del día (mañana, mediodía, tarde, noche). */
 export function doseSlots(freq: string): boolean[] | null {
   const f = (freq || '').toLowerCase();
-  if (/semana|semanal/.test(f)) return null; // 1 vez por semana: se anota el día, no la hora
+  if (NOT_DAILY.test(f)) return null; // 1 vez por semana: se anota el día, no la hora
   const night = /noche|acostar|noite|deitar/.test(f), morning = /mañana|ayunas|desayuno|manhã|jejum|café/.test(f);
   const h = /cada\s*(\d+)\s*h|a cada\s*(\d+)\s*h|(\d+)\s*\/\s*(\d+)\s*h/.exec(f);
   const every = h ? Number(h[1] || h[2] || h[4]) : 0;
@@ -74,7 +77,7 @@ export function doseSlots(freq: string): boolean[] | null {
 /** Horas sugeridas de toma ("8:00 · 20:00"). Vacío si la frecuencia no dice cuántas veces. */
 export function doseHours(freq: string): string[] {
   const f = (freq || '').toLowerCase();
-  if (/semana|semanal/.test(f)) return [];
+  if (NOT_DAILY.test(f)) return [];
   const h = /cada\s*(\d+)\s*h|a cada\s*(\d+)\s*h/.exec(f);
   const every = h ? Number(h[1] || h[2]) : 0;
   const fmt = (x: number) => `${x % 24 === 0 ? 24 : x % 24}:00`;

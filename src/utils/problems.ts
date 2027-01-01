@@ -13,6 +13,7 @@ import type { Comorbidity } from '../data/baseline';
 import { RESOLVED_TEXT, antStatus, classify, isChronicCode, isStanding, statusByHand } from '../data/problemStatus';
 import type { ProblemStatus } from '../data/problemStatus';
 import { cleanDxName, dxIsChronic, dxKey, dxNameOnly, findCie, medicationSummary, treatmentDays } from './episodes';
+import { sameDrug } from './drugName';
 import { dmyToIso, isoToDisplay, parseDmy, todayStr } from './format';
 
 const s = (x: unknown) => String(x ?? '').trim();
@@ -297,20 +298,20 @@ export function lastPrescriptions(p: Patient, onDmy = todayStr()): RxEntry[] {
   }));
 }
 
-const drugKey = (x: string) => strip(x).split(' ')[0];
 /**
  * Lo que el paciente toma hoy, para las hojas que se lleva a su casa: recetas vigentes (con su horario) y la medicación
  * habitual de sus antecedentes. Lo que ya terminó no entra: va en `ended` para que el médico lo pregunte.
  */
 export function takingNow(p: Patient, onDmy = todayStr()): { meds: Medication[]; ended: RxEntry[] } {
   const meds: Medication[] = [];
-  const has = (x: string) => meds.some(m => drugKey(m.drug) === drugKey(x));
+  const has = (x: string) => meds.some(m => sameDrug(m.drug, x));
   const rx = lastPrescriptions(p, onDmy);
-  for (const r of rx) if (r.kind !== 'anterior' && !has(r.med.drug)) meds.push(r.med);
+  // Dentro de una misma receta no se quita nada: dos insulinas o dos dosis del mismo remedio son a propósito.
+  for (const from of new Set(rx.map(r => r.from))) meds.push(...rx.filter(r => r.from === from && r.kind !== 'anterior' && !has(r.med.drug)).map(r => r.med));
   for (const a of (p.structuredAntecedents || []).filter(isStanding)) {
     if (a.treatment) for (const m of s(a.medication).split(/\s*;\s*/).filter(Boolean)) if (!has(m)) meds.push({ drug: m, conc: '', presentation: '', qty: '', dose: '', freq: '', duration: '' });
   }
-  return { meds, ended: rx.filter((r, i) => r.kind === 'anterior' && !has(r.med.drug) && rx.findIndex(x => drugKey(x.med.drug) === drugKey(r.med.drug)) === i) };
+  return { meds, ended: rx.filter((r, i) => r.kind === 'anterior' && !has(r.med.drug) && rx.findIndex(x => sameDrug(x.med.drug, r.med.drug)) === i) };
 }
 
 /** Próximo control: la fecha puesta en la consulta o lo indicado en un alta más nueva. «late»: pasó la fecha y no volvió. */
@@ -326,8 +327,7 @@ export function nextControl(p: Patient, onDmy = todayStr()): { iso?: string; tex
 
 export function medicationList(p: Patient, onDmy = todayStr()): MedEntry[] {
   const out: MedEntry[] = [];
-  const key = (x: string) => strip(x).split(' ')[0];
-  const push = (e: MedEntry) => { if (s(e.drug) && !out.some(o => o.kind !== 'internacion' && e.kind !== 'internacion' && key(o.text).startsWith(key(e.drug)))) out.push(e); };
+  const push = (e: MedEntry) => { if (s(e.drug) && !out.some(o => o.kind !== 'internacion' && e.kind !== 'internacion' && !(e.date && o.from === e.from && o.date === e.date) && sameDrug(o.drug, e.drug))) out.push(e); };
   for (const a of (p.structuredAntecedents || []).filter(isStanding)) {
     if (a.treatment) for (const m of s(a.medication).split(/\s*;\s*/).filter(Boolean)) push({ kind: 'habitual', drug: m, text: m, from: a.name, date: '' });
   }
