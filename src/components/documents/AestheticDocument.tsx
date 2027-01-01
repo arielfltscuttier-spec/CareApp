@@ -38,7 +38,7 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
 
   return (
     <>
-      <div className="doc-sheet" style={{ padding: '10mm 12mm' }}>
+      <div className="doc-sheet aes-sheet">
         <div className="doc-body">
           <DocHeader profile={profile} tag={T.title} date={date} dateLabel={T.date} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -139,7 +139,7 @@ export const AestheticDocument: React.FC<{ patient: Patient; profile: DoctorProf
         </div>
       </div>
 
-      <div className="doc-sheet" style={{ padding: '10mm 12mm' }}>
+      <div className="doc-sheet aes-sheet">
         <div className="doc-body">
           <DocHeader profile={profile} tag={`${T.anamnesis} (${T.page} 2)`} date={date} sub={patient.fullName} dateLabel={T.date} />
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>

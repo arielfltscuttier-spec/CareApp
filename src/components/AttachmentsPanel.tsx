@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Smartphone, ChevronLeft, ChevronRight, Cloud, CloudOff, Download, FileText, FlaskConical, Loader2, Paperclip, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Attachment, Patient } from '../types/clinical';
-import { fileState, getFile, prepareFile, removeFile, saveFile } from '../services/attachments';
+import { allowedType, fileState, getFile, prepareFile, removeFile, saveFile } from '../services/attachments';
 import { isTouchDevice } from '../services/pdfShare';
 import { todayStr } from '../utils/format';
 import { logAccess } from '../services/accessLog';
@@ -199,7 +199,7 @@ const AttachmentViewer: React.FC<{ list: Attachment[]; index: number; patientId:
     setUrl(''); setErr(''); setZoom(false);
     logAccess('Abrió adjunto', { patientId, detail: a.note || a.name });
     getFile(a.id, patientId)
-      .then(b => { if (!alive) return; made = URL.createObjectURL(b.type ? b : new Blob([b], { type: a.type })); setUrl(made); })
+      .then(b => { if (!alive) return; made = URL.createObjectURL(b.type ? b : new Blob([b], { type: allowedType(a.name, a.type) || 'application/octet-stream' })); setUrl(made); })
       .catch(e => alive && setErr((e as Error)?.message || String(e)));
     return () => { alive = false; if (made) URL.revokeObjectURL(made); };
   }, [a.id, a.type, patientId]);

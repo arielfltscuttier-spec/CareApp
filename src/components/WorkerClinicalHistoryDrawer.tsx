@@ -1,6 +1,11 @@
 import React from 'react';
 import { History, X, Pill, FileText, Heart } from 'lucide-react';
 import { Patient } from '../types/clinical';
+import { chartDiagnosesFrom, chartNotes } from '../data/occupationalAuto';
+import { admissionDiagnoses, medicationList } from '../utils/problems';
+import { todayStr } from '../utils/format';
+
+const MED_KIND = { habitual: 'habitual', vigente: 'receta vigente', temporal: 'temporal', anterior: 'receta anterior', internacion: 'internación' };
 
 interface WorkerClinicalHistoryDrawerProps {
   isOpen: boolean;
@@ -32,28 +37,18 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
   const clinicalHistory = patient.history || [];
   const occupationalHistory = patient.occupationalHistory || [];
 
-  // Extraer patologías detectadas
-  const detectedPathologies: string[] = [];
-  if (patient.structuredAntecedents) {
-    patient.structuredAntecedents.forEach(a => {
-      if (a.name && !detectedPathologies.includes(a.name)) detectedPathologies.push(a.name);
-    });
-  }
-  // Diagnósticos de consultas clínicas
-  clinicalHistory.forEach(c => {
-    (c.diagnoses || []).forEach(d => {
-      if (d.name && !detectedPathologies.includes(d.name)) detectedPathologies.push(d.name);
-    });
-  });
+  // Problemas activos y antecedentes de cualquier hoja (consulta, internación, preoperatorio…), con su origen.
+  const detected = chartDiagnosesFrom(patient);
+  const detectedPathologies = detected.map(d => d.text);
+  // Lo que no se importa solo: internaciones, diagnósticos por confirmar, tratamientos temporales y recetas que terminaron.
+  const notes = chartNotes(patient, todayStr());
+  const admissions = patient.admissions || [];
 
-  // Extraer medicaciones habituales
-  const allMeds: string[] = [];
-  clinicalHistory.forEach(c => {
-    (c.medications || []).forEach(m => {
-      const desc = `${m.drug} ${m.conc || ''} (${m.dose || ''} ${m.freq || ''})`.trim();
-      if (!allMeds.includes(desc)) allMeds.push(desc);
-    });
-  });
+  // «Importar todo» trae la medicación habitual y las recetas vigentes; las demás se copian una por una.
+  const meds = medicationList(patient);
+  const isUsual = (k: string) => k === 'habitual' || k === 'vigente';
+  const usualMeds = meds.filter(m => isUsual(m.kind)).map(m => m.text);
+  const allMeds = meds.filter(m => m.kind !== 'internacion');
 
   // Extraer estudios previos
   const allStudies: string[] = [];
@@ -71,7 +66,7 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
   const handleImportAll = () => {
     onImportAllPreviousData({
       pathologies: detectedPathologies,
-      medications: allMeds.join(', '),
+      medications: usualMeds.join('; '),
       studies: allStudies.join('; '),
     });
     notify('Antecedentes, tratamientos y estudios anteriores importados a la ficha laboral.', 'success');
@@ -113,7 +108,7 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
                   ⚡ Auto-Importar Historial a la Ficha Actual
                 </span>
                 <span className="text-[11px] text-amber-700">
-                  Transfiere patologías ({detectedPathologies.length}), medicamentos ({allMeds.length}) y estudios previos en 1 clic.
+                  Transfiere patologías ({detectedPathologies.length}), medicamentos ({usualMeds.length}) y estudios previos en 1 clic.
                 </span>
               </div>
               <button
@@ -137,20 +132,20 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
             </div>
 
             {detectedPathologies.length === 0 ? (
-              <p className="text-slate-400 italic">No registra patologías crónicas previas en el sistema.</p>
+              <p className="text-slate-400 italic">No registra problemas activos confirmados en la ficha.</p>
             ) : (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {detectedPathologies.map((path, idx) => (
                   <button
                     key={idx}
+                    title={`Origen: ${detected[idx].origin}. Haga clic para agregar a la ficha actual`}
                     onClick={() => {
                       onImportAntecedent(path);
                       notify(`"${path}" añadida a antecedentes laborales.`, 'success');
                     }}
                     className="bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition"
-                    title="Haga clic para agregar a la ficha actual"
                   >
-                    <span>+ {path}</span>
+                    <span>+ {path} <small className="text-slate-500">· {detected[idx].origin}</small></span>
                   </button>
                 ))}
               </div>
@@ -174,10 +169,10 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
               <div className="space-y-1.5">
                 {allMeds.map((med, idx) => (
                   <div key={idx} className="flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-200">
-                    <span className="text-slate-800 font-medium">{med}</span>
+                    <span className="text-slate-800 font-medium">{med.text} <small className="text-slate-500">· {MED_KIND[med.kind]}{med.date ? ` ${med.date}` : ''}</small></span>
                     <button
                       onClick={() => {
-                        onImportMedication(med);
+                        onImportMedication(med.text);
                         notify('Medicación copiada a la ficha.', 'success');
                       }}
                       className="text-teal-700 hover:text-teal-900 font-bold text-[11px] ml-2"
@@ -189,6 +184,13 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
               </div>
             )}
           </div>
+
+          {notes.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-amber-950" data-testid="expediente-avisos">
+              <b>Para tener en cuenta (no se importa solo)</b>
+              <ul className="list-disc ml-4 mt-1">{notes.map(n => <li key={n}>{n}</li>)}</ul>
+            </div>
+          )}
 
           {/* 3. ESTUDIOS PREVIOS */}
           <div className="space-y-2">
@@ -219,6 +221,20 @@ export const WorkerClinicalHistoryDrawer: React.FC<WorkerClinicalHistoryDrawerPr
               </div>
             )}
           </div>
+
+          {admissions.length > 0 && (
+            <div className="space-y-2" data-testid="expediente-internaciones">
+              <span className="font-bold text-slate-900 text-xs block border-b pb-1.5">Internaciones ({admissions.length})</span>
+              {admissions.map(a => (
+                <div key={String(a.id)} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                  <div><b>{a.date}{a.status === 'active' ? ' (internado)' : a.discharge ? ` al ${a.discharge.date}` : ''}</b>{a.reason ? ` · ${a.reason}` : ''}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {admissionDiagnoses(a).map(d => <button key={d} onClick={() => { onImportAntecedent(d); notify(`"${d}" añadida a antecedentes laborales.`, 'success'); }} className="bg-white hover:bg-red-50 text-slate-800 border border-slate-300 px-2.5 py-1 rounded-md text-[11px]">+ {d}</button>)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* 4. CONSULTAS CLÍNICAS PREVIAS COMPLETAS */}
           <div className="space-y-3 pt-2">

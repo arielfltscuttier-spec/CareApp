@@ -4,14 +4,15 @@ import {
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
 import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
-import { antsFromRows } from '../utils/episodes';
-import { dischargePatient, entryFor } from '../utils/inpatientSheets';
+import { applyListEdit } from '../utils/episodes';
+import { dischargePatient, entryFor, saveEntryIn } from '../utils/inpatientSheets';
 import { InpatientReadModal } from './InpatientReadModal';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
-import { findInsurer, formatGs } from '../config/practice';
+import { findInsurer, formatGs, todayWorkplace } from '../config/practice';
+import { admissionRef, institutionPlace, preopRef, todayRef, withPreopPlace } from '../config/letterhead';
 import { ddi, parseDmy, safeFileName, todayStr } from '../utils/format';
 import { EntryModal, OrdersModal, cloneOrders, ordersCount } from './OrdersEditor';
 import type { AdmissionWhen } from './OrdersEditor';
@@ -24,7 +25,9 @@ import {
 } from './InpatientEditors';
 import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
+import { bumpDictationScope } from '../services/speech';
 import type { EngineId } from '../services/aiEngines';
+import { PendingProblems } from './ProblemsPanel';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { LabReadModal, dropAttachments } from './LabReadModal';
@@ -40,7 +43,7 @@ import { licenseGate } from '../services/license';
 /** Consentimiento de cirugía que conviene abrir según la especialidad del médico. */
 const SURGERY_CONSENT: Record<string, string> = { cirugia: 'consentimiento-cirugia-general', plastica: 'consentimiento-cirugia-plastica', obstetricia: 'consentimiento-gineco', gastro: 'consentimiento-endoscopia' };
 import { ReferralModal } from './ReferralModal';
-import { contextFromAdmission, contextFromChart } from '../data/referralSummary';
+import { contextFromAdmission } from '../data/referralSummary';
 import { ConstanciaDocument, EntryDocument, EpicrisisDocument, EvolutionDocument, OrdersDocument, PreopDocument } from './documents/HospitalDocuments';
 
 export interface HospitalFocus {
@@ -99,6 +102,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     if (pp) logAccess('Abrió internación', { patientId: pp.id, patient: pp.fullName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAdm?.patientId, openAdm?.admissionId]);
+  useEffect(() => () => bumpDictationScope(), [openAdm?.patientId, openAdm?.admissionId]);
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState<Tab | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -106,8 +110,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const [aiAdm, setAiAdm] = useState<{ patientId: string; admissionId: number | string; dayKey: string; state: AiState } | null>(null);
   const [confirmDel, setConfirmDel] = useState<null | { label: string; run: () => void }>(null);
   // Consentimientos / documentos y derivaciones desde internación o pre-quirúrgico
-  const [docsFor, setDocsFor] = useState<{ patientId: string; dx: string[]; tpl: string; motive?: string; place?: string } | null>(null);
-  const [referFor, setReferFor] = useState<string | null>(null);
+  const [docsFor, setDocsFor] = useState<{ patientId: string; dx: string[]; tpl: string; motive?: string; admissionId?: number | string; preopId?: number | string } | null>(null);
+  const [referFor, setReferFor] = useState<{ pid: string; admissionId: number | string } | null>(null);
 
   const byId = (id: string) => patients.find(p => p.id === id);
 
@@ -126,6 +130,10 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const update = (patientId: string, fn: (p: Patient) => Patient) => {
     onSavePatients(patients.map(p => (p.id === patientId ? { ...fn(p), updatedAt: new Date().toISOString() } : p)));
   };
+
+  /** Deja fijo en la internación el membrete elegido al imprimir. */
+  const rememberAdmissionPlace = (patientId: string, admissionId: number | string, placeId: string) =>
+    update(patientId, p => ({ ...p, admissions: (p.admissions || []).map(a => (a.id === admissionId ? { ...a, placeId, editedAt: new Date().toISOString() } : a)) }));
 
   const addPatientIfNew = (p: Patient): Patient[] => (patients.some(x => x.id === p.id) ? patients : [...patients, p]);
 
@@ -152,14 +160,16 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     setPicking(null);
     const fresh = isCreate ? p : byId(p.id) || p;
     if (t === 'internados') {
-      const lastSan = (fresh.admissions || [])[0]?.sanatorium || allAdmissions[0]?.a.sanatorium || '';
+      // Sugerencia a la vista en el formulario: la institución donde atiende hoy; si no, la de la última internación.
+      const last = (fresh.admissions || [])[0] || allAdmissions[0]?.a;
+      const place = institutionPlace(profile, todayWorkplace()) || (last ? { sanatorium: last.sanatorium, placeId: last.placeId } : null);
       const active = (fresh.admissions || []).find(a => a.status === 'active');
       if (active) {
         notify('Este paciente ya tiene una internación activa; se abre esa.', 'info');
         setOpenAdm({ patientId: fresh.id, admissionId: active.id });
         return;
       }
-      setEditing({ kind: 'admission', patientId: fresh.id, value: newAdmission(lastSan), isNew: true });
+      setEditing({ kind: 'admission', patientId: fresh.id, value: newAdmission(place), isNew: true });
     } else if (t === 'preop') {
       setEditing({ kind: 'preop', patientId: fresh.id, value: newPreopFor(fresh), isNew: true });
     }
@@ -178,17 +188,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     } else setEditing(null);
   };
 
-  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when?: AdmissionWhen) => {
-    update(patientId, p => ({
-      ...p,
-      structuredAntecedents: antsFromRows(en.pathHistory, p.structuredAntecedents || []),
-      antecedents: en.pathOther,
-      admissions: (p.admissions || []).map(a => (a.id === admissionId ? {
-        ...a, entry: en, reason: a.reason || en.motive, diagnoses: en.diagnoses.length ? en.diagnoses : a.diagnoses, editedAt: new Date().toISOString(),
-        // La fecha de ingreso solo se cambia si todavía no pasaron los 7 días.
-        ...(when && !admissionDateLocked(a) ? { date: when.date, time: when.time } : {}),
-      } : a)),
-    }));
+  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when: AdmissionWhen, opened: AdmissionEntry) => {
+    // La fecha de ingreso solo se cambia si todavía no pasaron los 7 días.
+    update(patientId, p => saveEntryIn(p, admissionId, en, opened, a => (admissionDateLocked(a) ? {} : { date: when.date, time: when.time })));
     setEditing(null);
     notify('Historia de ingreso guardada.', 'success');
   };
@@ -309,9 +311,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     notify('Alta registrada. Quedó guardada en la ficha del paciente.', 'success');
   };
 
-  const savePreop = (patientId: string, e: PreopEvaluation, isNew: boolean, ants?: StructuredAntecedent[]) => {
+  const savePreop = (patientId: string, e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[], opened: StructuredAntecedent[]) => {
     // Lo escrito en la hoja queda en la ficha: antecedentes, cirugías, alergias, grupo sanguíneo y tratamientos.
-    update(patientId, p => applyPreopToPatient(p, e, isNew, ants));
+    update(patientId, p => applyPreopToPatient(p, e, isNew, applyListEdit(p.structuredAntecedents || [], opened, ants)));
     setEditing(null);
     notify('Evaluación pre-quirúrgica guardada. Los datos pasaron a la ficha del paciente.', 'success');
   };
@@ -411,8 +413,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             <button onClick={() => setSheetRead({ pid: p.id, admissionId: a.id })} className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Saque foto a las hojas en papel (o pegue el texto) y la IA rellena el ingreso, los días, las indicaciones, el laboratorio y el alta" data-testid="fotos-internacion"><Camera size={14} /> Foto de fichas → rellenar</button>
             <button onClick={() => runAdmissionAi(p, a, sel.key)} className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Analiza toda la internación: ingreso, evoluciones, laboratorios, signos vitales, indicaciones y antecedentes"><Brain size={14} /> IA: evaluar la internación</button>
             <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'constancia' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><FileText size={14} /> Constancia de internación</button>
-            <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, place: a.sanatorium })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
-            <button onClick={() => setReferFor(p.id)} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Pedido de interconsulta o derivación a otra especialidad"><Send size={14} /> Interconsulta</button>
+            <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, admissionId: a.id })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
+            <button onClick={() => setReferFor({ pid: p.id, admissionId: a.id })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Pedido de interconsulta o derivación a otra especialidad"><Send size={14} /> Interconsulta</button>
             <button onClick={() => setEditing({ kind: 'preop', patientId: p.id, value: preopFromAdmission(p, a, sel.key), isNew: true })} className={btn + ' bg-white border-indigo-300 text-indigo-700'} title="Se completa sola con los antecedentes, signos vitales, examen físico y laboratorio del paciente" data-testid="preop-internacion"><ClipboardCheck size={14} /> Evaluación pre-quirúrgica</button>
             {a.discharge ? <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'epicrisis' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><Printer size={14} /> Epicrisis / órdenes de alta</button> : null}
             <button
@@ -424,6 +426,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             ><Trash2 size={13} /> Eliminar internación</button>
           </div>
         </div>
+
+        <PendingProblems patient={p} only={String(a.id)} onChange={list => update(p.id, x => ({ ...x, structuredAntecedents: list }))} />
 
         {(p.preopEvaluations || []).length > 0 && listPreops(p)}
 
@@ -562,7 +566,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             </div>
             <div className="flex items-center gap-3">
               <button onClick={() => setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' })} className="text-xs font-bold text-slate-700 flex items-center gap-1"><Printer size={13} /> Imprimir</button>
-              <button onClick={() => setDocsFor({ patientId: p.id, dx: e.diagnosis ? [e.diagnosis] : [], tpl: SURGERY_CONSENT[profile.docSpecialty || ''] || 'consentimiento-procedimiento' })} className="text-xs font-bold text-slate-700 flex items-center gap-1" title="Consentimiento de la cirugía, protocolo quirúrgico y otros documentos"><FileText size={13} /> Consentimiento</button>
+              <button onClick={() => setDocsFor({ patientId: p.id, dx: e.diagnosis ? [e.diagnosis] : [], tpl: SURGERY_CONSENT[profile.docSpecialty || ''] || 'consentimiento-procedimiento', preopId: e.id })} className="text-xs font-bold text-slate-700 flex items-center gap-1" title="Consentimiento de la cirugía, protocolo quirúrgico y otros documentos"><FileText size={13} /> Consentimiento</button>
               <button onClick={() => setEditing({ kind: 'preop', patientId: p.id, value: e, isNew: false })} className="text-xs font-bold text-indigo-700 flex items-center gap-1"><Pencil size={13} /> Editar</button>
               <button onClick={() => askDelete(`la evaluación pre-quirúrgica de ${p.fullName} (${e.date})`, () => update(p.id, x => ({ ...x, preopEvaluations: (x.preopEvaluations || []).filter(y => y.id !== e.id) })))} className="text-xs font-bold text-red-600"><Trash2 size={13} /></button>
             </div>
@@ -615,14 +619,14 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           tabs={tabs} activeTab={active} onTab={id => setPrintReq({ ...printReq, tab: id })}
           document={doc} fileTitle={`${names[active] || 'Documento'}_${fname}`}
           sendTo={{ name: p.fullName, phone: p.phone, what: ({ ingreso: 'su historia de ingreso', indicaciones: 'sus indicaciones', evolucion: 'su evolución', constancia: 'su constancia de internación', epicrisis: 'su epicrisis', receta: 'su receta de alta', estudios: 'su orden de estudios' } as Record<string, string>)[active] }}
-          defaultLetterhead={(profile.letterheads || []).find(l => a.sanatorium && norm(l.name + ' ' + l.title).includes(norm(a.sanatorium).slice(0, 6)))?.id}
+          place={admissionRef(a)} onRememberPlace={id => rememberAdmissionPlace(p.id, a.id, id)}
         />
       );
     }
     if (printReq.preopId != null) {
       const e = p.preopEvaluations?.find(x => x.id === printReq.preopId);
       if (!e) return null;
-      return <DocumentModal title="Evaluación pre-quirúrgica" subtitle={p.fullName} onClose={close} document={<PreopDocument patient={p} data={e} profile={profile} />} fileTitle={`Evaluacion_prequirurgica_${fname}`} sendTo={{ name: p.fullName, phone: p.phone, what: 'su evaluación pre-quirúrgica' }} />;
+      return <DocumentModal title="Evaluación pre-quirúrgica" subtitle={p.fullName} onClose={close} document={<PreopDocument patient={p} data={e} profile={profile} />} place={preopRef(p, e)} onRememberPlace={id => update(p.id, x => withPreopPlace(x, e.id, id))} fileTitle={`Evaluacion_prequirurgica_${fname}`} sendTo={{ name: p.fullName, phone: p.phone, what: 'su evaluación pre-quirúrgica' }} />;
     }
     return null;
   };
@@ -636,7 +640,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     const close = () => setEditing(null);
     if (editing.kind === 'admission')
       return <AdmissionEditor patient={p} initial={editing.value} isNew={editing.isNew} onClose={close} onSave={a => saveAdmission(p.id, a, editing.isNew)}
-        onPhotos={editing.isNew ? () => { setSheetRead({ pid: p.id, draft: editing.value }); setEditing(null); } : undefined} />;
+        onPhotos={editing.isNew ? () => { setSheetRead({ pid: p.id, draft: { ...editing.value, sanatorium: '', placeId: undefined, ...institutionPlace(profile, todayWorkplace()) } }); setEditing(null); } : undefined} />;
     if (editing.kind === 'evolution') {
       const adm = p.admissions?.find(a => a.id === editing.admissionId);
       if (!adm) return null;
@@ -654,8 +658,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       return (
         <EntryModal
           patient={p} admission={adm} initial={editing.value} onClose={close} attach={attachFor(p.id)}
-          onSave={(en, w) => saveEntry(p.id, adm.id, en, w)}
-          onPrint={(en, w) => { saveEntry(p.id, adm.id, en, w); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
+          onSave={(en, w) => saveEntry(p.id, adm.id, en, w, editing.value)}
+          onPrint={(en, w) => { saveEntry(p.id, adm.id, en, w, editing.value); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
         />
       );
     }
@@ -690,8 +694,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       return (
         <PreopEditor
           patient={p} initial={editing.value} isNew={editing.isNew} onClose={close}
-          onSave={(e, ants) => savePreop(p.id, e, editing.isNew, ants)}
-          onPrint={(e, ants) => { savePreop(p.id, e, editing.isNew, ants); setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' }); }}
+          onSave={(e, ants, opened) => savePreop(p.id, e, editing.isNew, ants, opened)}
+          onPrint={(e, ants, opened) => { savePreop(p.id, e, editing.isNew, ants, opened); setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' }); }}
         />
       );
     return null;
@@ -796,11 +800,18 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       {renderEditor()}
       {renderPrint()}
 
-      {docsFor && (() => { const p = patients.find(x => x.id === docsFor.patientId); return p ? <PrintMenuModal isOpen onClose={() => setDocsFor(null)} patient={p} consultation={docsFor.dx.length || docsFor.motive ? { diagnoses: docsFor.dx.map(name => ({ code: '', name })), motive: docsFor.motive || '' } : null} initialTab="otros" initialTemplate={docsFor.tpl} placeOverride={docsFor.place || undefined} /> : null; })()}
+      {docsFor && (() => {
+        const p = patients.find(x => x.id === docsFor.patientId);
+        if (!p) return null;
+        const a = (p.admissions || []).find(x => x.id === docsFor.admissionId);
+        const e = (p.preopEvaluations || []).find(x => x.id === docsFor.preopId);
+        return <PrintMenuModal isOpen onClose={() => setDocsFor(null)} patient={p} consultation={docsFor.dx.length || docsFor.motive ? { diagnoses: docsFor.dx.map(name => ({ code: '', name })), motive: docsFor.motive || '' } : null} initialTab="otros" initialTemplate={docsFor.tpl} place={a ? admissionRef(a) : e ? preopRef(p, e) : todayRef()}
+          onRememberPlace={a ? id => rememberAdmissionPlace(p.id, a.id, id) : e ? id => update(p.id, x => withPreopPlace(x, e.id, id)) : undefined} />;
+      })()}
       {referFor && (() => {
-        const p = patients.find(x => x.id === referFor);
-        const a = p && ((p.admissions || []).find(x => x.status === 'active') || (p.admissions || []).at(-1));
-        return p ? <ReferralModal patient={p} context={a ? contextFromAdmission(p, a) : contextFromChart(p)} notify={notify} onClose={() => setReferFor(null)} /> : null;
+        const p = patients.find(x => x.id === referFor.pid);
+        const a = p?.admissions?.find(x => x.id === referFor.admissionId);
+        return p && a ? <ReferralModal patient={p} context={contextFromAdmission(p, a)} place={admissionRef(a)} onRememberPlace={id => rememberAdmissionPlace(p.id, a.id, id)} notify={notify} onClose={() => setReferFor(null)} /> : null;
       })()}
       {confirmDel && (
         <ModalShell

@@ -73,7 +73,7 @@ export const StaffSettings: React.FC<{ profile: DoctorProfile; onSave: (p: Docto
     <section className="space-y-3" id="ajustes-equipo">
       <h3 className="font-bold text-sm text-slate-900 border-b pb-1 flex items-center gap-2"><Users size={16} className="text-teal-700" /> Secretaria y registro de accesos</h3>
       <p className="text-xs text-slate-600">
-        La secretaria usa CareApp en su propia PC o celular, con su cuenta de Google. Ve y carga <b>la agenda, los datos personales de los pacientes y los cobros</b>.
+        La secretaria usa Vitafolio en su propia PC o celular, con su cuenta de Google. Ve y carga <b>la agenda, los datos personales de los pacientes y los cobros</b>.
         <b> No ve la historia clínica</b>, ni internaciones, ni documentos. Todo lo que hace queda en el registro de accesos.
       </p>
       <p className="text-[11px] text-slate-500">

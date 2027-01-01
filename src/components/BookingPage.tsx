@@ -117,5 +117,5 @@ export const BookingPage: React.FC = () => {
 };
 
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="min-h-screen bg-[#f5f7fb] px-3 py-6 sm:py-10">{children}<p className="text-center text-[11px] text-slate-400 mt-8">CareApp</p></div>
+  <div className="min-h-screen bg-[#f5f7fb] px-3 py-6 sm:py-10">{children}<p className="text-center text-[11px] text-slate-400 mt-8">Vitafolio</p></div>
 );

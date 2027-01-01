@@ -1,5 +1,5 @@
 /**
- * Licencia de CareApp: prueba gratis (7 días o 35 pacientes), cuenta paga o de por vida.
+ * Licencia de Vitafolio: prueba gratis (7 días o 35 pacientes), cuenta paga o de por vida.
  * La decide el servidor (functions/api/license). Sin servidor (PC, desarrollo) la app queda abierta.
  */
 import { getAccessToken } from './googleAuth';
@@ -67,12 +67,15 @@ export async function adminSet(email: string, plan: 'paid' | 'lifetime' | 'trial
 /** Pacientes que cuentan para la prueba. */
 export const countPatients = (list: unknown[]) => list.length;
 
+/** Fin del día pagado, en hora de Paraguay y São Paulo (UTC-3): igual que el servidor (license-core.mjs). */
+export const paidUntilMs = (until: string) => Date.parse(`${until}T23:59:59-03:00`);
+
 /** Corrige el estado con el reloj: la prueba o el pago pueden vencer con la app abierta. */
 export function effective(s: LicenseStatus | null): LicenseStatus | null {
   if (!s || s.mode !== 'managed' || !s.active) return s;
   const now = Date.now();
   if (s.plan === 'trial' && s.trialEnds && Date.parse(s.trialEnds) <= now) return { ...s, active: false, canAddPatients: false, daysLeft: 0 };
-  if (s.plan === 'paid' && s.until && Date.parse(s.until + 'T23:59:59') < now) return { ...s, active: false, canAddPatients: false };
+  if (s.plan === 'paid' && s.until && paidUntilMs(s.until) < now) return { ...s, active: false, canAddPatients: false };
   return s;
 }
 
@@ -81,11 +84,11 @@ export function blockReason(raw: LicenseStatus | null, before: number, after: nu
   const s = effective(raw);
   if (!s || s.mode !== 'managed') return '';
   if (!s.active) return s.plan === 'trial'
-    ? 'Terminó su prueba gratis. Puede ver, imprimir y bajar sus datos; para seguir cargando, contrate CareApp.'
+    ? 'Terminó su prueba gratis. Puede ver, imprimir y bajar sus datos; para seguir cargando, contrate Vitafolio.'
     : s.plan === 'paid' ? 'Su suscripción venció. Puede ver, imprimir y bajar sus datos; renuévela para seguir cargando.'
     : 'Su cuenta está suspendida. Puede ver, imprimir y bajar sus datos.';
   if (after > before && (!s.canAddPatients || (s.plan === 'trial' && s.patientLimit && after > s.patientLimit)))
-    return `La prueba gratis permite hasta ${s.patientLimit} pacientes. Puede seguir atendiendo a los que ya cargó; para agregar más, contrate CareApp.`;
+    return `La prueba gratis permite hasta ${s.patientLimit} pacientes. Puede seguir atendiendo a los que ya cargó; para agregar más, contrate Vitafolio.`;
   return '';
 }
 

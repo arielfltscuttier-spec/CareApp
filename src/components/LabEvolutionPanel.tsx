@@ -167,7 +167,7 @@ const LabReports: React.FC<{ patient: Patient; notify: Notify }> = ({ patient, n
     .sort((a, b) => b.date.localeCompare(a.date));
   if (!list.length) return null;
   const open = async (id: string) => {
-    try { const b = await getFile(id, patient.id); window.open(URL.createObjectURL(b), '_blank'); }
+    try { const b = await getFile(id, patient.id); window.open(URL.createObjectURL(b.type ? b : new Blob([b], { type: 'application/pdf' })), '_blank'); }
     catch (e: any) { notify(e?.message || 'No se pudo abrir el archivo.', 'error'); }
   };
   return (
@@ -358,25 +358,5 @@ const LabForm: React.FC<{
         </div>
       ))}
     </ModalShell>
-  );
-};
-
-/**
- * Tabla corta de laboratorio para el resumen de la ficha: las últimas tomas (columnas = fechas),
- * solo los análisis que tienen valor, con los mismos colores que el menú Laboratorio.
- */
-export const LabSummaryTable: React.FC<{ patient: Patient; maxCols?: number; onOpenAll?: () => void }> = ({ patient, maxCols = 4, onOpenAll }) => {
-  const all = useMemo(() => collectLabColumns(patient), [patient]);
-  if (!all.length) return null;
-  const cols = all.slice(-maxCols);
-  const defs = LAB_DEFS.filter(d => cols.some(c => c.values[d.key] !== undefined));
-  return (
-    <div className="mt-3 space-y-1.5" data-testid="resumen-laboratorio">
-      <div className="flex items-center justify-between gap-2">
-        <b className="text-sm text-slate-700 flex items-center gap-1.5"><FlaskConical size={15} className="text-teal-600" /> Laboratorio</b>
-        {onOpenAll && <button type="button" onClick={onOpenAll} className="text-xs font-bold text-teal-700 hover:underline">{all.length > cols.length ? `Ver las ${all.length} tomas y gráficos` : 'Ver gráficos'}</button>}
-      </div>
-      <EvolutionTable defs={defs} cols={cols} gender={patient.gender} targets={patient.targets?.values} />
-    </div>
   );
 };

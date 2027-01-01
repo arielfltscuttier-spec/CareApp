@@ -2,8 +2,10 @@ import type { ClinicalDiagnosis, Patient, StudyRequest, VitalSigns } from '../ty
 import { patientAgeYears } from '../types/clinical';
 import type { Admission } from '../types/hospital';
 import { isStandingAntecedent, dxKey } from '../utils/episodes';
+import { lastEvolution } from '../utils/problems';
 import { buildAdmissionDossier, buildPatientDossier } from '../utils/aiDossier';
-import { askStructured, defaultInAppEngine, loadAiPrefs } from '../services/aiEngines';
+import { DATA_RULE, askStructured, engineFor, loadAiPrefs } from '../services/aiEngines';
+import type { AiPrompt } from '../services/aiEngines';
 import { ALL_DEFS, collectLabColumns, fmt, level, shortDate } from './labs';
 import { REFERRAL_TARGETS } from './referrals';
 import { tr } from '../i18n';
@@ -48,8 +50,7 @@ export const dxLabel = (d: ClinicalDiagnosis) => (d.code ? `${d.code} - ${d.name
 
 /** Contexto desde una internación: ingreso y la última evolución. */
 export function contextFromAdmission(p: Patient, a: Admission): ReferralContext {
-  const evs = [...(a.evolutions || [])];
-  const last = evs[evs.length - 1];
+  const last = lastEvolution(a);
   const en = a.entry;
   const v = last?.vitals || en?.vitals;
   const vit = v ? [v.pa && `PA ${v.pa}`, v.pulse && `FC ${v.pulse}`, v.fr && `FR ${v.fr}`, v.temp && `Temp ${v.temp}`, ('so2' in v && v.so2) ? `SatO2 ${v.so2}` : ''].filter(Boolean).join(' · ') : '';
@@ -148,21 +149,21 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-export function referralPrompt(p: Patient, ctx: ReferralContext, target: string, reasonDx: ClinicalDiagnosis[], others: ClinicalDiagnosis[], reasons: string[], question: string): string {
+export function referralPrompt(p: Patient, ctx: ReferralContext, target: string, reasonDx: ClinicalDiagnosis[], others: ClinicalDiagnosis[], reasons: string[], question: string): AiPrompt {
   const age = patientAgeYears(p);
-  return `Eres un médico que redacta la NOTA DE INTERCONSULTA que otro médico manda a un especialista. El médico revisa y firma la nota: tú solo armas el borrador.
-
-Especialidad a la que se envía: ${target}
-Remisión por (CIE-10): ${reasonDx.map(dxLabel).join('; ') || 'no indicada'}
-${reasons.length ? `Motivos marcados: ${reasons.join('; ')}\n` : ''}Otras patologías del paciente (CIE-10): ${others.map(dxLabel).join('; ') || 'ninguna registrada'}
-${question.trim() ? `Lo que el médico quiere saber: ${question.trim()}\n` : ''}Paciente: sexo ${p.gender === 'M' ? 'masculino' : p.gender === 'F' ? 'femenino' : 'no especificado'}, ${age ?? '¿?'} años.
+  const system = `Eres un médico que redacta la NOTA DE INTERCONSULTA que otro médico manda a un especialista. El médico revisa y firma la nota: tú solo armas el borrador.
+${DATA_RULE}
 
 REGLAS
-1. La HISTORIA PRINCIPAL es la anamnesis de ${ctx.from === 'internacion' ? 'la internación (ingreso y última evolución)' : `la consulta del ${ctx.date || 'día'}`} (abajo, "ANAMNESIS DE HOY"). Lo demás de la ficha solo sirve para completar lo que le importa a ${target}.
+1. La HISTORIA PRINCIPAL es la anamnesis de ${ctx.from === 'internacion' ? 'la internación (ingreso y última evolución)' : `la consulta del ${ctx.date || 'día'}`} ("ANAMNESIS DE HOY" en el mensaje del usuario). Lo demás de la ficha solo sirve para completar lo que le importa a ${target}.
 2. "summary": 5 a 8 líneas, en tercera persona, sin nombre: edad y sexo; qué le pasa hoy (motivo y enfermedad actual con su tiempo de evolución); hallazgos del examen y signos que importan; antecedentes y tratamiento actual que influyen en el motivo; termina con "Se remite por …" con el diagnóstico de remisión. Lenguaje médico, concreto.
 3. "studies": lista de los estudios y resultados que le sirven a ${target}, cada uno "Estudio: resultado (fecha)". Marca con "— ANORMAL" lo que esté fuera de rango. Máximo 10. Si no hay, lista vacía.
 4. "question": la pregunta concreta para el especialista en 1 o 2 líneas. Si el médico ya la escribió, mejórala sin cambiar su sentido.
-5. NO inventes datos que no estén abajo. NO propongas diagnósticos nuevos ni tratamientos. NO expliques enfermedades. Responde en español, en JSON con el esquema indicado.
+5. NO inventes datos que no estén en ese mensaje. NO propongas diagnósticos nuevos ni tratamientos. NO expliques enfermedades. Responde en español, en JSON con el esquema indicado.`;
+  const user = `Especialidad a la que se envía: ${target}
+Remisión por (CIE-10): ${reasonDx.map(dxLabel).join('; ') || 'no indicada'}
+${reasons.length ? `Motivos marcados: ${reasons.join('; ')}\n` : ''}Otras patologías del paciente (CIE-10): ${others.map(dxLabel).join('; ') || 'ninguna registrada'}
+${question.trim() ? `Lo que el médico quiere saber: ${question.trim()}\n` : ''}Paciente: sexo ${p.gender === 'M' ? 'masculino' : p.gender === 'F' ? 'femenino' : 'no especificado'}, ${age ?? '¿?'} años.
 
 == ANAMNESIS DE HOY ==
 Fecha: ${ctx.date || '—'}
@@ -176,17 +177,18 @@ Alergias: ${s(p.allergies) || 'no registradas'}
 
 == RESTO DE LA FICHA ==
 ${ctx.dossier.slice(0, 40000)}`;
+  return { system, user };
 }
 
 export interface ReferralAiResult { summary: string; studies: string[]; question: string; source: string }
 
 /**
  * Pide el resumen a la IA que el médico eligió en Configuración > Motor de IA
- * (la primera que responde dentro de la ficha). La tarea y las reglas son siempre las mismas.
+ * para diagnósticos y sugerencias. La tarea y las reglas son siempre las mismas.
  */
-export async function askReferralSummary(prompt: string): Promise<ReferralAiResult> {
+export async function askReferralSummary(prompt: AiPrompt): Promise<ReferralAiResult> {
   const prefs = loadAiPrefs();
-  const id = defaultInAppEngine(prefs);
+  const id = engineFor('clinico', prefs);
   if (!id) throw new Error('No tiene una IA que responda dentro de la ficha. Elíjala en Configuración > Motor de IA.');
   const { data, source } = await askStructured(id, prompt, SCHEMA, 'resumen_interconsulta', prefs);
   return {

@@ -13,6 +13,8 @@ export interface OccupationalRiskFactors {
 
 export interface OccupationalAntecedents {
   basePathologies: string[];
+  /** De dónde se trajo cada diagnóstico de la ficha (texto del diagnóstico → «Alta 05/01/2027»). Sin dato: lo declaró o cargó acá. */
+  origins?: Record<string, string>;
   regularMedication: string;
   surgicalTrauma: string;
   declaredWorkAccidents: string;
@@ -97,5 +99,6 @@ export interface OccupationalEvaluation {
     licenseNumber: string;
   };
   workerNotificationSigned: boolean;
+  placeId?: string;        // lugar donde se hizo el examen ('personal' o id del membrete)
   createdAt: string;
 }

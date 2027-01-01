@@ -23,7 +23,7 @@ export const PatientIntakePage: React.FC = () => {
       {bad ? <p className="text-center text-slate-600 mt-20">El enlace está incompleto. Pídale al consultorio que se lo mande de nuevo.</p>
         : !inv ? <div className="flex justify-center mt-20 text-slate-500"><Loader2 className="animate-spin" /></div>
         : <PatientIntakeForm doctor={inv.d} mode="phone" doctorWhatsApp={inv.w} seed={inv.n ? { name: inv.n } : undefined} />}
-      <p className="text-center text-[11px] text-slate-400 mt-8">CareApp</p>
+      <p className="text-center text-[11px] text-slate-400 mt-8">Vitafolio</p>
     </div>
   );
 };

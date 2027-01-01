@@ -36,7 +36,7 @@ export const UpdateNotice: React.FC = () => {
   return (
     <div role="status" data-testid="version-nueva" className="fixed z-[65] top-[calc(8px+env(safe-area-inset-top))] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[440px] rounded-2xl bg-night-900 text-white shadow-2xl p-3 flex items-center gap-3 print:hidden">
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-bold">Hay una versión nueva de CareApp</div>
+        <div className="text-sm font-bold">Hay una versión nueva de Vitafolio</div>
         <div className="text-xs text-slate-300">Guarde lo que esté escribiendo y actualice.</div>
       </div>
       <button onClick={() => window.location.reload()} className="h-10 px-4 rounded-full bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold flex items-center gap-1.5 shrink-0"><RefreshCw size={16} /> Actualizar</button>

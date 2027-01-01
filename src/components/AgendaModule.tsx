@@ -611,7 +611,7 @@ const ApptEditor: React.FC<{
               <label className={labelCls}>Enlace de la videollamada</label>
               <input className={inputCls} value={f.videoLink || ''} onChange={e => set({ videoLink: e.target.value })} placeholder="Pegue aquí el enlace de Meet, Zoom o WhatsApp" />
               <div className="flex flex-wrap gap-2 mt-1.5 text-xs font-bold">
-                <button type="button" onClick={() => set({ videoLink: `https://meet.jit.si/CareApp-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}` })} className="px-3 py-1.5 rounded-full bg-indigo-600 text-white flex items-center gap-1"><Video size={13} /> Crear enlace solo</button>
+                <button type="button" onClick={() => set({ videoLink: `https://meet.jit.si/Vitafolio-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}` })} className="px-3 py-1.5 rounded-full bg-indigo-600 text-white flex items-center gap-1"><Video size={13} /> Crear enlace solo</button>
                 <a href="https://meet.google.com/new" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-full ring-1 ring-slate-200 text-slate-700">Crear en Google Meet y pegar</a>
               </div>
               <p className="text-[11px] text-slate-500 mt-1">El enlace va en el recordatorio de WhatsApp. El día del turno, toque la cámara del turno para entrar.</p>

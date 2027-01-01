@@ -3,7 +3,7 @@
  *
  * Sin servidor: el médico le manda por WhatsApp un enlace (#previa=…) con su nombre y su número.
  * El paciente llena la ficha en su celular y, al terminar, se abre WhatsApp con un mensaje para el médico
- * que trae otro enlace (#llego=…) con las respuestas comprimidas. Al tocarlo, CareApp las muestra para revisar
+ * que trae otro enlace (#llego=…) con las respuestas comprimidas. Al tocarlo, Vitafolio las muestra para revisar
  * y cargar en la ficha. Los datos viajan dentro del mensaje de WhatsApp (cifrado), no pasan por ningún servidor
  * (lo que va después de # no se manda a la página).
  */

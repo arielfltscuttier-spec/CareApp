@@ -4,7 +4,7 @@ import {
   Stethoscope, HardHat, BedDouble, ArrowRight, HeartPulse, Settings, Download,
   AlertTriangle, CheckCircle, RefreshCw, CloudOff, Loader2, Cloud, LogIn, MapPin, CalendarDays, Receipt, FlaskConical,
   Wallet, BarChart3, House, Ellipsis, X as XIcon, TrendingUp, TrendingDown, UserPlus, CalendarPlus, Search,
-  Camera, Mic, FileText, UserRoundCheck,
+  Camera, Mic, FileText, UserRoundCheck, CircleHelp, Inbox,
 } from 'lucide-react';
 import { Baby, Pencil } from 'lucide-react';
 import { newbornDue, NEWBORN_MONTHS } from './data/newborn';
@@ -20,8 +20,9 @@ import type { IntakeAnswers, IntakeRecord } from './data/intake';
 import { QuickPatientPicker } from './components/QuickPatientPicker';
 import { ReactivateModal, reactivateList } from './components/ReactivateModal';
 import { photoTarget, setPhotoTarget } from './services/phonePhoto';
-import { LoginScreen, UnlockScreen, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
+import { LoginScreen, UnlockScreen, PlaceEditor, WorkplaceScreen, PERSONAL_ID } from './components/EntryScreens';
 import { lockEnabled, isUnlocked, clearSession } from './services/appLock';
+import { IdleLock } from './components/IdleLock';
 import { ClinicalApp } from './components/ClinicalApp';
 import { OccupationalModule } from './components/OccupationalModule';
 import { HospitalModule, HospitalFocus } from './components/HospitalModule';
@@ -29,6 +30,9 @@ import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
 import { LicenseBanner } from './components/LicenseBanner';
+import { HelpModal } from './components/HelpModal';
+import { InboxModule } from './components/InboxModule';
+import { checkMailbox, rememberCheck } from './services/feedback';
 import { blockReason, cachedLicense, countPatients, fetchLicense, setCurrentLicense } from './services/license';
 import type { LicenseStatus } from './services/license';
 import { applySpecialties, guessSpecialties } from './config/specialties';
@@ -58,10 +62,9 @@ import { syncAiPrefs } from './services/aiEngines';
 import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin, trySilentReconnect } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
-import { backfillPatient } from './utils/episodes';
+import { reconcileAll } from './utils/problems';
 
 const SS_WORKPLACE = 'careapp_workplace_today';
-const LS_LETTERHEAD = 'medigestion_letterhead';
 type Entry = 'login' | 'unlock' | 'workplace' | 'app';
 
 function readWorkplace(): string | null {
@@ -79,7 +82,7 @@ function initialEntry(): Entry {
   return 'app';
 }
 
-type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing' | 'cash' | 'stats';
+type Module = 'home' | 'clinical' | 'occupational' | 'hospital' | 'agenda' | 'billing' | 'cash' | 'stats' | 'inbox';
 type SaveState = { state: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'; at?: string; message?: string };
 type Data = { patients: Patient[]; companies: CompanyPreset[]; settings: DoctorProfile; appointments: Appointment[] };
 
@@ -144,7 +147,7 @@ function doctorShortName(full: string): string {
 
 const MODULE_TITLES: Record<string, string> = {
   home: 'Inicio', clinical: 'Pacientes', agenda: 'Agenda', hospital: 'Internación', occupational: 'Salud laboral',
-  billing: 'Cobros', cash: 'Caja', stats: 'Estadísticas',
+  billing: 'Cobros', cash: 'Caja', stats: 'Estadísticas', inbox: 'Mensajes de médicos',
 };
 
 /** "Dra. Laura Benítez" -> "LB". */
@@ -207,7 +210,7 @@ function Root() {
     return () => window.removeEventListener('careapp:secretary-setup', h);
   }, []);
   if (sec) return <SecretaryRoot onBack={() => setSec(false)} />;
-  return <DoctorApp />;
+  return <IdleLock><DoctorApp /></IdleLock>;
 }
 
 function DoctorApp() {
@@ -225,6 +228,7 @@ function DoctorApp() {
   const [saveState, setSaveState] = useState<SaveState>({ state: 'idle' });
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<string | undefined>();
+  const [placeEdit, setPlaceEdit] = useState<string | null>(null);
   const [showResearch, setShowResearch] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
   const [askResearch, setAskResearch] = useState(false);
@@ -279,7 +283,10 @@ function DoctorApp() {
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };
     window.addEventListener('careapp:open-settings', h);
-    return () => window.removeEventListener('careapp:open-settings', h);
+    // Completar el membrete de un lugar desde la vista previa de un documento.
+    const place = (e: Event) => setPlaceEdit((e as CustomEvent).detail);
+    window.addEventListener('careapp:edit-place', place);
+    return () => { window.removeEventListener('careapp:open-settings', h); window.removeEventListener('careapp:edit-place', place); };
   }, []);
   const [clinicalFocus, setClinicalFocus] = useState<{ id?: string; n: number; create?: boolean; action?: 'dictate' | 'recipe' }>({ n: 0 });
   // Ficha previa: mandarla, llenarla en este equipo o revisar la que llegó por WhatsApp.
@@ -379,7 +386,8 @@ function DoctorApp() {
 
   const persist = useCallback(
     (patch: Partial<Data>) => {
-      const next: Data = { ...latest.current, ...patch };
+      // Todo lo que se guarda pasa por acá: los diagnósticos de cualquier hoja llegan a la lista única de antecedentes.
+      const next: Data = { ...latest.current, ...patch, ...(patch.patients ? { patients: reconcileAll(patch.patients) } : {}) };
       latest.current = next;
       setPatients(next.patients);
       setCompanies(next.companies);
@@ -466,14 +474,17 @@ function DoctorApp() {
   // El permiso de Google dura 1 hora. Sin permiso este equipo deja de unirse con los demás
   // (por eso el celular mostraba menos pacientes que la PC). Se renueva solo:
   // - iPhone / app instalada: al abrir la app, ida y vuelta a Google sin mostrar nada.
+  //   Recién cuando ya se entró: en la entrada o con la pantalla bloqueada cortaría el ingreso.
+  const inside = entry !== 'login' && entry !== 'unlock';
   useEffect(() => {
-    trySilentReconnect();
-  }, []);
+    if (inside) trySilentReconnect();
+  }, [inside]);
   // - PC y navegadores con ventanita: en el próximo toque del médico (Google la cierra sola si ya dio permiso).
   const lastAutoRenew = useRef(0);
   useEffect(() => {
     if (syncStatus.state !== 'needs-login' || !savedEmail() || usesRedirectLogin()) return;
-    const onTap = () => {
+    const onTap = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('.idle-lock')) return; // está desbloqueando: no abrir otra ventana de Google
       if (Date.now() - lastAutoRenew.current < 10 * 60_000) return;
       lastAutoRenew.current = Date.now();
       syncNow(true);
@@ -562,11 +573,11 @@ function DoctorApp() {
     };
   }, [loadState, syncNow]);
 
-  // Una sola vez por paciente: los diagnósticos ya cargados pasan a su lista de antecedentes
+  // Fichas que llegan de otro equipo, de un respaldo o de una versión anterior: se ponen al día solo con lo que falta
   useEffect(() => {
     if (loadState !== 'ready') return;
-    if (!patients.some(p => !p.antecedentsBackfilled)) return;
-    persist({ patients: latest.current.patients.map(backfillPatient) });
+    const list = reconcileAll(latest.current.patients);
+    if (list !== latest.current.patients) persist({ patients: list });
   }, [loadState, patients, persist]);
 
   // Aviso si se intenta cerrar con cambios sin guardar
@@ -595,6 +606,19 @@ function DoctorApp() {
   useEffect(() => { if (loadState === 'ready') void checkLicense(); }, [loadState, patientCount, checkLicense]);
   useEffect(() => onToken(() => void checkLicense()), [checkLicense]);
   useEffect(() => { const t = setInterval(() => void checkLicense(), 30 * 60000); return () => clearInterval(t); }, [checkLicense]);
+
+  // Ayuda y buzón: el médico ve si le respondieron; el administrador, cuántos mensajes nuevos hay.
+  const [showHelp, setShowHelp] = useState(false);
+  const [mailbox, setMailbox] = useState({ admin: false, count: 0 });
+  const updateMailCount = useCallback((admin: boolean, count: number) => { setMailbox({ admin, count }); rememberCheck(savedEmail(), { admin, count }); }, []);
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    const run = () => void checkMailbox(savedEmail()).then(m => { if (m) setMailbox(m); });
+    run();
+    const off = onToken(run);
+    const t = setInterval(run, 10 * 60000);
+    return () => { off(); clearInterval(t); };
+  }, [loadState]);
 
   const handleSavePatients = useCallback((list: Patient[]) => {
     const why = blockReason(licenseRef.current, countPatients(latest.current.patients), countPatients(list));
@@ -636,7 +660,7 @@ function DoctorApp() {
   if (loadState === 'loading') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600 gap-3">
-        <Loader2 className="animate-spin" size={22} /> Cargando CareApp…
+        <Loader2 className="animate-spin" size={22} /> Cargando Vitafolio…
       </div>
     );
   }
@@ -701,7 +725,7 @@ function DoctorApp() {
   // ------------------------------------------------------------------
   // Pantallas de entrada: Google -> huella -> ¿dónde trabajas hoy?
   // ------------------------------------------------------------------
-  const afterLogin = () => { logAccess('Entró a CareApp'); setEntry(readWorkplace() ? 'app' : 'workplace'); };
+  const afterLogin = () => { logAccess('Entró a Vitafolio'); setEntry(readWorkplace() ? 'app' : 'workplace'); };
   if (entry === 'login') return <LoginScreen onDone={afterLogin} />;
   if (entry === 'unlock') return <UnlockScreen onDone={afterLogin} />;
   // Celular abierto desde el QR de la PC: solo la pantalla para sacar fotos de ese paciente.
@@ -736,7 +760,6 @@ function DoctorApp() {
           onChoose={id => {
             try {
               sessionStorage.setItem(SS_WORKPLACE, id);
-              localStorage.setItem(LS_LETTERHEAD, id);
             } catch {
               /* ignorar */
             }
@@ -771,6 +794,8 @@ function DoctorApp() {
     .filter(a => !a.deleted && a.date === todayIso && a.status !== 'cancelado')
     .sort((x, y) => (x.time || '99').localeCompare(y.time || '99') || (x.order || 0) - (y.order || 0));
   const apptsToday = todayAppts.length;
+  const mailCountRow = mailbox.count > 0 && <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">{mailbox.count}</span>;
+  const mailCount = mailbox.count > 0 && <span className="absolute right-1 top-1 lg:static lg:ml-auto min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">{mailbox.count}</span>;
 
   return (
     <DoctorContext.Provider value={settings}>
@@ -778,8 +803,8 @@ function DoctorApp() {
         {/* Tablet y PC: menú lateral azul noche (en tablet solo íconos). En el celular, barra de abajo. */}
         <aside className="hidden sm:flex fixed inset-y-0 left-0 z-40 w-[76px] lg:w-60 bg-night-900 text-white flex-col print:hidden" aria-label="Menú">
           <button onClick={() => setActiveModule('home')} className="flex items-center gap-3 px-4 lg:px-5 h-[72px] shrink-0 text-left">
-            <span className="h-11 w-11 shrink-0 rounded-2xl bg-white flex items-center justify-center shadow-sm"><LogoMark size={32} /></span>
-            <span className="hidden lg:block font-display font-extrabold text-lg tracking-tight">CareApp</span>
+            <LogoMark size={44} className="shrink-0" />
+            <span className="hidden lg:block font-display font-extrabold text-lg tracking-tight">Vitafolio</span>
           </button>
           <nav className="flex-1 overflow-y-auto px-3 lg:px-3.5 py-2 flex flex-col gap-1">
             {([
@@ -803,6 +828,14 @@ function DoctorApp() {
             ))}
           </nav>
           <div className="px-3 lg:px-3.5 pb-4 pt-2 border-t border-white/10 flex flex-col gap-1">
+            {mailbox.admin && (
+              <button onClick={() => setActiveModule('inbox')} title="Mensajes de médicos" className={`relative h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold ${activeModule === 'inbox' ? 'bg-teal-600 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
+                <Inbox size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Mensajes</span>{mailCount}
+              </button>
+            )}
+            <button onClick={() => setShowHelp(true)} title="Ayuda" className="relative h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
+              <CircleHelp size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Ayuda</span>{!mailbox.admin && mailCount}
+            </button>
             <button onClick={() => { setSettingsFocus(undefined); setShowSettings(true); }} title="Configuración" className="h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 lg:px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
               <Settings size={20} strokeWidth={1.9} className="shrink-0" /> <span className="hidden lg:inline">Configuración</span>
             </button>
@@ -819,7 +852,7 @@ function DoctorApp() {
         <header className="bg-white/95 backdrop-blur text-slate-900 border-b border-slate-200/80 px-3.5 sm:px-6 py-2.5 sticky top-0 z-30 flex items-center justify-between gap-2">
           <button onClick={() => setActiveModule('home')} className="sm:hidden flex items-center gap-2.5 text-left min-w-0">
             <LogoMark size={34} />
-            <span className="font-display font-extrabold text-[16px] leading-none">CareApp</span>
+            <span className="font-display font-extrabold text-[16px] leading-none">Vitafolio</span>
           </button>
           <span className="hidden sm:block font-display font-bold text-slate-900 text-[15px]">{MODULE_TITLES[activeModule]}</span>
 
@@ -855,7 +888,7 @@ function DoctorApp() {
               <AlertTriangle className="mx-auto text-amber-500" size={36} />
               <h2 className="font-bold text-slate-900">Hay otra ventana del programa abierta</h2>
               <p className="text-sm text-slate-600">
-                Los datos fueron modificados desde otra pestaña o ventana. Para no pisar información, recargue los datos del disco. Use una sola pestaña de MediGestión.
+                Los datos fueron modificados desde otra pestaña o ventana. Para no pisar información, recargue los datos. Use una sola pestaña de Vitafolio.
               </p>
               <p className="text-[11px] text-slate-500">Se guardó una copia de lo último que tenía en pantalla dentro de este navegador por seguridad.</p>
               <button
@@ -1059,6 +1092,7 @@ function DoctorApp() {
           {activeModule === 'billing' && <BillingModule patients={patients} onSavePatients={handleSavePatients} notify={notify} />}
           {activeModule === 'cash' && <CashModule patients={patients} notify={notify} />}
           {activeModule === 'stats' && <StatsModule patients={patients} />}
+          {activeModule === 'inbox' && mailbox.admin && <InboxModule onCount={n => updateMailCount(true, n)} />}
 
           {activeModule === 'hospital' && (
             <HospitalModule key={hospitalKey} patients={patients} onSavePatients={handleSavePatients} notify={notify} focus={hospitalFocus} />
@@ -1092,7 +1126,7 @@ function DoctorApp() {
               <span className={`px-4 py-1 rounded-full ${activeModule === key && !showMore ? 'bg-teal-50' : ''}`}><Icon size={20} /></span>{label}
             </button>
           ))}
-          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats', 'cash'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
+          <button onClick={() => setShowMore(m => !m)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${showMore || ['occupational', 'hospital', 'billing', 'stats', 'cash', 'inbox'].includes(activeModule) ? 'text-teal-800' : 'text-slate-500'}`}>
             <span className={`px-4 py-1 rounded-full ${showMore ? 'bg-teal-50' : ''}`}>{showMore ? <XIcon size={20} /> : <Ellipsis size={20} />}</span>Más
           </button>
         </nav>
@@ -1113,6 +1147,14 @@ function DoctorApp() {
                   <Icon size={20} /> {label}
                 </button>
               ))}
+              {mailbox.admin && (
+                <button onClick={() => { setShowMore(false); setActiveModule('inbox'); }} className={`flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold ${activeModule === 'inbox' ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  <Inbox size={20} /> <span>Mensajes de médicos</span>{mailCountRow}
+                </button>
+              )}
+              <button onClick={() => { setShowMore(false); setShowHelp(true); }} className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <CircleHelp size={20} /> <span>Ayuda</span>{!mailbox.admin && mailCountRow}
+              </button>
               <div className="border-t border-slate-100 mt-2 pt-3 px-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">{saveBadge}{syncBadge}</div>
             </div>
           </div>
@@ -1146,6 +1188,13 @@ function DoctorApp() {
           />
         )}
 
+        {placeEdit && <PlaceEditor profile={settings} placeId={placeEdit} onSave={p => persist({ settings: p })} onClose={() => setPlaceEdit(null)} notify={notify} />}
+
+        {showHelp && (
+          <HelpModal name={settings.name} specialty={settings.specialty} notify={notify} onClose={() => setShowHelp(false)}
+            onSeen={() => { if (!mailbox.admin) updateMailCount(false, 0); }} />
+        )}
+
         {showSettings && (
           <SettingsModal
             profile={settings}
@@ -1156,6 +1205,7 @@ function DoctorApp() {
             }}
             onDownloadBackup={handleDownloadBackup}
             onRestore={handleRestore}
+            onSync={() => syncNow(true)}
             lastBackupLabel={backupTick >= 0 ? lastBackupLabel() : ''}
             notify={notify}
             focus={settingsFocus}

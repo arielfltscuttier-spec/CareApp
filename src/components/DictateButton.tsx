@@ -24,7 +24,7 @@ export const DictateButton: React.FC<{
   const handle = useRef<DictationHandle | null>(null);
   const me = useRef({ stop: () => { handle.current?.stop(); } });
 
-  useEffect(() => () => { handle.current?.stop(); if (current === me.current) current = null; }, []);
+  useEffect(() => () => { handle.current?.cancel(); if (current === me.current) current = null; }, []);
 
   if (!speechSupported()) return null;
 

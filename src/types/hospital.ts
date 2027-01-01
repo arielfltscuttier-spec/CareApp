@@ -67,12 +67,15 @@ export interface PreopEvaluation {
   stopBang?: string;   // apnea del sueño (0–8)
   caprini?: string;    // riesgo de trombosis (puntos)
   bleedRisk?: '' | 'Bajo' | 'Alto'; // riesgo de sangrado del procedimiento
-  meds?: string[];     // remedios a revisar antes de operar
+  meds?: string[];     // remedios a revisar antes de operar (no es la medicación habitual: no pasa a la ficha)
+  medsOrigin?: Record<string, string>; // de dónde salió cada uno
+  medsAsk?: string[];  // recetas anteriores: preguntar si los sigue tomando
   vitals?: PreopVitals;          // signos vitales del día de la evaluación
   highRiskSurgery?: boolean;     // cirugía de alto riesgo (para el índice de Lee)
   origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
   admissionId?: number | string; // internación en la que se hizo
   consultId?: number | string | null;   // consulta en la que se hizo
+  placeId?: string;                     // lugar donde se hizo ('personal' o id del membrete)
   createdAt: string;
   editedAt?: string;
 }
@@ -174,6 +177,7 @@ export interface Admission {
   date: string; // fecha de ingreso dd/mm/aaaa
   time: string;
   sanatorium: string; // nombre del sanatorio / servicio
+  placeId?: string; // membrete de ese lugar ('personal' o id del membrete); sin dato = el médico lo elige al imprimir
   room: string;
   insurance: string;
   registry: string; // N° de registro / historia

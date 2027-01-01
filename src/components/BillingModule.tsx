@@ -82,7 +82,7 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
     if (!w) return notify('El navegador bloqueó la ventana de impresión.', 'error');
     const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
     const body = sheetRows()
-      .map(r => `<tr><td>${r.Fecha}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${r.Atención}</td><td>${esc(r.Lugar)}</td><td>${esc(r.Cobertura)}</td><td>${esc(r.Detalle)}</td><td class="n">${moneyNumber(r['Monto (Gs.)'])}</td><td>${r.Estado}</td></tr>`)
+      .map(r => `<tr><td>${esc(r.Fecha)}</td><td>${esc(r.Paciente)}</td><td>${esc(r['C.I.'])}</td><td>${esc(r.Atención)}</td><td>${esc(r.Lugar)}</td><td>${esc(r.Cobertura)}</td><td>${esc(r.Detalle)}</td><td class="n">${moneyNumber(r['Monto (Gs.)'])}</td><td>${esc(r.Estado)}</td></tr>`)
       .join('');
     const [y, m] = month.split('-');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Cobros</title><style>

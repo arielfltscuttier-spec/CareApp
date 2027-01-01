@@ -4,6 +4,7 @@ import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { DocumentModal } from './DocumentModal';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
+import { todayWorkplace } from '../config/practice';
 import { doctorSpecialties, SpecialtyId } from '../config/specialties';
 import { SPEC_FORMS, SPEC_FORM_BY_ID, patientAlerts } from '../data/specialtyForms';
 import type { FComputed, FField, FValues, SpecForm, SpecRecord, Tone } from '../data/specialtyForms';
@@ -217,7 +218,7 @@ const SpecRecordDocument: React.FC<{ form: SpecForm; rec: SpecRecord; patient: P
   );
 };
 
-const SpecRecordPrint: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Patient; all: SpecRecord[]; onClose: () => void }> = ({ form, rec, patient, all, onClose }) => {
+const SpecRecordPrint: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Patient; all: SpecRecord[]; onClose: () => void; onRememberPlace: (placeId: string) => void }> = ({ form, rec, patient, all, onClose, onRememberPlace }) => {
   const title = tr(form.title);
   return (
     <DocumentModal
@@ -225,6 +226,8 @@ const SpecRecordPrint: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Pati
       subtitle={patient.fullName}
       onClose={onClose}
       document={<SpecRecordDocument form={form} rec={rec} patient={patient} all={all} />}
+      place={{ placeId: rec.placeId }}
+      onRememberPlace={onRememberPlace}
       fileTitle={`${safeFileName(title)}_${safeFileName(patient.fullName)}_${safeFileName(dmy(rec.date))}`}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: title }}
     />
@@ -250,7 +253,7 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
 
   const list = patient.specForms || [];
   const put = (r: SpecRecord) => onSave(list.some(x => x.id === r.id) ? list.map(x => (x.id === r.id ? r : x)) : [...list, r]);
-  const newRec = (formId: string): SpecRecord => ({ id: uid(), formId, date: isoToday(), values: {}, createdAt: new Date().toISOString(), editedAt: new Date().toISOString() });
+  const newRec = (formId: string): SpecRecord => ({ id: uid(), formId, date: isoToday(), placeId: todayWorkplace(), values: {}, createdAt: new Date().toISOString(), editedAt: new Date().toISOString() });
   const single = (formId: string) => all.find(r => r.formId === formId);
   const saveSingle = (formId: string, values: FValues) => put({ ...(single(formId) || newRec(formId)), values, editedAt: new Date().toISOString() });
   const alerts = patientAlerts(all);
@@ -352,7 +355,8 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
           onClose={() => setEdit(null)}
           onSave={r => { put(r); setEdit(null); setOpen(o => ({ ...o, [r.formId]: true })); notify('Ficha guardada.', 'success'); }} />
       )}
-      {printing && <SpecRecordPrint form={printing.form} rec={printing.rec} patient={patient} all={all} onClose={() => setPrinting(null)} />}
+      {printing && <SpecRecordPrint form={printing.form} rec={printing.rec} patient={patient} all={all} onClose={() => setPrinting(null)}
+        onRememberPlace={placeId => { const rec = { ...printing.rec, placeId, editedAt: new Date().toISOString() }; put(rec); setPrinting({ ...printing, rec }); }} />}
     </div>
   );
 };

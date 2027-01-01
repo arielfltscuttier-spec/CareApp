@@ -3,10 +3,11 @@
  * en la carpeta oculta de la app dentro del Google Drive del propio médico.
  * La app solo pide acceso a su carpeta privada (drive.appdata), no a los archivos del usuario.
  */
+import { isUnlocked, lockEnabled } from './appLock';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.appdata',
-  // Solo los archivos que crea o abre CareApp (el archivo compartido con la secretaria). No ve el resto del Drive.
+  // Solo los archivos que crea o abre Vitafolio (el archivo compartido con la secretaria). No ve el resto del Drive.
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
@@ -14,7 +15,7 @@ const SCOPES = [
 const SS_TOKEN = 'careapp_google_token'; // guardado en localStorage (antes sessionStorage)
 const LS_EMAIL = 'careapp_google_email';
 
-/** ID de cliente OAuth del proyecto CareApp en Google Cloud (no es secreto). Se puede cambiar con VITE_GOOGLE_CLIENT_ID. */
+/** ID de cliente OAuth del proyecto Vitafolio en Google Cloud (no es secreto). Se puede cambiar con VITE_GOOGLE_CLIENT_ID. */
 const DEFAULT_CLIENT_ID = '1092951444296-jq5alm3e1kubpa9gvsr7tdoslrfvplp3.apps.googleusercontent.com';
 export const GOOGLE_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || DEFAULT_CLIENT_ID;
 
@@ -70,6 +71,10 @@ function startRedirectLogin(silent = false): void {
   window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
 }
 
+const SS_UNLOCK = 'careapp_unlock_google'; // hora en que se fue a Google para desbloquear la pantalla
+/** Permiso recién traído de Google para desbloquear: no se usa hasta comprobar que es la misma cuenta. */
+let unlockToken: Token | null = null;
+
 const LS_SILENT_AT = 'careapp_silent_login_at';
 
 /**
@@ -80,6 +85,8 @@ const LS_SILENT_AT = 'careapp_silent_login_at';
  */
 export function trySilentReconnect(): boolean {
   if (!usesRedirectLogin() || !GOOGLE_CLIENT_ID || !savedEmail() || hasValidToken()) return false;
+  // Con la pantalla bloqueada no se va a Google: cortaría la huella o el desbloqueo con la cuenta.
+  if (unlockToken || (lockEnabled() && !isUnlocked())) return false;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
   try {
     const last = Number(localStorage.getItem(LS_SILENT_AT) || 0);
@@ -105,8 +112,11 @@ function consumeRedirect(): void {
     // Reconexión automática (sin pantalla de Google): si falla, la app muestra el aviso para conectar.
     const silent = expected.startsWith('silent-');
     const at = q.get('access_token');
+    const asked = Number(sessionStorage.getItem(SS_UNLOCK) || 0);
+    sessionStorage.removeItem(SS_UNLOCK);
     if (at) {
       const t = { access_token: at, expires_at: Date.now() + Number(q.get('expires_in') || 3600) * 1000 };
+      if (!silent && Date.now() - asked < 10 * 60_000) { unlockToken = t; return; }
       token = t;
       localStorage.setItem(SS_TOKEN, JSON.stringify(t));
       if (!silent) sessionStorage.setItem(SS_RETURNED, '1');
@@ -182,7 +192,7 @@ export function savedEmail(): string {
   }
 }
 
-function setSavedEmail(email: string) {
+export function setSavedEmail(email: string) {
   try {
     if (email) localStorage.setItem(LS_EMAIL, email);
     else localStorage.removeItem(LS_EMAIL);
@@ -226,8 +236,15 @@ export async function getAccessToken(interactive: boolean): Promise<string> {
     return new Promise<string>(() => undefined); // la página se va a Google y vuelve
   }
   await loadScript();
+  const t = await popupToken(savedEmail() ? '' : 'consent');
+  storeToken(t);
+  return t.access_token;
+}
+
+/** Abre la ventanita de Google y devuelve el permiso, sin guardarlo todavía. */
+function popupToken(prompt: string): Promise<Token> {
   const google = (window as any).google;
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<Token>((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: SCOPES,
@@ -237,24 +254,49 @@ export async function getAccessToken(interactive: boolean): Promise<string> {
           reject(new Error(resp?.error_description || resp?.error || 'Google no dio acceso.'));
           return;
         }
-        storeToken({ access_token: resp.access_token, expires_at: Date.now() + Number(resp.expires_in || 3600) * 1000 });
-        resolve(resp.access_token);
+        resolve({ access_token: resp.access_token, expires_at: Date.now() + Number(resp.expires_in || 3600) * 1000 });
       },
       error_callback: (err: any) => reject(new Error(err?.message || 'Se cerró la ventana de Google.')),
     });
-    client.requestAccessToken({ prompt: savedEmail() ? '' : 'consent' });
+    client.requestAccessToken({ prompt });
   });
 }
 
-/** Correo de la cuenta de Google conectada. */
-export async function fetchEmail(accessToken: string): Promise<string> {
+/**
+ * Desbloquear la pantalla con Google: pide elegir la cuenta otra vez (no alcanza con el permiso que ya estaba
+ * guardado en el equipo) y comprueba que sea la dueña de este equipo antes de guardar el permiso nuevo.
+ */
+export async function unlockWithGoogle(owner: string): Promise<void> {
+  let t = unlockToken;
+  unlockToken = null;
+  if (!t) {
+    if (!GOOGLE_CLIENT_ID) throw new Error('Falta configurar VITE_GOOGLE_CLIENT_ID (ver LEEME).');
+    if (usesRedirectLogin()) {
+      try { sessionStorage.setItem(SS_UNLOCK, String(Date.now())); } catch { /* ignorar */ }
+      startRedirectLogin();
+      return new Promise<void>(() => undefined); // la página se va a Google y vuelve
+    }
+    await loadScript();
+    t = await popupToken('select_account');
+  }
+  const mail = await fetchEmail(t.access_token, false);
+  if (owner && mail !== owner) throw new Error(`Este equipo es de ${owner}. Entra con esa cuenta.`);
+  setSavedEmail(mail);
+  storeToken(t);
+}
+
+/** ¿Se volvió de Google para desbloquear la pantalla? */
+export const cameBackToUnlock = (): boolean => Boolean(unlockToken);
+
+/** Correo de la cuenta de Google conectada. Con `remember` queda como la cuenta de este equipo. */
+export async function fetchEmail(accessToken: string, remember = true): Promise<string> {
   const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) throw new Error(`Google respondió ${res.status} al pedir la cuenta.`);
   const data = await res.json();
   const email = String(data?.email || '').toLowerCase();
-  setSavedEmail(email);
+  if (remember) setSavedEmail(email);
   return email;
 }
 

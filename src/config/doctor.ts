@@ -21,7 +21,7 @@ export interface LetterStyle {
   watermark?: boolean; // logo muy suave de fondo en el centro de la hoja
 }
 
-/** Secretaria que usa CareApp en su propio equipo, con su cuenta de Google. */
+/** Secretaria que usa Vitafolio en su propio equipo, con su cuenta de Google. */
 export interface StaffMember {
   id: string;
   name: string;

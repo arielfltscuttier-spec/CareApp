@@ -1,7 +1,7 @@
 /**
  * Idioma de la pantalla (español / português) y moneda (guaraníes / reales).
  *
- * CareApp está escrita en español. Cuando el médico elige "Português", se carga un diccionario
+ * Vitafolio está escrita en español. Cuando el médico elige "Português", se carga un diccionario
  * (español → portugués) y la pantalla se traduce sola: cada texto, botón, título y aviso que
  * aparece se busca en el diccionario. Los datos que escribe el médico (nombres, notas) no se tocan
  * porque solo se traducen frases que están tal cual en el diccionario.
