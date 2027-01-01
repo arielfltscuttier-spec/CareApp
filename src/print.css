@@ -151,6 +151,8 @@
   #print-root .doc-sheet.doc-long > .doc-body { display: contents; }
   #print-root .doc-sheet.doc-flow > .doc-head, #print-root .doc-sheet.doc-long > .doc-head,
   #print-root .doc-sheet.doc-long > .doc-body > .doc-head { display: table-header-group; break-inside: avoid; }
+  .doc-keep, .doc-rows tr { break-inside: avoid; page-break-inside: avoid; }
+  .doc-keep > .doc-h { break-after: avoid; page-break-after: avoid; }
   /* La firma no se parte entre dos páginas. */
   #print-root .doc-footer, #print-root .lhs-foot, #print-root .oc-sigs { break-inside: avoid; page-break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

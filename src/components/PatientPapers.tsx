@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ClinicalDiagnosis, Medication, Patient } from '../types/clinical';
-import { doseHours, doseSlots, homeTasks, planEnded, planGoalsDate, planGoalsText, planMeds } from '../data/homePlan';
+import { GENERAL_TIPS, doseHours, doseSlots, homeTasks, planEnded, planGoalsDate, planGoalsText, planMeds } from '../data/homePlan';
 import type { PlanConsult } from '../data/homePlan';
 import type { DoctorProfile } from '../config/doctor';
 import { useDoctor } from '../config/doctor';
@@ -33,10 +33,10 @@ import { DosePlanTable, FeelingSheet, MetabolicGoalsPage, MetabolicGoalsTable } 
  */
 
 const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COLOR: Record<string, string> = { ok: '#d1fae5', near: '#fef3c7', far: '#fee2e2', none: 'transparent' };
-const th: React.CSSProperties = { border: '1px solid #999', padding: '3px 5px', background: '#eef2f1', fontSize: '8.5pt', textAlign: 'left' };
-const td: React.CSSProperties = { border: '1px solid #bbb', padding: '3px 5px', fontSize: '9pt', verticalAlign: 'top' };
-const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', margin: '4px 0 8px' };
+export const COLOR: Record<string, string> = { ok: '#d1fae5', near: '#fef3c7', far: '#fee2e2', none: 'transparent' };
+export const th: React.CSSProperties = { border: '1px solid #999', padding: '3px 5px', background: '#eef2f1', fontSize: '8.5pt', textAlign: 'left' };
+export const td: React.CSSProperties = { border: '1px solid #bbb', padding: '3px 5px', fontSize: '9pt', verticalAlign: 'top' };
+export const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', margin: '4px 0 8px' };
 
 const lastValue = (cols: LabColumn[], key: string) => { for (let i = cols.length - 1; i >= 0; i--) if (cols[i].values[key] !== undefined) return { v: cols[i].values[key], date: cols[i].date }; return null; };
 const currentMeds = (p: Patient) => {
@@ -51,7 +51,7 @@ const dxNames = (p: Patient) => {
 };
 
 /** Metas a mostrar: las propias del paciente y, si no tiene, las básicas que tengan dato. */
-function goalRows(p: Patient) {
+export function goalRows(p: Patient) {
   const labs = collectLabColumns(p), vit = collectVitalColumns(p);
   const t = p.targets?.values || {};
   const keys = Object.keys(t).length ? Object.keys(t) : ['pas', 'pad', 'hba1c', 'ldl', 'weight', 'egfr'];
@@ -182,11 +182,7 @@ export const HealthPlanDocument: React.FC<{ patient: Patient; profile: DoctorPro
         <div style={{ border: '1px solid #10b981', borderRadius: 6, padding: '6px 8px', background: '#f0fdf4' }}>
           <b style={{ fontSize: '9.5pt' }}>Lo que más me ayuda</b>
           <ul style={{ listStyle: 'disc', margin: '4px 0 0 16px', padding: 0, fontSize: '8.8pt' }}>
-            <li>Tomar los remedios todos los días, aunque me sienta bien.</li>
-            <li>Comer con poca sal: menos de 1 cucharadita (5 g) por día en total.</li>
-            <li>Caminar o moverme 30 minutos, 5 días por semana.</li>
-            <li>No fumar.</li>
-            <li>No tomar antiinflamatorios (ibuprofeno, diclofenac) sin preguntar.</li>
+            {GENERAL_TIPS.map(t => <li key={t}>{t}</li>)}
             <li>Llenar la hoja "Mi control en casa" y traerla a cada consulta.</li>
           </ul>
         </div>
@@ -420,7 +416,7 @@ export const PregnancyAlarmDocument: React.FC<{ patient: Patient; profile: Docto
 // ---------------------------------------------------------------------------
 const box = (border: string, bg: string): React.CSSProperties => ({ border: `1px solid ${border}`, borderRadius: 6, padding: '6px 8px', background: bg, marginTop: 6 });
 const ul: React.CSSProperties = { listStyle: 'disc', margin: '4px 0 0 16px', padding: 0, fontSize: '9pt', lineHeight: 1.45 };
-const blankRows = (n: number, cols: number, h = 20) => Array.from({ length: n }).map((_, i) => <tr key={`b${i}`}>{Array.from({ length: cols }).map((__, j) => <td key={j} style={{ ...td, height: h }} />)}</tr>);
+export const blankRows = (n: number, cols: number, h = 20) => Array.from({ length: n }).map((_, i) => <tr key={`b${i}`}>{Array.from({ length: cols }).map((__, j) => <td key={j} style={{ ...td, height: h }} />)}</tr>);
 
 /**
  * "Mis metas": con obesidad o síndrome metabólico, la hoja de metas metabólicas (gráfico del peso, logros,
