@@ -1,7 +1,8 @@
 import { isPt } from '../i18n';
-import type { ConsultationRecord, ClinicalDiagnosis, Medication, StructuredAntecedent, Patient } from '../types/clinical';
+import type { ConsultationRecord, ClinicalDiagnosis, Medication, StructuredAntecedent } from '../types/clinical';
 import type { PastHistoryRow } from '../types/hospital';
 import { BASE_CIE10 } from '../data/catalogs';
+import { isChronicCode, isStanding, statusByHand } from '../data/problemStatus';
 import { parseDmy } from './format';
 
 const strip = (s: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -87,14 +88,17 @@ export function medicationSummary(meds: Medication[]): string {
 export const findCie = (name: string): string => {
   const m = /^\s*([A-Z]\d{2}(?:\.\d{1,2})?)\s*[-–:]\s*/i.exec(name || '');
   if (m) return m[1].toUpperCase();
+  // «Diabetes mellitus (E11.9)»: así los agrega la IA
+  const end = /\(([A-Z]\d{2}(?:\.\d{1,2})?)\)\s*$/i.exec(name || '');
+  if (end) return end[1].toUpperCase();
   const n = strip(name);
   return BASE_CIE10.find(e => strip(e.name) === n)?.code || '';
 };
 
 /** Quita el sufijo "(resuelto)" que se agrega en la evolución. */
-export const cleanDxName = (name: string): string => name.replace(/\s*\(resuelto\)\s*$/i, '').trim();
+export const cleanDxName = (name: string): string => name.replace(/\s*\(\s*resuelt[oa]\s*\)\s*$/i, '').trim();
 /** "K29.7 - Gastritis" → "Gastritis" (el código se guarda aparte). */
-export const dxNameOnly = (name: string): string => name.replace(/^\s*[A-Z]\d{2}(?:\.\d{1,2})?\s*[-–:]\s*/i, '').trim();
+export const dxNameOnly = (name: string): string => name.replace(/^\s*[A-Z]\d{2}(?:\.\d{1,2})?\s*[-–:]\s*/i, '').replace(/\s*\([A-Z]\d{2}(?:\.\d{1,2})?\)\s*$/i, '').trim();
 
 const antKey = (a: { code?: string; name: string }) => dxKey({ code: a.code || '', name: a.name });
 
@@ -116,88 +120,56 @@ export const rowFromAnt = (a: StructuredAntecedent, id: number | string): PastHi
 /** La lista de filas de la historia de ingreso pasa a ser la lista de antecedentes del paciente (agrega, cambia y elimina). */
 export function antsFromRows(rows: PastHistoryRow[], previous: StructuredAntecedent[]): StructuredAntecedent[] {
   return rows.filter(r => r.condition.trim()).map(r => {
-    const old = previous.find(x => strip(x.name) === strip(r.condition));
+    const old = previous.find(x => strip(x.name) === strip(r.condition)) || (r.code ? previous.find(x => x.code === r.code) : undefined);
     const code = r.code ?? old?.code ?? findCie(r.condition);
     const dxDate = r.dxDate ?? old?.dxDate;
     const auto = dxDate ? `desde ${dxDate}` : '';
     const since = r.since.trim() === auto ? '' : r.since.trim();
     const tr = r.treatment.trim();
     return {
-      code: code || '', name: r.condition.trim(), time: since, treatment: !!tr,
+      // El estado, lo marcado por el médico y las hojas de origen se conservan.
+      ...(old || {}), code: code || '', name: r.condition.trim(), time: since, treatment: !!tr,
       medication: tr === 'En tratamiento' ? '' : tr, adherence: r.adherence ?? old?.adherence ?? '', ...(dxDate ? { dxDate } : {}),
     };
   });
 }
 
+const sameItem = (a: StructuredAntecedent, b: StructuredAntecedent) => strip(a.name) === strip(b.name) && (a.code || '') === (b.code || '');
+/**
+ * Guarda una lista editada en una pantalla sin borrar lo que entró desde otra mientras tanto.
+ * `base`: la lista como estaba al abrir la pantalla. Solo se aplica lo que el médico cambió, agregó o quitó ahí.
+ */
+export function applyListEdit(current: StructuredAntecedent[], base: StructuredAntecedent[], edited: StructuredAntecedent[]): StructuredAntecedent[] {
+  const plain = ({ sources, auto, treatment, ...a }: StructuredAntecedent) => JSON.stringify(Object.entries({ ...a, treatment: treatment || '' }).filter(([, v]) => v !== undefined && v !== '').sort(([x], [y]) => x.localeCompare(y)));
+  const out: StructuredAntecedent[] = current.filter(c => !base.some(b => sameItem(b, c)) || edited.some(e => sameItem(e, c)));
+  edited.forEach(e => {
+    const was = base.find(b => sameItem(b, e));
+    const at = out.findIndex(c => sameItem(c, e));
+    if (was && plain(was) === plain(e)) return; // no lo tocó: queda como esté ahora en la ficha (o quitado)
+    if (at >= 0) out[at] = { ...e, ...(out[at].sources ? { sources: out[at].sources } : {}) };
+    else {
+      const k = out.findIndex(c => antKey(c) === antKey(e));
+      if (k < 0) out.push(e);
+      // Estaba por confirmar o como episodio y el médico lo escribe como antecedente: eso lo confirma.
+      else if (!isStanding(out[k])) out[k] = { ...out[k], ...e, status: statusByHand(e.code, e.name), auto: undefined, sources: out[k].sources };
+    }
+  });
+  return out;
+}
+/** Lo mismo para un texto libre: si la hoja no lo cambió, manda el de la ficha; si cambió los dos, se conservan ambos. */
+export function applyTextEdit(current: string, base: string, edited: string): string {
+  const c = (current || '').trim(), b = (base || '').trim(), e = (edited || '').trim();
+  if (e === b || e === c) return current || '';
+  if (!c || c === b) return e;
+  return strip(e).includes(strip(c)) ? e : strip(c).includes(strip(e)) ? current : `${c}\n${e}`;
+}
+
 /** Texto corto de la adherencia para mostrar junto al tratamiento. */
 export const adherenceText = (a?: string): string => (a ? ` — tratamiento ${a.toLowerCase()}` : '');
 
-/**
- * Una sola vez por paciente: pasa a la lista de antecedentes los diagnósticos que ya estaban cargados
- * (consultas, altas de internación, cirugías pre-quirúrgicas y patologías de base de evaluaciones laborales).
- * Nunca borra nada; después el médico elimina lo que no necesite.
- */
-export function backfillPatient(p: Patient): Patient {
-  if (p.antecedentsBackfilled) return p;
-  const items: StructuredAntecedent[] = [];
-  const when = (d?: string) => parseDmy(d)?.getTime() ?? 0;
-  (p.history || []).forEach(h => {
-    const meds = medicationSummary(h.medications || []);
-    (h.diagnoses || []).forEach(dx => items.push({ code: dx.code || '', name: dx.name, time: '', treatment: !!meds, medication: meds, dxDate: h.date }));
-  });
-  (p.admissions || []).forEach(a => {
-    if (!a.discharge) return;
-    const meds = medicationSummary(a.discharge.medications || []);
-    (a.discharge.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses || []).map(cleanDxName).filter(Boolean)
-      .forEach(n => items.push({ code: findCie(n), name: n, time: '', treatment: !!meds, medication: meds, dxDate: a.date }));
-  });
-  (p.preopEvaluations || []).forEach(e => {
-    if ((e.procedure || '').trim()) items.push({ code: '', name: `Cirugía: ${e.procedure.trim()}`, time: '', treatment: false, medication: '', dxDate: e.date });
-  });
-  (p.occupationalHistory || []).forEach(e => (e.antecedents?.basePathologies || []).forEach(n => {
-    if (n && n.trim()) items.push({ code: findCie(n), name: n.trim(), time: '', treatment: false, medication: '', dxDate: e.date });
-  }));
-  items.sort((a, b) => when(a.dxDate) - when(b.dxDate));
-  const map = new Map<string, StructuredAntecedent>();
-  items.forEach(it => {
-    const k = antKey(it) || strip(it.name);
-    const ex = map.get(k);
-    if (!ex) map.set(k, { ...it });
-    else if (it.medication) { ex.medication = it.medication; ex.treatment = true; }
-  });
-  return { ...p, structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], Array.from(map.values())), antecedentsBackfilled: true };
-}
-
-// ---------------------------------------------------------------
-// Enfermedades crónicas: quedan fijas en "Antecedentes activos".
-// Lo agudo (gripe, vértigo, diarrea…) queda solo en las consultas anteriores.
-// ---------------------------------------------------------------
-const CHRONIC_PREFIXES = [
-  'B18', 'B20', 'B21', 'B22', 'B23', 'B24', 'B57', 'C', 'D56', 'D57', 'D61', 'D66', 'D67', 'D68',
-  'E0', 'E10', 'E11', 'E12', 'E13', 'E14', 'E2', 'E3', 'E66', 'E78', 'E79', 'E84',
-  'F00', 'F01', 'F02', 'F03', 'F2', 'F31', 'F32', 'F33', 'F41', 'F7', 'F84', 'F90',
-  'G20', 'G21', 'G30', 'G31', 'G35', 'G40', 'G43', 'G47.3', 'G6', 'G70', 'G80',
-  'H35.3', 'H40', 'H90', 'H91',
-  'I05', 'I06', 'I07', 'I08', 'I09', 'I10', 'I11', 'I12', 'I13', 'I15', 'I20', 'I25', 'I27', 'I34', 'I35', 'I36', 'I37', 'I42', 'I48', 'I50', 'I69', 'I70', 'I73', 'I83',
-  'J30', 'J41', 'J42', 'J43', 'J44', 'J45', 'J47', 'J84', 'J96.1',
-  'K21', 'K50', 'K51', 'K58', 'K70', 'K73', 'K74', 'K75', 'K76', 'K86',
-  'L20', 'L40', 'M05', 'M06', 'M08', 'M10', 'M15', 'M16', 'M17', 'M18', 'M19', 'M32', 'M33', 'M34', 'M35', 'M45', 'M79.7', 'M80', 'M81',
-  'N18', 'N40', 'Q2', 'Z21', 'Z94', 'Z95', 'Z99.2',
-  // Antecedentes importantes aunque ya no estén activos: también quedan fijos
-  'A15', 'A16', 'A17', 'A18', 'A19', 'B90', 'I21', 'I22', 'I26', 'I63', 'I64', 'G45',
-  'Z85', 'Z86', 'Z87', 'Z88', 'Z90', 'Z92', 'Z96', 'Z98',
-];
 /** Un diagnóstico de hoy queda fijo si el médico lo marcó crónico o, sin marcar, si su código es de enfermedad crónica. */
 export function dxIsChronic(d: { code?: string; chronic?: boolean }): boolean {
   return d.chronic ?? isChronicCode(d.code);
 }
-export function isChronicCode(code?: string): boolean {
-  const c = (code || '').trim().toUpperCase();
-  return !!c && CHRONIC_PREFIXES.some(p => c.startsWith(p));
-}
-/** Se muestra fijo: crónico (marcado o por código) o cargado a mano como antecedente (sin fecha de diagnóstico de una consulta). */
-export function isStandingAntecedent(a: StructuredAntecedent): boolean {
-  if (a.chronic !== undefined) return a.chronic;
-  if (isChronicCode(a.code)) return true;
-  return !a.dxDate; // agregado a mano (cirugías, alergias, otros): queda
-}
+/** Se muestra fijo: problema activo o antecedente importante. Los estados están en data/problemStatus. */
+export const isStandingAntecedent = isStanding;

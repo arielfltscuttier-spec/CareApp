@@ -2,6 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, X, ArrowUp, ArrowDown, Search, UserPlus } from 'lucide-react';
 import type { Patient, Medication, StudyRequest, StructuredAntecedent } from '../types/clinical';
 import { agoLabel, dxKey, isStandingAntecedent } from '../utils/episodes';
+import { STATUS_LABEL, antStatus } from '../data/problemStatus';
+import type { ProblemStatus } from '../data/problemStatus';
+import { withStatus } from '../utils/problems';
+import { PendingList } from './ProblemsPanel';
 import { calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import type { EvolutionSystems } from '../types/hospital';
 import { EVOLUTION_SYSTEM_KEYS, NORMAL_EXAM } from '../types/hospital';
@@ -377,7 +381,9 @@ export const AntecedentsEditor: React.FC<{
   };
   const upd = (i: number, p: Partial<StructuredAntecedent>) => onChange(value.map((a, idx) => (idx === i ? { ...a, ...p } : a)));
   const [showPast, setShowPast] = useState(false);
-  const pastCount = value.filter(a => !isStandingAntecedent(a)).length;
+  // Lo que falta confirmar se muestra aparte, arriba; acá se cuentan los episodios, lo resuelto y los datos laborales.
+  const isPast = (a: StructuredAntecedent) => !isStandingAntecedent(a) && antStatus(a) !== 'pendiente';
+  const pastCount = value.filter(isPast).length;
   const searchBox = (
     <div className="relative">
       <input
@@ -418,12 +424,13 @@ export const AntecedentsEditor: React.FC<{
           <div className="flex-1">{searchBox}</div>
           <button type="button" onClick={add} disabled={!q.trim()} className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold">Agregar</button>
         </div>
+        <PendingList list={value} onChange={onChange} />
         {pastCount > 0 && (
           <div className="space-y-1.5">
             <button type="button" onClick={() => setShowPast(!showPast)} className="text-xs font-bold text-indigo-700 hover:underline">
-              {showPast ? 'Ocultar episodios agudos anteriores' : `Ver ${pastCount} episodio(s) agudo(s) anterior(es)`}
+              {showPast ? 'Ocultar episodios y resueltos' : `Ver ${pastCount} episodio(s), resuelto(s) o dato(s) laboral(es)`}
             </button>
-            {showPast && <div className="flex flex-wrap gap-1.5">{value.map((a, i) => (!isStandingAntecedent(a) ? chip(a, i, true) : null))}</div>}
+            {showPast && <div className="flex flex-wrap gap-1.5">{value.map((a, i) => (isPast(a) ? chip(a, i, true) : null))}</div>}
           </div>
         )}
       </div>
@@ -462,8 +469,9 @@ export const AntecedentsEditor: React.FC<{
           <div className="col-span-4 sm:col-span-2"><button type="button" onClick={add} disabled={!q.trim()} className="w-full px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold">Agregar</button></div>
         </div>
       </div>}
+      {!details && <PendingList list={value} onChange={onChange} />}
       {value.length === 0 && <p className="text-xs text-slate-500">{details ? 'Primero cargue los diagnósticos en «Antecedentes activos».' : 'Sin antecedentes cargados.'}</p>}
-      {value.map((a, i) => (!isStandingAntecedent(a) && !showPast) ? null : (
+      {value.map((a, i) => (!isStandingAntecedent(a) && !(showPast && isPast(a))) ? null : (
         <div key={i} className={'border rounded-lg p-2 space-y-1.5 ' + (isStandingAntecedent(a) ? 'border-slate-200 bg-slate-50/60' : 'border-dashed border-slate-300 bg-white')}>
           <div className="flex items-start justify-between gap-2 text-sm">
             <div>
@@ -472,7 +480,9 @@ export const AntecedentsEditor: React.FC<{
               {a.dxDate && <span className="ml-2 text-[11px] text-slate-500">Dx: {a.dxDate}{agoLabel(a.dxDate) ? ` (${agoLabel(a.dxDate)})` : ''}</span>}
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <label className="text-[11px] flex items-center gap-1 text-slate-600" title="Marcado: queda siempre a la vista (enfermedad crónica, cirugía…). Sin marcar: pasa a episodios agudos anteriores."><input type="checkbox" checked={isStandingAntecedent(a)} onChange={e => upd(i, { chronic: e.target.checked })} /> Crónico / fijo</label>
+              <select className="text-[11px] border border-slate-300 rounded-md px-1.5 py-1 bg-white text-slate-700" aria-label={`Estado de ${a.name}`} title="Crónico / activo y antecedente importante quedan siempre a la vista. Lo demás queda en la historia." value={antStatus(a)} onChange={e => onChange(value.map((x, k) => (k === i ? withStatus(x, e.target.value as ProblemStatus) : x)))}>
+                {(Object.keys(STATUS_LABEL) as ProblemStatus[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </select>
               <button type="button" onClick={() => onChange(value.filter((_, idx) => idx !== i))} className="text-red-500 hover:text-red-700" title="Quitar antecedente"><Trash2 size={15} /></button>
             </div>
           </div>
@@ -488,7 +498,7 @@ export const AntecedentsEditor: React.FC<{
       ))}
       {pastCount > 0 && (
         <button type="button" onClick={() => setShowPast(!showPast)} className="text-xs font-bold text-indigo-700 hover:underline">
-          {showPast ? 'Ocultar episodios agudos anteriores' : `Ver ${pastCount} episodio(s) agudo(s) anterior(es)`}
+          {showPast ? 'Ocultar episodios y resueltos' : `Ver ${pastCount} episodio(s), resuelto(s) o dato(s) laboral(es)`}
         </button>
       )}
     </div>

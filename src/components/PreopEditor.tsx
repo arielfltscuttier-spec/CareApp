@@ -7,6 +7,7 @@ import {
 } from '../types/hospital';
 import { todayStr } from '../utils/format';
 import { preopHistoryFromBaseline } from '../data/baseline';
+import { isStandingAntecedent } from '../utils/episodes';
 import { ModalShell, AntecedentsEditor, CieTextInput, inputCls, labelCls, newId } from './HospitalShared';
 import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
 import { autofillPreop, suggestScores } from '../data/preopAuto';
@@ -30,7 +31,8 @@ export function historyFromAntecedents(ants: StructuredAntecedent[], allergies: 
   const others: string[] = [];
   // Por código CIE-10 primero (I10, E11, I25…) y después por el texto sin tildes ("isquémica" = "isquemica").
   const byCode: [string, string[]][] = [['diabetes', ['E10', 'E11', 'E12', 'E13', 'E14']], ['hta', ['I10', 'I11', 'I12', 'I13', 'I15']], ['asma', ['J45', 'J46']], ['acv', ['I60', 'I61', 'I62', 'I63', 'I64', 'I69', 'G45']], ['cardiopatia', ['I20', 'I21', 'I22', 'I23', 'I24', 'I25']]];
-  ants.forEach(a => {
+  // Los episodios agudos, lo resuelto y lo que falta confirmar no se marcan como «Sí».
+  ants.filter(isStandingAntecedent).forEach(a => {
     const text = `${a.name} ${a.code || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const code = String(a.code || '').toUpperCase();
     const hit = byCode.find(([, cs]) => code && cs.some(c => code.startsWith(c))) || rules.find(([, re]) => re.test(text));
@@ -99,11 +101,13 @@ export const PreopEditor: React.FC<{
   initial: PreopEvaluation;
   isNew: boolean;
   onClose: () => void;
-  onSave: (p: PreopEvaluation, ants: StructuredAntecedent[]) => void;
-  onPrint: (p: PreopEvaluation, ants: StructuredAntecedent[]) => void;
+  /** `opened`: la lista de antecedentes como estaba al abrir la hoja. */
+  onSave: (p: PreopEvaluation, ants: StructuredAntecedent[], opened: StructuredAntecedent[]) => void;
+  onPrint: (p: PreopEvaluation, ants: StructuredAntecedent[], opened: StructuredAntecedent[]) => void;
 }> = ({ patient, initial, isNew, onClose, onSave, onPrint }) => {
   const [d, setD] = useState<PreopEvaluation>(initial);
-  const [ants, setAnts] = useState<StructuredAntecedent[]>(() => JSON.parse(JSON.stringify(patient.structuredAntecedents || [])));
+  const [opened] = useState<StructuredAntecedent[]>(() => JSON.parse(JSON.stringify(patient.structuredAntecedents || [])));
+  const [ants, setAnts] = useState<StructuredAntecedent[]>(opened);
   const patch = (p: Partial<PreopEvaluation>) => setD(prev => ({ ...prev, ...p }));
   const setHist = (k: string, p: Partial<YesNoRow>) => patch({ history: { ...d.history, [k]: { ...d.history[k], ...p } } });
   const setExam = (k: string, p: Partial<NormalRow>) => patch({ exam: { ...d.exam, [k]: { ...d.exam[k], ...p } } });
@@ -133,8 +137,8 @@ export const PreopEditor: React.FC<{
       footer={
         <>
           <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Cancelar</button>
-          <button type="button" onClick={() => onSave(finalize(), ants)} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
-          <button type="button" onClick={() => onPrint(finalize(), ants)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
+          <button type="button" onClick={() => onSave(finalize(), ants, opened)} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
+          <button type="button" onClick={() => onPrint(finalize(), ants, opened)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
         </>
       }
     >
@@ -151,7 +155,7 @@ export const PreopEditor: React.FC<{
           <h4 className="font-bold text-sm">Antecedentes del paciente (ficha única)</h4>
           <button type="button" onClick={() => patch({ history: historyFromAntecedents(ants, patient.allergies || '') })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white" title="Vuelve a llenar la grilla de abajo con esta lista">Actualizar la grilla desde esta lista</button>
         </div>
-        <p className="text-[11px] text-slate-500">Es la misma lista de la consulta y de la internación. Lo que agregue o elimine aquí se guarda en la ficha del paciente. Las cirugías propuestas y los diagnósticos de alta de internaciones se agregan solos.</p>
+        <p className="text-[11px] text-slate-500">Es la misma lista de la consulta y de la internación. Lo que agregue o elimine aquí se guarda en la ficha del paciente. La cirugía propuesta queda «por confirmar» hasta que se haga.</p>
         <AntecedentsEditor value={ants} onChange={setAnts} />
       </div>
 
@@ -260,6 +264,9 @@ export const PreopEditor: React.FC<{
           <div className="flex flex-wrap gap-1">
             {PREOP_MEDS.map(m => { const on = (d.meds || []).includes(m); return <button key={m} type="button" onClick={() => patch({ meds: on ? (d.meds || []).filter(x => x !== m) : [...(d.meds || []), m] })} className={`px-2 py-1 rounded-lg border text-xs font-semibold ${on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>{m}</button>; })}
           </div>
+          <p className="text-[11px] text-slate-600">Estos botones son solo para revisar antes de la cirugía: no cambian la medicación habitual de la ficha.</p>
+          {(d.meds || []).some(m => d.medsOrigin?.[m]) && <ul className="text-[11px] text-slate-700">{(d.meds || []).filter(m => d.medsOrigin?.[m]).map(m => <li key={m}><b>{m}</b>: {d.medsOrigin![m]}</li>)}</ul>}
+          {(d.medsAsk || []).length > 0 && <div className="text-xs bg-white border border-amber-300 rounded-lg px-2 py-1" data-testid="preop-preguntar"><b>Recetas anteriores: pregunte si los sigue tomando</b><ul>{d.medsAsk!.map(m => <li key={m}>{m}</li>)}</ul></div>}
           <div><label className={labelCls}>Riesgo de sangrado de la cirugía</label><Radio options={['Bajo', 'Alto']} value={d.bleedRisk || ''} onChange={v => patch({ bleedRisk: v as any })} /></div>
           {(() => {
             const adv = medAdvice({ meds: d.meds || [], high: d.bleedRisk !== 'Bajo', surgery: true });

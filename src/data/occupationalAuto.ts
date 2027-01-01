@@ -9,6 +9,9 @@ import type { Patient } from '../types/clinical';
 import type { AptitudeStatus, OccupationalAntecedents, OccupationalPhysicalExam, OccupationalRiskFactors, OccupationalStudies } from '../types/occupational';
 import { collectVitalColumns, displayToIso, shortDate } from './labs';
 import { bmi as calcBmi, num } from './baseline';
+import { SURGERY_TEXT, antStatus, classify, isStanding } from './problemStatus';
+import { dxKey } from '../utils/episodes';
+import { finalDiagnoses, medicationList, parseDxText, sourceText } from '../utils/problems';
 import { judgeStudy, labRowForKeys, recentLabs } from './preopAuto';
 import type { LabFinding } from './preopAuto';
 
@@ -40,40 +43,74 @@ export interface OccFill {
   studies: OccupationalStudies;
   /** Qué se trajo (para avisar al médico). */
   filled: string[];
+  /** Lo que está en la ficha y el médico debe decidir si agrega. */
+  notes: string[];
 }
 
 /** «I10 - Hipertensión…» a partir de un antecedente con código. */
 const dxText = (code: string, name: string) => (code && !/^\s*[A-Z]\d{2}/i.test(name) ? `${code} - ${name}` : name);
 
-/** Diagnósticos de la ficha: antecedentes (enfermedades) + diagnósticos crónicos de la última consulta. Sin cirugías. */
-export function chartDiagnoses(p: Patient): string[] {
-  const out: string[] = [];
-  const push = (t: string) => { const c = clean(t); if (c && !out.some(o => normTxt(o).includes(normTxt(c.replace(/^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s*/i, ''))))) out.push(c); };
-  for (const a of p.structuredAntecedents || []) {
-    if (/^cirug/i.test(a.name) || /\(resuelt[oa]\)\s*$/i.test(a.name)) continue;
-    push(dxText(a.code, a.name));
-  }
+/** Un diagnóstico de la ficha y de dónde sale. */
+export interface ChartDx { text: string; origin: string }
+
+/**
+ * Diagnósticos de la ficha: problemas activos y antecedentes importantes de cualquier hoja (también internaciones y preoperatorio)
+ * + los de la última consulta que no son un episodio agudo. Sin cirugías, sin lo resuelto y sin lo que falta confirmar.
+ */
+export function chartDiagnosesFrom(p: Patient): ChartDx[] {
+  const out: ChartDx[] = [];
+  const core = (t: string) => normTxt(t.replace(/^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s*/i, ''));
+  const push = (t: string, origin: string) => { const c = clean(t); if (c && !out.some(o => normTxt(o.text).includes(core(c)))) out.push({ text: c, origin }); };
+  const ants = p.structuredAntecedents || [];
+  for (const a of ants) if (isStanding(a) && !SURGERY_TEXT.test(a.name)) push(dxText(a.code, a.name), sourceText(a) || (a.dxDate ? `Ficha ${a.dxDate}` : 'Ficha'));
   const last = (p.history || [])[0];
-  for (const d of last?.diagnoses || []) push(dxText(d.code, d.name));
+  for (const d of last?.diagnoses || []) {
+    const known = ants.find(a => dxKey({ code: a.code, name: a.name }) === dxKey(d));
+    const st = known ? antStatus(known) : d.chronic === false ? 'agudo' : classify(d.code, d.name);
+    if (known || st === 'agudo' || st === 'laboral') continue;
+    push(dxText(d.code, d.name), `Consulta ${last.date}`);
+  }
+  return out;
+}
+export const chartDiagnoses = (p: Patient): string[] => chartDiagnosesFrom(p).map(d => d.text);
+
+/** Patologías de la evaluación anterior que siguen valiendo: se sacan las que la ficha ya da por resueltas o como episodio. */
+export function stillCurrent(p: Patient, list: string[]): string[] {
+  return list.filter(t => {
+    const d = parseDxText(t);
+    const a = (p.structuredAntecedents || []).find(x => dxKey({ code: x.code, name: x.name }) === dxKey(d) || normTxt(x.name) === normTxt(d.name));
+    return !a || !['resuelto', 'agudo'].includes(antStatus(a));
+  });
+}
+
+/** Lo que conviene saber y no se copia solo: internaciones recientes, diagnósticos por confirmar y recetas que ya terminaron. */
+export function chartNotes(p: Patient, onDmy: string): string[] {
+  const ref = displayToIso(onDmy) || new Date().toISOString().slice(0, 10);
+  const out: string[] = [];
+  for (const a of p.admissions || []) {
+    const d = displayToIso(a.discharge?.date || a.date);
+    if (a.status !== 'active' && d && (Date.parse(ref) - Date.parse(d)) / 86400000 > OCC_LAB_WINDOW_DAYS) continue;
+    out.push(`${a.status === 'active' ? `Internado desde el ${a.date}` : `Internación del ${a.date} al ${a.discharge?.date || '—'}`}: ${finalDiagnoses(a).join('; ') || a.reason || 'sin diagnóstico'}`);
+  }
+  const pend = (p.structuredAntecedents || []).filter(a => antStatus(a) === 'pendiente');
+  if (pend.length) out.push(`Por confirmar en la ficha: ${pend.map(a => `${dxText(a.code, a.name)}${sourceText(a) ? ` (${sourceText(a)})` : ''}`).join('; ')}`);
+  const meds = medicationList(p, onDmy);
+  const temp = meds.filter(m => m.kind === 'temporal' || m.kind === 'internacion');
+  if (temp.length) out.push(`Tratamiento temporal: ${temp.map(m => `${m.text} (${m.from} ${m.date})`).join('; ')}`);
+  const old = meds.filter(m => m.kind === 'anterior');
+  if (old.length) out.push(`Recetas anteriores (pregunte si los sigue tomando): ${old.map(m => `${m.text} (${m.date})`).join('; ')}`);
   return out;
 }
 
-/** Remedios que toma, con dosis: tratamientos de los antecedentes + receta de la última consulta. */
-export function chartMedications(p: Patient): string {
-  const out: string[] = [];
-  const push = (t: string) => { const c = clean(t); if (c && !out.some(o => normTxt(o).startsWith(normTxt(c).split(' ')[0]))) out.push(c); };
-  for (const a of p.structuredAntecedents || []) if (a.treatment && clean(a.medication)) push(a.medication as string);
-  for (const m of (p.history || [])[0]?.medications || []) {
-    if (!clean(m.drug)) continue;
-    push([m.drug, m.conc, [m.dose, m.freq].filter(x => clean(x)).join(' ')].filter(x => clean(x)).join(' '));
-  }
-  return out.join('; ');
+/** Remedios que toma: medicación habitual de sus antecedentes + recetas vigentes. Los cursos cortos y lo de la internación van aparte. */
+export function chartMedications(p: Patient, onDmy?: string): string {
+  return medicationList(p, onDmy).filter(m => m.kind === 'habitual' || m.kind === 'vigente').map(m => m.text).join('; ');
 }
 
 /** Cirugías y traumatismos: antecedentes «Cirugía: …» y cirugías registradas. */
 export function chartSurgeries(p: Patient): string {
   const out = new Set<string>();
-  for (const a of p.structuredAntecedents || []) if (/^cirug|fractur|trauma|amputa/i.test(a.name)) out.add(a.name.replace(/^cirug[ií]a:\s*/i, ''));
+  for (const a of p.structuredAntecedents || []) if (['activo', 'antecedente', 'agudo', 'resuelto'].includes(antStatus(a)) && /^cirug|fractur|trauma|amputa/i.test(a.name)) out.add(a.name.replace(/^cirug[ií]a:\s*/i, ''));
   return [...out].join('; ');
 }
 
@@ -141,14 +178,16 @@ export function autofillOccupational(
 ): OccFill {
   const filled: string[] = [];
   const antecedents: OccupationalAntecedents = { ...cur.antecedents, basePathologies: [...(cur.antecedents.basePathologies || [])] };
-  const dx = chartDiagnoses(p);
+  const dx = chartDiagnosesFrom(p);
+  const origins = { ...(antecedents.origins || {}) };
   const before = antecedents.basePathologies.length;
-  for (const d of dx) {
+  for (const { text: d, origin } of dx) {
     const core = normTxt(d.replace(/^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s*/i, ''));
-    if (!antecedents.basePathologies.some(x => normTxt(x).includes(core) || core.includes(normTxt(x.replace(/^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s*/i, ''))))) antecedents.basePathologies.push(d);
+    if (!antecedents.basePathologies.some(x => normTxt(x).includes(core) || core.includes(normTxt(x.replace(/^[A-Z]\d{2}(?:\.\d{1,2})?\s*-\s*/i, ''))))) { antecedents.basePathologies.push(d); origins[d] = origin; }
   }
+  if (Object.keys(origins).length) antecedents.origins = origins;
   if (antecedents.basePathologies.length > before) filled.push('diagnósticos');
-  if (!clean(antecedents.regularMedication)) { const m = chartMedications(p); if (m) { antecedents.regularMedication = m; filled.push('medicación'); } }
+  if (!clean(antecedents.regularMedication)) { const m = chartMedications(p, onDmy); if (m) { antecedents.regularMedication = m; filled.push('medicación'); } }
   if (!clean(antecedents.surgicalTrauma)) { const s = chartSurgeries(p); if (s) { antecedents.surgicalTrauma = s; filled.push('cirugías'); } }
 
   const vitals = { ...cur.vitals };
@@ -176,7 +215,7 @@ export function autofillOccupational(
     studies[field] = hits.map(s => `${s.date}: ${re.test(s.content) ? s.content : `${s.type}: ${s.content}`}`.trim()).join(' · ');
     filled.push(String(field) === 'ecgResultado' ? 'ECG' : String(field) === 'rxTorax' ? 'imágenes' : String(field));
   }
-  return { antecedents, vitals, studies, filled };
+  return { antecedents, vitals, studies, filled, notes: chartNotes(p, onDmy) };
 }
 
 // ---------------------------------------------------------------

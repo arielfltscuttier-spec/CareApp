@@ -1,3 +1,4 @@
+import { countsAsDisease } from './problemStatus';
 import type { Medication, Patient } from '../types/clinical';
 import { num } from './baseline';
 import { activePrograms } from './programs';
@@ -75,7 +76,7 @@ interface Spec { key: string; label: string; unit: string; dec: number; lowerIsB
 function specs(p: Patient): Spec[] {
   const f = p.gender === 'F';
   const t = p.targets?.values || {};
-  const diabetic = [...(p.structuredAntecedents || []).map(a => a.code || ''), ...(p.history || []).flatMap(h => (h.diagnoses || []).map(d => String(d.code || '')))]
+  const diabetic = [...(p.structuredAntecedents || []).filter(countsAsDisease).map(a => a.code || ''), ...(p.history || []).flatMap(h => (h.diagnoses || []).map(d => String(d.code || '')))]
     .some(c => /^E1[0-4]/i.test(c));
   const tg = (k: string, low: number | undefined, high: number | undefined, text: string) => {
     const x = t[k];

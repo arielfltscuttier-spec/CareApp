@@ -4,6 +4,8 @@ import type { Admission } from '../types/hospital';
 import type { PlanConsult } from './homePlan';
 import { dmyToIso, isoToDisplay, todayStr } from '../utils/format';
 import { dxKey, dxNameOnly, isStandingAntecedent } from '../utils/episodes';
+import { finalDiagnoses, lastEvolution } from '../utils/problems';
+import { antStatus } from './problemStatus';
 import { ALL_DEFS, collectLabColumns, displayToIso, fmt, level } from './labs';
 import { tr } from '../i18n';
 
@@ -85,21 +87,34 @@ export function clinicalSummary(p: Patient, consult?: PlanConsult | null): strin
     .map(a => name(a.name)));
   const who = [`${tr('Paciente')} ${s(p.fullName)}`, f ? tr('sexo femenino') : m ? tr('sexo masculino') : '', age !== null ? `${age} ${tr('años')}` : ''].filter(Boolean).join(', ');
   const free = end(s(p.antecedents));
+  const pending = (p.structuredAntecedents || []).some(a => antStatus(a) === 'pendiente');
   out.push([
-    `${who}, ${ants.length ? `${tr('con antecedentes patológicos de')} ${list(ants)}` : free ? tr('con los siguientes antecedentes') : tr('sin antecedentes patológicos registrados')}${!ants.length && free ? `: ${free}` : ''}.`,
+    `${who}, ${ants.length ? `${tr('con antecedentes patológicos de')} ${list(ants)}` : free ? tr('con los siguientes antecedentes') : pending ? tr('con antecedentes todavía por confirmar') : tr('sin antecedentes patológicos registrados')}${!ants.length && free ? `: ${free}` : ''}.`,
     ants.length && free ? `${tr('Otros antecedentes')}: ${free}.` : '',
     s(p.allergies) ? `${tr('Alergias')}: ${end(s(p.allergies))}.` : '',
   ].filter(Boolean).join(' '));
 
+  const solved = uniq((p.structuredAntecedents || []).filter(a => s(a.name) && antStatus(a) === 'resuelto').map(a => name(a.name)));
+  if (solved.length) out[0] += ` ${tr('Ya resueltos')}: ${list(solved)}.`;
+
   // Internaciones, de la más vieja a la más nueva
   const stays = staysOf(p).reverse().map(a => {
-    const dx = uniq((a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses || []).map(name));
+    const dx = uniq(finalDiagnoses(a).map(name));
     const why = dx.length ? ` ${tr('por')} ${list(dx)}` : s(a.reason) ? ` ${tr('por')} ${low(end(s(a.reason)))}` : '';
     const at = s(a.sanatorium) ? ` ${tr('en')} ${s(a.sanatorium)}` : '';
     if (a.discharge) return `${tr(g('Estuvo internada', 'Estuvo internado'))} ${tr('del')} ${a.date} ${tr('al')} ${a.discharge.date}${at}${why}${a.discharge.condition ? `; ${tr('condición al alta')}: ${tr(a.discharge.condition).toLowerCase()}` : ''}.`;
-    return `${tr(g('Internada', 'Internado'))} ${tr('desde el')} ${a.date}${at}${why}.`;
+    const evo = lastEvolution(a);
+    return `${tr(g('Internada', 'Internado'))} ${tr('desde el')} ${a.date}${at}${why}.${evo && s(evo.evolution) ? ` ${tr('Última evolución')} (${evo.date}): ${end(s(evo.evolution))}.` : ''}`;
   });
   if (stays.length) out.push(stays.join(' '));
+
+  // Preoperatorio y evaluación laboral más recientes. Lo propio del trabajo (empresa, accidentes) queda en su certificado.
+  const last = <T extends { date: string }>(l?: T[]) => [...(l || [])].sort((a, b) => dmyToIso(b.date).localeCompare(dmyToIso(a.date)))[0];
+  const pre = last(p.preopEvaluations), occ = last((p.occupationalHistory || []).filter(e => e.status !== 'draft'));
+  const other: string[] = [];
+  if (pre) other.push(`${tr('Evaluación preoperatoria')} (${pre.date})${s(pre.procedure) ? `, ${tr('cirugía propuesta')}: ${low(end(s(pre.procedure)))}` : ''}${[pre.asa && `ASA ${pre.asa}`, pre.rcri && `Lee ${pre.rcri}`].filter(Boolean).map(x => `; ${x}`).join('')}.`);
+  if (occ?.aptitude) other.push(`${tr('Evaluación médica laboral')} (${occ.date}): ${tr(occ.aptitude).toLowerCase()}.`);
+  if (other.length) out.push(other.join(' '));
 
   // Consulta actual (o la última guardada, con su fecha)
   if (v) {

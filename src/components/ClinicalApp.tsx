@@ -56,7 +56,10 @@ import type { AiState, AiMed } from './AiPanel';
 import type { EngineId } from '../services/aiEngines';
 import { buildConsultDossier, EXTERNAL_ASK } from '../utils/aiDossier';
 import { AntecedentsEditor } from './HospitalShared';
-import { dxKey, recurrences, medicationSummary, mergeAntecedents, adherenceText, dxIsChronic, isStandingAntecedent } from '../utils/episodes';
+import { dxKey, recurrences, medicationSummary, mergeAntecedents, applyListEdit, rowFromAnt, adherenceText, dxIsChronic, isStandingAntecedent } from '../utils/episodes';
+import { antStatus } from '../data/problemStatus';
+import { finalDiagnoses, hasClinicalData, isShortCourse, reconcile } from '../utils/problems';
+import { ActiveAdmissionCard, ProblemsPanel } from './ProblemsPanel';
 import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
@@ -140,6 +143,8 @@ interface ConsultationDraft {
   goals: string;
   nextVisit: string;
   activeAntecedents: StructuredAntecedent[];
+  /** La lista como estaba al abrir la consulta: al guardar solo se aplica lo que se cambió acá. */
+  antecedentsBase?: StructuredAntecedent[];
   consultationFee: string;
   proceduresFee: string;
   placeId: string;
@@ -192,6 +197,7 @@ const newDraft = (patient: Patient, profile: DoctorProfile): ConsultationDraft =
   goals: '',
   nextVisit: '',
   activeAntecedents: JSON.parse(JSON.stringify(patient.structuredAntecedents || [])),
+  antecedentsBase: patient.structuredAntecedents || [],
   consultationFee: feeFor(profile, placeId, coverageId, visitType),
   proceduresFee: '',
   };
@@ -210,6 +216,7 @@ const draftFromRecord = (r: ConsultationRecord): ConsultationDraft => ({
   goals: r.goals || '',
   nextVisit: r.nextVisit || '',
   activeAntecedents: JSON.parse(JSON.stringify(r.activeAntecedents || [])),
+  antecedentsBase: r.activeAntecedents || [],
   consultationFee: String(r.costs?.consultation ?? r.costTotal ?? ''),
   proceduresFee: String(r.costs?.procedures ?? ''),
   placeId: r.placeId || PERSONAL_PLACE,
@@ -649,7 +656,11 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         if (raw) restored = JSON.parse(raw);
       } catch { /* ignorar */ }
       if (restored && draftHasContent(restored) && window.confirm('Hay una consulta sin terminar de este paciente (borrador automático). ¿Desea recuperarla?\n\nAceptar = recuperar · Cancelar = empezar de cero')) {
-        setDraft({ ...newDraft(patient, profile), ...restored, id: null, activeAntecedents: mergeAntecedents(restored.activeAntecedents || [], patient.structuredAntecedents || []) });
+        setDraft({ ...newDraft(patient, profile), ...restored, id: null, 
+          activeAntecedents: restored.antecedentsBase
+            ? applyListEdit(patient.structuredAntecedents || [], restored.antecedentsBase, restored.activeAntecedents || [])
+            : mergeAntecedents(restored.activeAntecedents || [], patient.structuredAntecedents || []),
+          antecedentsBase: patient.structuredAntecedents || [] });
         setDirty(true);
       } else {
         clearStoredDraft(patient.id);
@@ -756,22 +767,18 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     const meds = rec.medications.filter(m => m.drug.trim());
     const anyLinked = meds.some(m => (m.forDx || []).length);
     const onlyNew = draft.diagnoses.length === 1 ? dxKey(draft.diagnoses[0]) : null;
-    const medsFor = (key: string) => medicationSummary(meds.filter(m => (m.forDx || []).includes(key) || (!anyLinked && onlyNew === key)));
-    let ants = draft.activeAntecedents.filter(a => a.name.trim()).map(a => {
+    // Un curso corto (antibiótico de 7 días) no reemplaza la medicación habitual; una consulta vieja que se corrige tampoco.
+    const newest = !history.some(h => h.id !== rec.id && displayToIso(h.date) > displayToIso(rec.date));
+    const medsFor = (key: string) => (newest ? medicationSummary(meds.filter(m => !isShortCourse(m) && ((m.forDx || []).includes(key) || (!anyLinked && onlyNew === key)))) : '');
+    const edited = draft.activeAntecedents.filter(a => a.name.trim()).map(a => {
       const t = medsFor(dxKey({ code: a.code, name: a.name }));
       return t ? { ...a, treatment: true, medication: t } : a;
     });
-    // Solo las enfermedades crónicas pasan a antecedentes; lo agudo queda en la consulta (consultas anteriores).
-    draft.diagnoses.forEach(dx => {
-      if (dxIsChronic(dx) && !ants.some(a => dxKey({ code: a.code, name: a.name }) === dxKey(dx))) {
-        const t = medsFor(dxKey(dx));
-        ants = [...ants, { code: dx.code, name: dx.name, time: '', treatment: !!t, medication: t, dxDate: rec.date, ...(dx.chronic !== undefined ? { chronic: dx.chronic } : {}) }];
-      }
-    });
+    // Los diagnósticos crónicos de hoy los suma `reconcile` (utils/problems), igual que los de las demás hojas; lo agudo queda en la consulta.
     let updated: Patient = {
       ...patient,
       history,
-      structuredAntecedents: ants,
+      structuredAntecedents: applyListEdit(patient.structuredAntecedents || [], draft.antecedentsBase || patient.structuredAntecedents || [], edited),
       ...(draft.baseline ? { baseline: draft.baseline } : {}),
       updatedAt: new Date().toISOString(),
     };
@@ -779,11 +786,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     if (draft.metabolic && (draft.metabolicTouched || consultFollowup(patient, 'obes', rec.id) || (draft.vitals.weight || '').trim())) {
       updated = { ...updated, followups: upsertConsultFollowup(updated.followups || [], 'obes', rec.id, displayToIso(rec.date), draft.metabolic) };
     }
-    if (mutate) updated = mutate(updated, rec);
+    updated = reconcile(updated);
+    if (mutate) updated = reconcile(mutate(updated, rec));
     onSavePatients(patients.map(p => (p.id === patient.id ? updated : p)));
     draft.diagnoses.forEach(learn);
     clearStoredDraft(patient.id);
-    setDraft({ ...draft, id: rec.id, activeAntecedents: ants });
+    setDraft({ ...draft, id: rec.id, activeAntecedents: updated.structuredAntecedents, antecedentsBase: updated.structuredAntecedents });
     setDirty(false);
     notify('Consulta guardada.', 'success');
     return rec;
@@ -806,7 +814,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       studies: (draft.studyResults || []).filter(x => x.content.trim()).map(x => ({ type: x.type, content: x.content })),
       meds: draft.medications.map(m => m.drug).filter(Boolean),
       diagnosis: draft.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; '),
-    } : { from: 'ficha' as const, vitals: vitalsFromConsult(patient?.history[0]?.vitals), examText: patient?.history[0]?.physicalExam };
+    } : { from: 'ficha' as const, diagnosis: (patient?.admissions || []).find(a => a.status === 'active')?.diagnoses.join('; '), vitals: vitalsFromConsult(patient?.history[0]?.vitals), examText: patient?.history[0]?.physicalExam };
     setPreop({ value: { ...newPreopFor(pn, src), placeId: draft ? draft.placeId : todayWorkplace() }, isNew: true });
   };
 
@@ -828,12 +836,12 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     });
   };
 
-  const savePreop = (e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[]): void => {
+  const savePreop = (e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[], opened: StructuredAntecedent[]): void => {
     if (!patient) return;
-    const updated = applyPreopToPatient(patient, e, isNew, ants);
+    const updated = applyPreopToPatient(patient, e, isNew, applyListEdit(patient.structuredAntecedents || [], draft?.antecedentsBase || opened, ants));
     onSavePatients(patients.map(p => (p.id === patient.id ? updated : p)));
     // La consulta abierta sigue con la lista de antecedentes actualizada (para no perder lo de la hoja al guardar la consulta).
-    if (draft) setDraft({ ...draft, activeAntecedents: updated.structuredAntecedents });
+    if (draft) setDraft({ ...draft, activeAntecedents: updated.structuredAntecedents, antecedentsBase: updated.structuredAntecedents });
     logAccess('Guardó evaluación pre-quirúrgica', { patientId: patient.id, patient: patient.fullName, detail: e.date });
     setPreop(null);
     notify('Evaluación pre-quirúrgica guardada. Los datos pasaron a la ficha del paciente.', 'success');
@@ -845,8 +853,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       {preop && (
         <PreopEditor
           patient={patientNow() || patient} initial={preop.value} isNew={preop.isNew} onClose={() => setPreop(null)}
-          onSave={(e, ants) => savePreop(e, preop.isNew, ants)}
-          onPrint={(e, ants) => { savePreop(e, preop.isNew, ants); setPreopPrint(e.id); }}
+          onSave={(e, ants, opened) => savePreop(e, preop.isNew, ants, opened)}
+          onPrint={(e, ants, opened) => { savePreop(e, preop.isNew, ants, opened); setPreopPrint(e.id); }}
         />
       )}
       {preopPrint != null && (() => {
@@ -883,7 +891,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       const adm = newAdmission(institutionPlace(profile, r.placeId));
       admId = adm.id;
       const dx = r.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name));
-      const rows = p.structuredAntecedents.map(x => ({ id: Math.random(), condition: x.name, treatment: x.treatment ? x.medication || 'En tratamiento' : '', since: x.time || (x.dxDate ? `desde ${x.dxDate}` : '') }));
+      const rows = p.structuredAntecedents.filter(isStandingAntecedent).map(x => rowFromAnt(x, Math.random()));
       const v = r.vitals;
       adm.reason = r.motive;
       adm.diagnoses = dx;
@@ -1234,22 +1242,24 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             const admitted = (patient.admissions || []).some(a => a.status === 'active');
             const hospitalCount = (patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length;
             const standing = patient.structuredAntecedents.filter(isStandingAntecedent).length;
+            const toConfirm = patient.structuredAntecedents.filter(a => antStatus(a) === 'pendiente').length;
             const surgeries = (patient.surgeries || []).filter(x => !x.deleted).length;
             // Todo lo escrito queda detrás de un botón: a la vista solo está lo fuera de rango.
             const sections: { id: string; label: string; Icon: typeof History; count?: number; alert?: boolean; show: boolean; go?: () => void }[] = [
               { id: 'consulta', label: 'Última consulta', Icon: Stethoscope, show: !!last },
               { id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, show: tabs.some(t => t.id === 'laboratorio'), go: () => setPatientTab('laboratorio') },
-              { id: 'antecedentes', label: 'Antecedentes', Icon: HeartPulse, count: standing, show: true },
+              { id: 'antecedentes', label: 'Antecedentes', Icon: HeartPulse, count: toConfirm || standing, alert: toConfirm > 0, show: true },
               { id: 'pendientes', label: 'Pendientes', Icon: ClipboardCheck, count: pending.length, alert: true, show: pending.length > 0 },
               { id: 'internacion', label: admitted ? 'Internado' : 'Internación', Icon: BedDouble, count: hospitalCount, alert: admitted, show: hospitalCount > 0 || !!onOpenHospital },
               { id: 'estudios', label: 'Estudios', Icon: FileText, count: results.length, show: results.length > 0 },
               { id: 'cirugias', label: 'Cirugías', Icon: Scissors, count: surgeries, show: true },
               { id: 'previa', label: 'Ficha previa', Icon: ClipboardList, show: !!intake },
-              { id: 'ia', label: 'Resumen IA', Icon: Sparkles, show: patient.history.length > 0 || (patient.labResults || []).length > 0 },
+              { id: 'ia', label: 'Resumen IA', Icon: Sparkles, show: hasClinicalData(patient) },
             ];
             const open = sections.find(x => x.show && !x.go && x.id === summaryOpen)?.id;
             return (
             <div className="pt-4 space-y-4">
+              <ActiveAdmissionCard patient={patient} onOpen={onOpenHospital ? id => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: id }) : undefined} />
               <PatientSemaphore patient={patient} specs={doctorSpecialties(profile)} country={profile.country === 'BR' ? 'BR' : profile.country === 'PY' ? 'PY' : undefined}
                 onGo={id => setPatientTab((tabs.find(t => t.id === id)?.id ?? 'consultas') as PatientTabId)} onConsult={() => startConsult()} />
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2" data-testid="resumen-botones">
@@ -1276,16 +1286,9 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   </div>
                   <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} labsInTable={collectLabColumns(patient).length > 0} /></div>
                 </>)}
-                {open === 'antecedentes' && (patient.antecedents || patient.structuredAntecedents.length > 0 ? (
-                  <div className="text-sm text-slate-700">
-                    {patient.antecedents}
-                    {patient.structuredAntecedents.length > 0 && (<>
-                      <ul className="list-disc ml-5 mt-1">
-                        {patient.structuredAntecedents.filter(isStandingAntecedent).map((a, i) => <li key={i}>{a.code ? `${a.code} - ` : ''}{a.name}{a.time ? ` (${a.time})` : a.dxDate ? ` (desde ${a.dxDate})` : ''}{a.treatment && a.medication ? <> — <span className="text-teal-800">en tratamiento con {a.medication}</span></> : ''}{adherenceText(a.adherence)}</li>)}
-                      </ul>
-                        {patient.structuredAntecedents.some(a => !isStandingAntecedent(a)) && <p className="text-xs text-slate-500 mt-1">Además, {patient.structuredAntecedents.filter(a => !isStandingAntecedent(a)).length} episodio(s) agudo(s) anterior(es): están en las consultas anteriores.</p>}
-                    </>)}
-                  </div>
+                {open === 'antecedentes' && (patient.antecedents || patient.structuredAntecedents.length > 0 || hasClinicalData(patient) ? (
+                  <ProblemsPanel patient={patient} onOpenAdmission={onOpenHospital ? id => { const a = (patient.admissions || []).find(x => String(x.id) === id); if (a) onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id }); } : undefined}
+                    onChange={list => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, structuredAntecedents: list, updatedAt: new Date().toISOString() } : p)))} />
                 ) : (
                   <p className="text-sm text-slate-500">Sin antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
                 ))}
@@ -1295,7 +1298,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   <div className="text-xs text-indigo-950 space-y-2">
                     {(patient.admissions || []).map(a => (
                       <div key={String(a.id)} className="flex flex-wrap items-center gap-2">
-                        <span>🛏 {a.sanatorium || 'Internación'} — ingreso {a.date}{a.status === 'active' ? ' (INTERNADO)' : a.discharge ? ` — alta ${a.discharge.date}` : ''}: {(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 'sin diagnóstico'}</span>
+                        <span>🛏 {a.sanatorium || 'Internación'} — ingreso {a.date}{a.status === 'active' ? ' (INTERNADO)' : a.discharge ? ` — alta ${a.discharge.date}` : ''}: {finalDiagnoses(a).join('; ') || 'sin diagnóstico'}</span>
                         {onOpenHospital && <button onClick={() => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id })} className="font-bold text-indigo-700 underline">abrir</button>}
                       </div>
                     ))}
@@ -1596,7 +1599,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" data-testid="antecedentes-detalle">
         <h3 className="font-bold text-slate-900 text-sm">Antecedentes: tiempo y tratamiento</h3>
-        <p className="text-[11px] text-slate-500">Para cada antecedente: tiempo de evolución, qué toma y si cumple. Lo que marque en la receta «¿Para qué es?» se carga solo al guardar. Desmarque «Crónico / fijo» si fue algo pasajero.</p>
+        <p className="text-[11px] text-slate-500">Para cada antecedente: tiempo de evolución, qué toma y si cumple. Lo que marque en la receta «¿Para qué es?» se carga solo al guardar. Cambie el estado si fue algo pasajero o ya está resuelto.</p>
         <AntecedentsEditor view="details" value={draft.activeAntecedents} onChange={v => patchDraft({ activeAntecedents: v })} />
       </section>
 

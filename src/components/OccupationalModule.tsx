@@ -22,7 +22,9 @@ import { CompanyReportModal } from './CompanyReportModal';
 import { findCie, mergeAntecedents } from '../utils/episodes';
 import { WorkerClinicalHistoryDrawer } from './WorkerClinicalHistoryDrawer';
 import { appLocale } from '../i18n';
-import { autofillOccupational, suggestAptitude, appendLines } from '../data/occupationalAuto';
+import { autofillOccupational, suggestAptitude, appendLines, chartNotes, stillCurrent } from '../data/occupationalAuto';
+import { isStanding } from '../data/problemStatus';
+import { reconcile } from '../utils/problems';
 import { DxListEditor } from './HospitalShared';
 import { LabReadModal, dropAttachments } from './LabReadModal';
 import type { LabReadSaved } from './LabReadModal';
@@ -225,6 +227,8 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     notify('Sugerencia agregada. Revise el dictamen y las recomendaciones antes de guardar.', 'info');
   };
 
+  const chartInfo = useMemo(() => (selectedPatient ? chartNotes(patients.find(p => p.id === selectedPatient.id) || selectedPatient, activeEvalMeta?.date || todayStr()) : []), [patients, selectedPatient, activeEvalMeta]);
+
   /** Vuelve a traer de la ficha lo que esté vacío (diagnósticos, signos, remedios, laboratorio, estudios). */
   const refillFromChart = (p: Patient | null = selectedPatient) => {
     if (!p) return;
@@ -317,7 +321,8 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       next.jobPosition = prevEval.jobPosition || '';
       next.workShift = prevEval.workShift || '';
       next.riskFactors = { ...next.riskFactors, ...(prevEval.riskFactors || {}) };
-      next.antecedents.basePathologies = [...(prevEval.antecedents?.basePathologies || [])];
+      next.antecedents.basePathologies = stillCurrent(patient, prevEval.antecedents?.basePathologies || []);
+      if (prevEval.antecedents?.origins) next.antecedents.origins = { ...prevEval.antecedents.origins };
       next.antecedents.regularMedication = prevEval.antecedents?.regularMedication || '';
       next.examType = 'Periódico Anual';
     }
@@ -648,9 +653,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       } else {
         newOccList = [evalRecord, ...occList];
       }
-      // Las patologías de base declaradas pasan a la lista única de antecedentes del paciente.
-      const basePaths = (evalRecord.antecedents?.basePathologies || []).filter(x => x.trim()).map(n => ({ code: findCie(n), name: n.trim(), time: '', treatment: false, medication: '', dxDate: evalRecord.date }));
-      return { ...p, occupationalHistory: newOccList, structuredAntecedents: mergeAntecedents(p.structuredAntecedents || [], basePaths), updatedAt: new Date().toISOString() };
+      // Las patologías de base llegan a la lista única de antecedentes con su estado: lo crónico conocido, activo; lo agudo, como episodio;
+      // lo que no se puede clasificar, por confirmar. Accidentes y enfermedades del trabajo declarados quedan solo en esta evaluación.
+      return reconcile({ ...p, occupationalHistory: newOccList, updatedAt: new Date().toISOString() });
     });
 
     onSavePatient(updatedPatients);
@@ -677,7 +682,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     if (!selectedPatient) return;
     if (!window.confirm(`¿Eliminar la evaluación del ${record.date} (${record.companyName || 'sin empresa'})? No se puede deshacer.`)) return;
     onSavePatient(patients.map(p => (p.id === selectedPatient.id
-      ? { ...p, occupationalHistory: (p.occupationalHistory || []).filter(e => e.id !== record.id) }
+      ? reconcile({ ...p, occupationalHistory: (p.occupationalHistory || []).filter(e => e.id !== record.id), updatedAt: new Date().toISOString() })
       : p)));
     if (activeEvaluationId === record.id) {
       const blank = emptyForm();
@@ -721,12 +726,13 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     if (!selectedPatient) return null;
     const pastPathologies: string[] = [];
     if (selectedPatient.structuredAntecedents) {
-      selectedPatient.structuredAntecedents.forEach(a => { if (a.name) pastPathologies.push(a.name); });
+      selectedPatient.structuredAntecedents.filter(isStanding).forEach(a => { if (a.name) pastPathologies.push(a.name); });
     }
     const clinicalConsultsCount = selectedPatient.history?.length || 0;
+    const admissionsCount = selectedPatient.admissions?.length || 0;
     const occExamsCount = selectedPatient.occupationalHistory?.length || 0;
     return {
-      hasPreviousRecords: pastPathologies.length > 0 || clinicalConsultsCount > 0 || occExamsCount > 0,
+      hasPreviousRecords: pastPathologies.length > 0 || clinicalConsultsCount > 0 || occExamsCount > 0 || admissionsCount > 0,
       pathologies: pastPathologies,
       clinicalConsultsCount,
       occExamsCount,
@@ -1518,8 +1524,19 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                       value={formData.antecedents.basePathologies}
                       onChange={v => setFormData(prev => ({ ...prev, antecedents: { ...prev.antecedents, basePathologies: v } }))}
                       placeholder="Buscar diagnóstico o código CIE-10… (Enter agrega)"
-                      hint="Al guardar, los diagnósticos nuevos quedan también en los antecedentes de la ficha."
+                      hint="Al guardar, los diagnósticos crónicos conocidos quedan también en los antecedentes de la ficha; los demás quedan por confirmar."
                     />
+                    {formData.antecedents.basePathologies.some(d => formData.antecedents.origins?.[d]) && (
+                      <ul className="text-[11px] text-slate-600" data-testid="laboral-origen">
+                        {formData.antecedents.basePathologies.filter(d => formData.antecedents.origins?.[d]).map(d => <li key={d}><b>{d}</b> · de la ficha: {formData.antecedents.origins![d]}</li>)}
+                      </ul>
+                    )}
+                    {chartInfo.length > 0 && (
+                      <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-950 rounded-lg px-3 py-2" data-testid="laboral-avisos">
+                        <b>En la ficha y sin copiar (agréguelo solo si corresponde):</b>
+                        <ul className="list-disc ml-4">{chartInfo.map(n => <li key={n}>{n}</li>)}</ul>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       <span className="text-[11px] text-slate-500 self-center">Frecuentes:</span>
                       {SUGGESTED_PATHOLOGIES.map((path, idx) => (

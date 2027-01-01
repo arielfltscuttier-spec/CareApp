@@ -67,7 +67,9 @@ export interface PreopEvaluation {
   stopBang?: string;   // apnea del sueño (0–8)
   caprini?: string;    // riesgo de trombosis (puntos)
   bleedRisk?: '' | 'Bajo' | 'Alto'; // riesgo de sangrado del procedimiento
-  meds?: string[];     // remedios a revisar antes de operar
+  meds?: string[];     // remedios a revisar antes de operar (no es la medicación habitual: no pasa a la ficha)
+  medsOrigin?: Record<string, string>; // de dónde salió cada uno
+  medsAsk?: string[];  // recetas anteriores: preguntar si los sigue tomando
   vitals?: PreopVitals;          // signos vitales del día de la evaluación
   highRiskSurgery?: boolean;     // cirugía de alto riesgo (para el índice de Lee)
   origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
