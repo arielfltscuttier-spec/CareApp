@@ -96,6 +96,7 @@ export interface ConsultationRecord {
   paysLater?: boolean;     // lo paga el seguro después (planilla de control)
   paidAt?: string;         // aaaa-mm-dd: cuándo pagó el seguro
   research?: EncounterData; // datos para estadística (días de evolución, escalas, laboratorio numérico)
+  specialty?: import('../config/specialties').SpecialtyId; // en qué especialidad se atendió (para sus frecuentes)
 }
 
 /** Foto o archivo adjunto (el archivo en sí se guarda aparte: en el equipo y en el Drive del médico). */

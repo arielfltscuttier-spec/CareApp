@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Circle, Loader2, Mic, Settings, Sparkles, Square, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Circle, Loader2, Mic, Settings, Sparkles, Square, Trash2 } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import { DictateButton } from './DictateButton';
@@ -9,6 +9,8 @@ import { DATA_RULE, PRESENTATION_LIST, STUDY_TYPE_LIST, askStructured, clinicalE
 import type { AiPrompt, EngineId } from '../services/aiEngines';
 import { loadCie10Full } from '../data/cie10Full';
 import { openAiSettings } from './AiPanel';
+import { AiDataNotice } from './ConsultParts';
+import { allergyConflicts } from '../utils/allergies';
 
 /** Lo que la IA saca del dictado. Campos vacíos = no se dijo. */
 export interface DictationResult {
@@ -46,6 +48,28 @@ const VITAL_LABEL: Record<string, string> = { bp_systolic: 'PAS', bp_diastolic: 
 /** Palabras comunes que también son nombres: solas no se tapan (sí junto al resto del nombre). */
 const COMMON = new Set(['paciente', 'tres', 'rosa', 'luz', 'paz', 'blanca', 'cruz', 'dolores', 'mercedes', 'angeles', 'pilar', 'consuelo', 'socorro', 'amparo', 'esperanza', 'gloria', 'victoria', 'soledad', 'flor', 'sol', 'mar', 'leal', 'franco', 'blanco', 'moreno', 'rubio', 'bueno', 'santo', 'santa', 'del', 'los', 'las']);
 const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const NOTHING: DictationResult = { motive: '', hpi: '', physicalExam: '', vitals: { bp_systolic: '', bp_diastolic: '', pulse: '', respRate: '', temp: '', satO2: '', glycemia: '', weight: '', height: '' }, diagnoses: [], studies: [], medications: [], goals: '', symptomDays: '', eva: '', glasgow: '' };
+
+export interface DictationItem { key: string; label: string; text: string; /** Diagnósticos, estudios y remedios se aprueban de a uno. */ single?: boolean; part: Partial<DictationResult> }
+/** El borrador de la IA separado en partes: cada una se aprueba o se rechaza sola. */
+export function dictationItems(r: DictationResult): DictationItem[] {
+  const vit = Object.entries(r.vitals).filter(([, v]) => v);
+  const out: DictationItem[] = [
+    { key: 'motive', label: 'Motivo', text: r.motive, part: { motive: r.motive } },
+    { key: 'hpi', label: 'Enf. actual', text: r.hpi, part: { hpi: r.hpi } },
+    { key: 'vitals', label: 'Signos vitales', text: vit.map(([k, v]) => `${VITAL_LABEL[k]} ${v}`).join(' · '), part: { vitals: r.vitals } },
+    { key: 'physicalExam', label: 'Examen físico', text: r.physicalExam, part: { physicalExam: r.physicalExam } },
+    ...r.diagnoses.map((d, i) => ({ key: `dx${i}`, label: 'Diagnóstico', single: true, text: [d.code, d.name].filter(Boolean).join(' - '), part: { diagnoses: [d] } })),
+    ...r.studies.map((x, i) => ({ key: `st${i}`, label: 'Estudio', single: true, text: `${x.type}: ${x.content}`, part: { studies: [x] } })),
+    ...r.medications.map((m, i) => ({ key: `md${i}`, label: 'Receta', single: true, part: { medications: [m] },
+      text: `${[m.drug, m.conc].filter(Boolean).join(' ')} (${[m.presentation, m.boxes ? `${m.boxes} caja${m.boxes === '1' ? '' : 's'}` : m.qty ? `x${m.qty}` : ''].filter(Boolean).join(' · ')}) ${[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}`.trim() })),
+    { key: 'goals', label: 'Indicaciones', text: r.goals, part: { goals: r.goals } },
+    { key: 'stats', label: 'Estadística', text: [r.symptomDays && `${r.symptomDays} días de evolución`, r.eva && `EVA ${r.eva}`, r.glasgow && `Glasgow ${r.glasgow}`].filter(Boolean).join(' · '), part: { symptomDays: r.symptomDays, eva: r.eva, glasgow: r.glasgow } },
+  ];
+  return out.filter(x => x.text);
+}
+export const mergeParts = (items: DictationItem[]): DictationResult => items.reduce<DictationResult>((a, x) => ({ ...a, ...x.part }), NOTHING);
 
 /** Saca nombre y C.I. del paciente del texto antes de mandarlo a la IA. */
 export function anonymize(text: string, p: Pick<Patient, 'fullName' | 'id'>): string {
@@ -217,20 +241,18 @@ export const ConsultDictation: React.FC<{
   };
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 
-  const apply = () => {
-    if (!result) return;
-    onApply(result);
-    setResult(null); setText(''); setTalk(false); setOpen(false);
-    notify('Dictado pasado a la consulta. Revise cada campo antes de guardar.', 'success');
+  const [decided, setDecided] = useState<Record<string, 'si' | 'no' | undefined>>({});
+  useEffect(() => setDecided({}), [result]);
+  const items = result ? dictationItems(result) : [];
+  const waiting = items.filter(x => !decided[x.key]);
+  const quick = waiting.filter(x => !x.single);
+  const approve = (list: DictationItem[]) => {
+    onApply(list.length === 1 ? { ...NOTHING, ...list[0].part } : mergeParts(list));
+    setDecided(d => ({ ...d, ...Object.fromEntries(list.map(x => [x.key, 'si' as const])) }));
   };
-
-  const vitals = result ? Object.entries(result.vitals).filter(([, v]) => v) : [];
-  const row = (label: string, value: React.ReactNode) => (
-    <div className="grid grid-cols-[110px_1fr] gap-2 py-1.5 border-b border-violet-100 last:border-0">
-      <span className="text-[11px] font-bold text-violet-900 uppercase tracking-wide">{label}</span>
-      <div className="text-sm text-slate-800 whitespace-pre-wrap">{value || <span className="text-slate-400">—</span>}</div>
-    </div>
-  );
+  const finish = () => {
+    setResult(null); setText(''); setTalk(false); setOpen(false);
+  };
 
   return (
     <section className="bg-gradient-to-br from-violet-50 to-white rounded-xl border border-violet-200" data-testid="dictado-consulta">
@@ -268,6 +290,7 @@ export const ConsultDictation: React.FC<{
             O toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.{' '}
             {usesAudioAi(prefs) ? <>Toque de nuevo el micrófono para terminar; las comas y los puntos se ponen solos. </> : <>Puede decir <b>"coma"</b>, <b>"punto"</b> o <b>"punto y aparte"</b>. </>}Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.
           </p>
+          <AiDataNotice providers={engines.length ? [chosen, ...engines.filter(x => x !== chosen)].map(providerName) : []} sends="el texto dictado, sexo y edad." />
           <div className="relative">
             <textarea rows={6} value={text} onChange={e => setText(e.target.value)} aria-label="Texto dictado"
               placeholder={speechSupported() ? 'Toque el micrófono y hable… (o escriba aquí)' : 'Este navegador no permite dictar: escriba aquí o use Chrome / Edge / el celular.'}
@@ -295,19 +318,28 @@ export const ConsultDictation: React.FC<{
 
           {result ? (
             <div className="bg-white border border-violet-200 rounded-xl p-3" data-testid="dictado-resultado">
-              <div className="text-xs text-slate-500 mb-1">Así quedaría la consulta ({source}). Lo que ya escribió no se borra: se agrega.</div>
-              {row('Motivo', result.motive)}
-              {row('Enf. actual', result.hpi)}
-              {row('Signos vitales', vitals.map(([k, v]) => `${VITAL_LABEL[k]} ${v}`).join(' · '))}
-              {row('Examen físico', result.physicalExam)}
-              {row('Diagnósticos', result.diagnoses.map(d => `${d.code ? d.code + ' - ' : ''}${d.name}`).join('\n'))}
-              {row('Estudios', result.studies.map(s => `${s.type}: ${s.content}`).join('\n'))}
-              {row('Receta', result.medications.map(m => `${m.drug} ${m.conc} (${m.presentation}${m.boxes ? ` · ${m.boxes} caja${m.boxes === '1' ? '' : 's'}` : m.qty ? ' x' + m.qty : ''}) ${[m.dose, m.freq, m.duration].filter(Boolean).join(', ')}`).join('\n'))}
-              {row('Indicaciones', result.goals)}
-              {result.symptomDays || result.eva || result.glasgow ? row('Estadística', [result.symptomDays && `${result.symptomDays} días de evolución`, result.eva && `EVA ${result.eva}`, result.glasgow && `Glasgow ${result.glasgow}`].filter(Boolean).join(' · ')) : null}
-              <div className="flex flex-wrap gap-2 pt-3">
-                <button type="button" onClick={apply} className="bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 rounded-xl text-xs font-bold">Pasar a la consulta</button>
-                <button type="button" onClick={() => setResult(null)} className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Descartar</button>
+              <p className="text-xs text-slate-600 mb-1">{`Borrador de la IA (${source}).`} <span>Apruebe o rechace cada parte: solo lo aprobado pasa a la consulta. Lo que ya escribió no se borra.</span></p>
+              {items.length === 0 && <p className="py-2 text-sm text-slate-600">No se encontró ningún dato de consulta en el texto.</p>}
+              {items.map(x => {
+                const st = decided[x.key];
+                const allergy = x.part.medications ? allergyConflicts(patient.allergies, x.part.medications as any)[0] : '';
+                return (
+                  <div key={x.key} data-testid={`borrador-${x.key}`} className="flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-1 py-2 border-b border-slate-100 last:border-0">
+                    <span className="w-full sm:w-28 shrink-0 text-xs font-bold text-slate-600 sm:pt-2">{x.label}</span>
+                    <div className={`flex-1 min-w-[12rem] text-sm text-slate-900 whitespace-pre-wrap sm:pt-1.5 ${st === 'no' ? 'opacity-50 line-through' : ''}`}><span data-notr>{x.text}</span>{allergy ? <b className="block text-xs text-red-700">{`Alergia: ${allergy}`}</b> : null}</div>
+                    {st === 'si' ? <span className="min-h-10 px-2 text-xs font-bold text-emerald-700 flex items-center gap-1"><Check size={14} /> Agregado</span>
+                      : st === 'no' ? <button type="button" onClick={() => setDecided(d => ({ ...d, [x.key]: undefined }))} className="min-h-10 px-2 text-xs font-bold text-slate-600 underline">Rechazado (deshacer)</button>
+                      : <span className="flex gap-1.5">
+                          <button type="button" onClick={() => approve([x])} className="min-h-10 px-3 rounded-lg bg-teal-50 ring-1 ring-teal-300 text-teal-800 text-xs font-bold hover:bg-teal-100">Aprobar</button>
+                          <button type="button" onClick={() => setDecided(d => ({ ...d, [x.key]: 'no' }))} className="min-h-10 px-3 rounded-lg text-slate-600 text-xs font-bold hover:bg-slate-100">Rechazar</button>
+                        </span>}
+                  </div>
+                );
+              })}
+              <div className="flex flex-wrap items-center gap-2 pt-3">
+                {quick.length > 1 ? <button type="button" onClick={() => approve(quick)} className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white px-4 rounded-xl text-xs font-bold" data-testid="aprobar-textos">Aprobar textos y signos</button> : null}
+                <button type="button" onClick={finish} className="min-h-11 px-4 text-xs font-bold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 rounded-xl">{waiting.length ? 'Cerrar y descartar lo demás' : 'Listo'}</button>
+                {waiting.some(x => x.single) ? <span className="text-xs text-slate-600">Diagnósticos, estudios y receta se aprueban de a uno.</span> : null}
               </div>
             </div>
           ) : null}

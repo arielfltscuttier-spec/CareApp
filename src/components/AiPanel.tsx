@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { logAccess } from '../services/accessLog';
 import { Brain, Sparkles, Copy, Check, AlertTriangle, Plus, Settings } from 'lucide-react';
-import { askEngine, clinicalEngines, engineFor, engineInfo, loadAiPrefs, runsInApp } from '../services/aiEngines';
+import { askEngine, clinicalEngines, engineFor, engineInfo, providerName, loadAiPrefs, runsInApp } from '../services/aiEngines';
 import type { EngineId } from '../services/aiEngines';
 import { AiWebButtons } from './MedicalAis';
+import { AiDataNotice } from './ConsultParts';
 
 export interface AiState { loading: boolean; analysis: any | null; source?: string; error?: string }
 
@@ -70,13 +71,25 @@ const levelOf = (w: unknown) => {
 export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar IA', addDxLabel = '+ Agregar', onAddDx, onAddStudy, onAddMed, addMedLabel = '+ Receta', addStudyLabel = '+ Solicitud', externalCase, notify }) => {
   const a = state.analysis;
   const [copied, setCopied] = useState(false);
-  const [done, setDone] = useState<Record<string, boolean>>({});
-  const mark = (k: string) => setDone(d => ({ ...d, [k]: true }));
+  const [done, setDone] = useState<Record<string, 'si' | 'no' | undefined>>({});
+  const mark = (k: string, v?: 'si' | 'no') => setDone(d => ({ ...d, [k]: v }));
+  // Otra respuesta de la IA: se decide todo de nuevo.
+  useEffect(() => setDone({}), [a]);
   const copyAll = async () => {
     try { await navigator.clipboard.writeText(analysisToText(a)); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     catch { notify?.('No se pudo copiar al portapapeles.', 'error'); }
   };
-  const addBtn = 'text-[11px] font-bold text-teal-700 hover:text-teal-900 whitespace-nowrap flex items-center gap-0.5';
+  const decide = (k: string, label: string, add: () => void, blocked = false) => (
+    <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-start gap-1 text-xs font-bold">
+      {done[k] === 'si' ? <span className="min-h-9 px-2 text-emerald-700 flex items-center gap-1"><Check size={13} /> Agregado</span>
+        : done[k] === 'no' ? <button type="button" onClick={() => mark(k)} className="min-h-9 px-2 text-slate-600 underline">Rechazado (deshacer)</button>
+        : <>
+          {!blocked && <button type="button" onClick={() => { add(); mark(k, 'si'); }} className="min-h-9 px-2.5 rounded-lg ring-1 ring-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100 whitespace-nowrap">{label}</button>}
+          <button type="button" onClick={() => mark(k, 'no')} className="min-h-9 px-2.5 rounded-lg text-slate-600 hover:bg-slate-100">Rechazar</button>
+        </>}
+    </div>
+  );
+  const off = (k: string) => (done[k] === 'no' ? ' opacity-50' : '');
   const sus: any[] = a?.suspicions || [];
   const principal = sus.filter(s => !isDifferential(s.kind));
   const differential = sus.filter(s => isDifferential(s.kind));
@@ -92,10 +105,10 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
   const run = (id: EngineId) => { setLastEngine(id); onRun(id); };
   const SusRow = (x: any, i: number, p: string) => (
     <div key={p + i} className="border rounded-lg p-2 mt-1 flex justify-between gap-2 bg-white">
-      <div className="text-xs"><b>{x.diagnosis}</b> {x.cie10 && <span className="font-mono text-slate-500">({x.cie10})</span>}
+      <div className={'text-xs' + off(p + i)}><b>{x.diagnosis}</b> {x.cie10 && <span className="font-mono text-slate-500">({x.cie10})</span>}
         {x.probability && <span className="ml-1 text-[10px] uppercase font-bold text-violet-700">{x.probability}</span>}
         {x.rationale && <div className="text-slate-600 mt-0.5">{x.rationale}</div>}</div>
-      {onAddDx && <button type="button" disabled={done[p + i]} onClick={() => { onAddDx(x.cie10 || '', x.diagnosis); mark(p + i); }} className={addBtn + ' disabled:text-slate-400'}>{done[p + i] ? <><Check size={12} /> Agregado</> : addDxLabel}</button>}
+      {onAddDx && decide(p + i, addDxLabel, () => onAddDx(x.cie10 || '', x.diagnosis))}
     </div>
   );
 
@@ -121,7 +134,8 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
           No tiene ninguna IA elegida para esta pantalla. <button type="button" onClick={openAiSettings} className="font-bold text-violet-700 underline">Elegir IA</button>
         </div>
       )}
-      <p className="text-[11px] text-slate-500">Solo se envía el cuadro clínico, sexo y edad. No se envían nombre, C.I. ni teléfono. Solo se consulta al presionar el botón. Todo es <b>sugerencia: revise dosis, interacciones y disponibilidad</b>; la decisión es suya.</p>
+      <AiDataNotice providers={inApp.map(providerName)} sends="sexo, edad, lo escrito en esta atención, alergias, antecedentes, medicación, laboratorio y atenciones anteriores." />
+      <p className="text-xs text-slate-600">Todo es <b>sugerencia: revise dosis, interacciones y disponibilidad</b>; la decisión es suya.</p>
       {state.error && <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2">{state.error}</div>}
       {a && (
         <div className="space-y-3 text-sm">
@@ -143,8 +157,8 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
               <b className="text-xs text-slate-700">Estudios sugeridos</b>
               {a.studies.map((s: any, i: number) => (
                 <div key={i} className="border rounded-lg p-2 mt-1 flex justify-between gap-2 bg-white">
-                  <div className="text-xs"><span className="text-[10px] font-bold text-slate-500 uppercase">{s.type}</span><br /><b>{s.content}</b>{s.justification && <div className="text-slate-600">{s.justification}</div>}</div>
-                  {onAddStudy && <button type="button" disabled={done['s' + i]} onClick={() => { onAddStudy(s.type, s.content); mark('s' + i); }} className={addBtn + ' disabled:text-slate-400'}>{done['s' + i] ? <><Check size={12} /> Agregado</> : addStudyLabel}</button>}
+                  <div className={'text-xs' + off('s' + i)}><span className="text-[10px] font-bold text-slate-500 uppercase">{s.type}</span><br /><b>{s.content}</b>{s.justification && <div className="text-slate-600">{s.justification}</div>}</div>
+                  {onAddStudy && decide('s' + i, addStudyLabel, () => onAddStudy(s.type, s.content))}
                 </div>
               ))}
             </div>
@@ -155,10 +169,10 @@ export const AiPanel: React.FC<Props> = ({ state, onRun, runLabel = 'Consultar I
               {a.medications.map((m: any, i: number) => (
                 <div key={i} className={'border rounded-lg p-2 mt-1 ' + (levelOf(m.warningLevel) === 'contraindicated' ? 'border-red-300' : 'bg-white')}>
                   <div className="flex justify-between gap-2">
-                    <div className="text-xs"><b>{m.drug}</b> {m.conc} <span className="text-slate-500">({m.presentation})</span><br />
+                    <div className={'text-xs' + off('m' + i)}><b>{m.drug}</b> {m.conc} <span className="text-slate-500">({m.presentation})</span><br />
                       {[m.qty && `Cant.: ${m.qty}`, m.dose, m.route && `vía ${m.route}`, m.freq, m.duration && `por ${m.duration}`].filter(Boolean).join(' · ')}
                       {m.reason && <div className="text-slate-500">{m.reason}</div>}</div>
-                    {onAddMed && levelOf(m.warningLevel) !== 'contraindicated' && <button type="button" disabled={done['m' + i]} onClick={() => { onAddMed(m); mark('m' + i); }} className={addBtn + ' disabled:text-slate-400'}>{done['m' + i] ? <><Check size={12} /> Agregado</> : <><Plus size={12} />{addMedLabel.replace(/^\+\s*/, '')}</>}</button>}
+                    {onAddMed && decide('m' + i, addMedLabel, () => onAddMed(m), levelOf(m.warningLevel) === 'contraindicated')}
                   </div>
                   {m.warning && <div className={'mt-1 text-[11px] border rounded px-2 py-1 ' + (levelCls[levelOf(m.warningLevel)])}>⚠ {m.warning}</div>}
                   {(m.inCatalog === false || m.availabilityNote) && <div className="mt-1 text-[11px] text-orange-700 bg-orange-50 border border-orange-200 rounded px-2 py-1">Verificar disponibilidad en Paraguay{m.availabilityNote ? `: ${m.availabilityNote}` : ''}</div>}
