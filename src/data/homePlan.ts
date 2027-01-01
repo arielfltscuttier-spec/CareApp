@@ -1,3 +1,4 @@
+import { isStanding } from './problemStatus';
 import type { ConsultationRecord, Medication, Patient } from '../types/clinical';
 
 /**
@@ -41,7 +42,7 @@ export function planMeds(p: Patient, consult?: PlanConsult | null): Medication[]
   if (today.length) return today;
   const last = byIdDesc(p).find(h => ok(h.medications).length);
   if (last) return ok(last.medications);
-  return (p.structuredAntecedents || []).filter(a => a.treatment && a.medication?.trim())
+  return (p.structuredAntecedents || []).filter(a => isStanding(a) && a.treatment && a.medication?.trim())
     .map(a => ({ drug: a.medication!.trim(), conc: '', presentation: '', qty: '', dose: '', freq: '', duration: '' }));
 }
 

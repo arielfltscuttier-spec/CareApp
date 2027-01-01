@@ -61,7 +61,7 @@ import { syncAiPrefs } from './services/aiEngines';
 import { googleConfigured, savedEmail, getAccessToken, hasValidToken, onToken, signOut, usesRedirectLogin, trySilentReconnect } from './services/googleAuth';
 import { mergeById, mergePatient } from './utils/merge';
 import { timeStr } from './utils/format';
-import { backfillPatient } from './utils/episodes';
+import { reconcileAll } from './utils/problems';
 
 const SS_WORKPLACE = 'careapp_workplace_today';
 const LS_LETTERHEAD = 'medigestion_letterhead';
@@ -378,7 +378,8 @@ function DoctorApp() {
 
   const persist = useCallback(
     (patch: Partial<Data>) => {
-      const next: Data = { ...latest.current, ...patch };
+      // Todo lo que se guarda pasa por acá: los diagnósticos de cualquier hoja llegan a la lista única de antecedentes.
+      const next: Data = { ...latest.current, ...patch, ...(patch.patients ? { patients: reconcileAll(patch.patients) } : {}) };
       latest.current = next;
       setPatients(next.patients);
       setCompanies(next.companies);
@@ -564,11 +565,11 @@ function DoctorApp() {
     };
   }, [loadState, syncNow]);
 
-  // Una sola vez por paciente: los diagnósticos ya cargados pasan a su lista de antecedentes
+  // Fichas que llegan de otro equipo, de un respaldo o de una versión anterior: se ponen al día solo con lo que falta
   useEffect(() => {
     if (loadState !== 'ready') return;
-    if (!patients.some(p => !p.antecedentsBackfilled)) return;
-    persist({ patients: latest.current.patients.map(backfillPatient) });
+    const list = reconcileAll(latest.current.patients);
+    if (list !== latest.current.patients) persist({ patients: list });
   }, [loadState, patients, persist]);
 
   // Aviso si se intenta cerrar con cambios sin guardar

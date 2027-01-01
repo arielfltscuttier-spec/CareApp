@@ -1,3 +1,4 @@
+import { countsAsDisease } from './problemStatus';
 import type { Patient } from '../types/clinical';
 import { num } from './baseline';
 import { ageAt, collectLabColumns, collectVitalColumns, displayToIso } from './labs';
@@ -519,7 +520,7 @@ export const PROGRAM_BY_KEY: Record<string, ProgramDef> = Object.fromEntries(PRO
 // ---------------------------------------------------------------
 export function patientCodes(p: Patient): string[] {
   const s = new Set<string>();
-  for (const a of p.structuredAntecedents || []) if (a.code) s.add(a.code.toUpperCase());
+  for (const a of p.structuredAntecedents || []) if (a.code && countsAsDisease(a)) s.add(a.code.toUpperCase());
   for (const h of p.history || []) for (const d of h.diagnoses || []) if (d.code) s.add(String(d.code).toUpperCase());
   return [...s];
 }

@@ -1,3 +1,4 @@
+import { isStanding } from './problemStatus';
 import { PLASTIC_GENERAL_RISKS, PLASTIC_PRE, PLASTIC_SURGERIES, INJECTABLE_GENERAL_RISKS, INJECTABLE_PRE, INJECTABLES, SURGICAL_PROTOCOLS } from './plasticSurgery';
 /**
  * Documentos automáticos: plantillas de texto que se completan con los datos de la consulta.
@@ -107,7 +108,7 @@ export function buildContext(patient: Patient, c: Partial<ConsultationRecord> | 
   const dx = (c?.diagnoses || []).filter(d => d.name).map(d => (d.code ? `${d.name} (CIE-10 ${d.code})` : d.name));
   const v = c?.vitals;
   const vit = v ? [v.bp_systolic && `PA ${v.bp_systolic}/${v.bp_diastolic} mmHg`, v.pulse && `FC ${v.pulse} lpm`, v.respRate && `FR ${v.respRate} rpm`, v.temp && `T ${v.temp} °C`, v.satO2 && `SpO2 ${v.satO2}%`, v.weight && `Peso ${v.weight} kg`].filter(Boolean).join(', ') : '';
-  const ants = (patient.structuredAntecedents || []).map(a => [a.name, a.time && `(${a.time})`, a.treatment && a.medication && `en tratamiento con ${a.medication}`].filter(Boolean).join(' '));
+  const ants = (patient.structuredAntecedents || []).filter(isStanding).map(a => [a.name, a.time && `(${a.time})`, a.treatment && a.medication && `en tratamiento con ${a.medication}`].filter(Boolean).join(' '));
   const meds = (c?.medications || []).filter(m => m.drug).map(m => `${m.drug} ${m.conc || ''}: ${[m.dose, m.freq, m.duration && `por ${m.duration}`].filter(Boolean).join(', ')}`.replace(/\s+:/, ':'));
   const studies = [...(c?.studyResults || []), ...(c?.studyRequests || [])].filter(s => s.content);
   const female = patient.gender === 'F';

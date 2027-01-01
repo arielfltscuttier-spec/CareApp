@@ -1,8 +1,12 @@
 import type { Patient, ConsultationRecord, VitalSigns, StructuredAntecedent, ClinicalDiagnosis, Medication, StudyRequest } from '../types/clinical';
 import { EVOLUTION_SYSTEM_KEYS } from '../types/hospital';
 import type { Admission, DayOrders, EvolutionSystems } from '../types/hospital';
-import { ddi } from './format';
+import { ddi, dmyToIso } from './format';
 import { dxKey, isStandingAntecedent, recurrences, treatmentDays } from './episodes';
+import { finalDiagnoses, lastEvolution, medicationList, sourceText } from './problems';
+import { antStatus } from '../data/problemStatus';
+import type { ProblemStatus } from '../data/problemStatus';
+import { PREOP_HISTORY_KEYS } from '../types/hospital';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, shortDate } from '../data/labs';
 import { activePrograms, contextFor, followupsOf } from '../data/programs';
 
@@ -13,12 +17,20 @@ const line = (label: string, v?: string | number | null) => (v !== undefined && 
 export function antecedentsText(ants: StructuredAntecedent[], free?: string): string {
   const all = (ants || []).filter(a => a.name);
   const list = all.filter(isStandingAntecedent);
-  const past = all.filter(a => !isStandingAntecedent(a));
+  const at = (s: ProblemStatus) => all.filter(a => antStatus(a) === s);
+  const from = (a: StructuredAntecedent) => (sourceText(a) ? `; figura en: ${sourceText(a)}` : '');
+  const named = (l: StructuredAntecedent[], when: (a: StructuredAntecedent) => string = () => '') => l.map(a => `${a.code ? `${a.code} ` : ''}${a.name}${[a.dxDate, when(a)].filter(Boolean).length ? ` (${[a.dxDate, when(a)].filter(Boolean).join('; ')})` : ''}`).join('; ');
+  const groups: [string, string][] = [
+    ['Por confirmar (NO son problemas activos todavía)', named(at('pendiente'), a => sourceText(a))],
+    ['Resueltos', named(at('resuelto'), a => (a.resolvedDate ? `resuelto el ${a.resolvedDate}` : ''))],
+    ['Episodios agudos (no son crónicos)', named(at('agudo'))],
+    ['Datos laborales (no mezclar con enfermedades comunes)', named(at('laboral'))],
+  ];
   const out = list.map(a => {
-    const bits = [a.code ? `CIE-10 ${a.code}` : '', a.time ? `evolución ${a.time}` : '', a.dxDate ? `diagnosticado ${a.dxDate}` : '',
+    const bits = [a.code ? `CIE-10 ${a.code}` : '', antStatus(a) === 'activo' ? 'activo' : 'antecedente importante', a.time ? `evolución ${a.time}` : '', a.dxDate ? `diagnosticado ${a.dxDate}` : '',
       a.treatment ? `en tratamiento${a.medication ? ': ' + a.medication : ''}${a.adherence ? ` (cumplimiento ${a.adherence.toLowerCase()})` : ''}` : ''].filter(Boolean);
-    return `- ${a.name}${bits.length ? ' (' + bits.join('; ') + ')' : ''}`;
-  }).join('\n') + (past.length ? `\nEpisodios agudos anteriores (ya resueltos): ${past.map(a => `${a.name}${a.dxDate ? ` (${a.dxDate})` : ''}`).join('; ')}` : '');
+    return `- ${a.name} (${bits.join('; ')}${from(a)})`;
+  }).join('\n') + groups.filter(([, t]) => t).map(([l, t]) => `\n${l}: ${t}`).join('');
   return (out.trim() || '- Sin antecedentes estructurados') + (free && free.trim() ? `\nOtros antecedentes (texto libre): ${free.trim()}` : '');
 }
 
@@ -55,6 +67,7 @@ export function buildConsultDossier(patient: Patient, d: DraftLike): string {
   t += line('Indicaciones ya escritas', d.goals);
   t += `\n== ALERGIAS ==\n${patient.allergies?.trim() || 'No refiere / no registradas'}\n`;
   t += `\n== ANTECEDENTES ACTIVOS ==\n${antecedentsText(d.activeAntecedents, patient.antecedents)}\n`;
+  t += encountersText(patient);
   t += evolutionText(patient);
   const recs = recurrences(patient.history || [], d.diagnoses, d.date, d.id);
   if (recs.length) {
@@ -181,6 +194,47 @@ INSTRUCCIONES PARA LA RESPUESTA (soy médico; no me expliques las enfermedades):
 - 5) Banderas rojas para derivar o internar.
 - Si falta un dato clave para decidir, dime cuál en una línea.`;
 
+const newest = <T extends { date: string }>(l: T[] | undefined, n: number): T[] => [...(l || [])].sort((a, b) => dmyToIso(b.date).localeCompare(dmyToIso(a.date))).slice(0, n);
+
+/** Medicación separada: habitual, recetas vigentes, temporal, internación actual y recetas que ya terminaron. */
+function medicationText(p: Patient): string {
+  const all = medicationList(p);
+  const row = (k: string, l: string) => { const m = all.filter(x => x.kind === k); return m.length ? `${l}: ${m.map(x => `${x.text}${x.date ? ` (${x.from} ${x.date})` : ''}`).join('; ')}\n` : ''; };
+  const t = row('habitual', 'Habitual') + row('vigente', 'Receta vigente') + row('temporal', 'Tratamiento temporal') + row('internacion', 'Recibe internado') + row('anterior', 'Recetas anteriores (no se sabe si sigue)');
+  return t ? `\n== MEDICACIÓN ==\n${t}` : '';
+}
+
+/** Internaciones, preoperatorio y evaluación laboral (sin nombre de empresa ni de sanatorio). */
+function encountersText(p: Patient): string {
+  let t = '';
+  const adm = newest(p.admissions, 3);
+  const act = (p.admissions || []).find(a => a.status === 'active');
+  if (act && !adm.includes(act)) adm.unshift(act);
+  if (adm.length) t += '\n== INTERNACIONES ==\n';
+  for (const a of adm) {
+    t += `- Ingreso ${a.date}${a.status === 'active' ? ' (INTERNADO AHORA)' : a.discharge ? ` (alta ${a.discharge.date}${a.discharge.condition ? `, ${a.discharge.condition.toLowerCase()}` : ''})` : ''}. Motivo: ${a.reason || a.entry?.motive || 'sin cargar'}. Diagnósticos: ${finalDiagnoses(a).join('; ') || 'sin cargar'}\n`;
+    const e = lastEvolution(a);
+    if (a.status === 'active' && e?.evolution?.trim()) t += `  Última evolución ${e.date}: ${e.evolution.trim().slice(0, 500)}\n`;
+    if (a.status !== 'active' && a.discharge?.summary?.trim()) t += `  Epicrisis: ${a.discharge.summary.trim().slice(0, 500)}\n`;
+  }
+  for (const u of newest(p.urgencies, 2)) t += `- Urgencia ${u.date}: ${u.diagnosis || u.motive || 'sin diagnóstico'}\n`;
+  const pre = newest(p.preopEvaluations, 1)[0];
+  if (pre) {
+    const yes = PREOP_HISTORY_KEYS.filter(([k]) => pre.history?.[k]?.yes === true).map(([k, l]) => `${l}${pre.history[k].obs ? `: ${pre.history[k].obs}` : ''}`);
+    t += `\n== PREOPERATORIO ${pre.date} ==\n` + line('Diagnóstico', pre.diagnosis) + line('Cirugía propuesta', pre.procedure) + line('Respondió sí', yes.join('; '))
+      + line('Riesgo', [pre.asa && `ASA ${pre.asa}`, pre.rcri && `Lee ${pre.rcri}`, pre.surgicalRisk && `quirúrgico ${pre.surgicalRisk}`].filter(Boolean).join(', '))
+      + line('Remedios marcados para revisar antes de operar (no es la medicación habitual)', (pre.meds || []).join('; ')) + line('Recomendaciones', pre.recommendations?.slice(0, 400));
+  }
+  const occ = newest(p.occupationalHistory, 1)[0];
+  if (occ) {
+    const o = occ.antecedents;
+    t += `\n== EVALUACIÓN LABORAL ${occ.date}${occ.status === 'draft' ? ' (borrador)' : ''} ==\n` + line('Puesto', occ.jobPosition) + line('Dictamen', occ.aptitude) + line('Restricciones', occ.restrictionsDetail)
+      + line('Patologías de base declaradas', (o?.basePathologies || []).join('; ')) + line('Medicación declarada', o?.regularMedication) + line('Cirugías y traumatismos declarados', o?.surgicalTrauma)
+      + line('Accidentes de trabajo declarados', o?.declaredWorkAccidents) + line('Enfermedades del trabajo declaradas', o?.declaredOccupationalDiseases) + line('Hallazgos', occ.physicalExam?.hallazgosPatologicos);
+  }
+  return t;
+}
+
 /** Ficha completa resumida para «Resumen del paciente» (sin nombre, C.I. ni teléfono). */
 export function buildPatientDossier(p: Patient): string {
   let t = '';
@@ -194,7 +248,7 @@ export function buildPatientDossier(p: Patient): string {
       t += `- ${h.date}: ${h.motive || 'control'}${h.diagnoses?.length ? ` | Dx: ${dxText(h.diagnoses)}` : ''}${h.medications?.length ? ` | Receta: ${medsText(h.medications)}` : ''}${h.studyRequests?.length ? ` | Pidió: ${studiesText(h.studyRequests)}` : ''}\n`;
     }
   }
-  for (const a of (p.admissions || []).slice(-3)) t += `- Internación ${a.date}${a.discharge ? ` (alta ${a.discharge.date})` : ' (internado)'}: ${(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ')}\n`;
+  t += medicationText(p) + encountersText(p);
   t += evolutionText(p);
   return t.slice(0, 12000);
 }

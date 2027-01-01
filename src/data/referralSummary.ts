@@ -2,6 +2,7 @@ import type { ClinicalDiagnosis, Patient, StudyRequest, VitalSigns } from '../ty
 import { patientAgeYears } from '../types/clinical';
 import type { Admission } from '../types/hospital';
 import { isStandingAntecedent, dxKey } from '../utils/episodes';
+import { lastEvolution } from '../utils/problems';
 import { buildAdmissionDossier, buildPatientDossier } from '../utils/aiDossier';
 import { DATA_RULE, askStructured, engineFor, loadAiPrefs } from '../services/aiEngines';
 import type { AiPrompt } from '../services/aiEngines';
@@ -49,8 +50,7 @@ export const dxLabel = (d: ClinicalDiagnosis) => (d.code ? `${d.code} - ${d.name
 
 /** Contexto desde una internación: ingreso y la última evolución. */
 export function contextFromAdmission(p: Patient, a: Admission): ReferralContext {
-  const evs = [...(a.evolutions || [])];
-  const last = evs[evs.length - 1];
+  const last = lastEvolution(a);
   const en = a.entry;
   const v = last?.vitals || en?.vitals;
   const vit = v ? [v.pa && `PA ${v.pa}`, v.pulse && `FC ${v.pulse}`, v.fr && `FR ${v.fr}`, v.temp && `Temp ${v.temp}`, ('so2' in v && v.so2) ? `SatO2 ${v.so2}` : ''].filter(Boolean).join(' · ') : '';

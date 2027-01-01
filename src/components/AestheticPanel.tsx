@@ -1,3 +1,4 @@
+import { countsAsDisease, isStanding } from '../data/problemStatus';
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Printer, Sparkles, Trash2, Pencil, X, Repeat, Repeat2, Columns2, Boxes, PenLine, Receipt, HeartPulse } from 'lucide-react';
 import { PackagesPanel } from './PackagesPanel';
@@ -34,14 +35,14 @@ const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d|
 export function anamnesisFromPatient(p: Patient): AestheticRecord['anamnesis'] {
   const out: AestheticRecord['anamnesis'] = {};
   AESTHETIC_QUESTIONS.forEach(([k]) => (out[k] = { a: '', d: '' }));
-  const ants = p.structuredAntecedents || [];
+  const ants = (p.structuredAntecedents || []).filter(countsAsDisease);
   const text = (a: (typeof ants)[number]) => `${a.name} ${a.code || ''}`;
   const find = (re: RegExp) => ants.filter(a => re.test(text(a)));
   const set = (k: string, list: typeof ants, withMed = false) => {
     if (!list.length) return;
     out[k] = { a: 'si', d: list.map(a => `${a.name}${withMed && a.medication ? ` (${a.medication})` : ''}`).join('; ') };
   };
-  const treated = ants.filter(a => a.treatment && a.medication);
+  const treated = ants.filter(a => isStanding(a) && a.treatment && a.medication);
   if (treated.length) out.tratamiento = { a: 'si', d: treated.map(a => `${a.name}: ${a.medication}`).join('; ') };
   set('cirugias', find(/cirug|operad|ectom|plast[ií]a|ces[aá]rea|laparot|hernio|^Z9[0-8]/i));
   set('cardio', find(/card|isquem|infarto|\biam\b|coronari|arritm|fibrilaci|valvul|^I(0[5-9]|2|3|4|5)/i));

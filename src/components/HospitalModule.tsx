@@ -4,8 +4,8 @@ import {
 } from 'lucide-react';
 import { openCalculator } from './CalculatorsPanel';
 import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
-import { antsFromRows } from '../utils/episodes';
-import { dischargePatient, entryFor } from '../utils/inpatientSheets';
+import { applyListEdit } from '../utils/episodes';
+import { dischargePatient, entryFor, saveEntryIn } from '../utils/inpatientSheets';
 import { InpatientReadModal } from './InpatientReadModal';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
@@ -26,6 +26,7 @@ import { AiPanel, runClinicalAi } from './AiPanel';
 import type { AiState, AiMed } from './AiPanel';
 import { bumpDictationScope } from '../services/speech';
 import type { EngineId } from '../services/aiEngines';
+import { PendingProblems } from './ProblemsPanel';
 import { BaselineEditor } from './BaselineEditor';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { LabReadModal, dropAttachments } from './LabReadModal';
@@ -180,17 +181,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     } else setEditing(null);
   };
 
-  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when?: AdmissionWhen) => {
-    update(patientId, p => ({
-      ...p,
-      structuredAntecedents: antsFromRows(en.pathHistory, p.structuredAntecedents || []),
-      antecedents: en.pathOther,
-      admissions: (p.admissions || []).map(a => (a.id === admissionId ? {
-        ...a, entry: en, reason: a.reason || en.motive, diagnoses: en.diagnoses.length ? en.diagnoses : a.diagnoses, editedAt: new Date().toISOString(),
-        // La fecha de ingreso solo se cambia si todavía no pasaron los 7 días.
-        ...(when && !admissionDateLocked(a) ? { date: when.date, time: when.time } : {}),
-      } : a)),
-    }));
+  const saveEntry = (patientId: string, admissionId: number | string, en: AdmissionEntry, when: AdmissionWhen, opened: AdmissionEntry) => {
+    // La fecha de ingreso solo se cambia si todavía no pasaron los 7 días.
+    update(patientId, p => saveEntryIn(p, admissionId, en, opened, a => (admissionDateLocked(a) ? {} : { date: when.date, time: when.time })));
     setEditing(null);
     notify('Historia de ingreso guardada.', 'success');
   };
@@ -311,9 +304,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     notify('Alta registrada. Quedó guardada en la ficha del paciente.', 'success');
   };
 
-  const savePreop = (patientId: string, e: PreopEvaluation, isNew: boolean, ants?: StructuredAntecedent[]) => {
+  const savePreop = (patientId: string, e: PreopEvaluation, isNew: boolean, ants: StructuredAntecedent[], opened: StructuredAntecedent[]) => {
     // Lo escrito en la hoja queda en la ficha: antecedentes, cirugías, alergias, grupo sanguíneo y tratamientos.
-    update(patientId, p => applyPreopToPatient(p, e, isNew, ants));
+    update(patientId, p => applyPreopToPatient(p, e, isNew, applyListEdit(p.structuredAntecedents || [], opened, ants)));
     setEditing(null);
     notify('Evaluación pre-quirúrgica guardada. Los datos pasaron a la ficha del paciente.', 'success');
   };
@@ -426,6 +419,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             ><Trash2 size={13} /> Eliminar internación</button>
           </div>
         </div>
+
+        <PendingProblems patient={p} only={String(a.id)} onChange={list => update(p.id, x => ({ ...x, structuredAntecedents: list }))} />
 
         {(p.preopEvaluations || []).length > 0 && listPreops(p)}
 
@@ -656,8 +651,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       return (
         <EntryModal
           patient={p} admission={adm} initial={editing.value} onClose={close} attach={attachFor(p.id)}
-          onSave={(en, w) => saveEntry(p.id, adm.id, en, w)}
-          onPrint={(en, w) => { saveEntry(p.id, adm.id, en, w); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
+          onSave={(en, w) => saveEntry(p.id, adm.id, en, w, editing.value)}
+          onPrint={(en, w) => { saveEntry(p.id, adm.id, en, w, editing.value); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: 'entry', tab: 'ingreso' }); }}
         />
       );
     }
@@ -692,8 +687,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       return (
         <PreopEditor
           patient={p} initial={editing.value} isNew={editing.isNew} onClose={close}
-          onSave={(e, ants) => savePreop(p.id, e, editing.isNew, ants)}
-          onPrint={(e, ants) => { savePreop(p.id, e, editing.isNew, ants); setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' }); }}
+          onSave={(e, ants, opened) => savePreop(p.id, e, editing.isNew, ants, opened)}
+          onPrint={(e, ants, opened) => { savePreop(p.id, e, editing.isNew, ants, opened); setPrintReq({ patientId: p.id, preopId: e.id, tab: 'preop' }); }}
         />
       );
     return null;

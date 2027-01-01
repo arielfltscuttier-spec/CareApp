@@ -1,4 +1,4 @@
-import type { Patient } from '../types/clinical';
+import type { Patient, StructuredAntecedent } from '../types/clinical';
 
 /**
  * Une dos versiones del mismo paciente que cambiaron en equipos distintos
@@ -57,6 +57,14 @@ export function mergePatient(a: Patient, b: Patient): Patient {
     seen.add(k);
     return true;
   });
+  // El estado que el médico decidió más tarde manda, aunque lo haya puesto en el otro equipo.
+  merged.structuredAntecedents = (merged.structuredAntecedents as StructuredAntecedent[]).map(x => {
+    const o = (older.structuredAntecedents || []).find(y => antecedentKey(y) === antecedentKey(x));
+    if (!o || String(o.statusAt || '') <= String(x.statusAt || '')) return x;
+    const { auto, ...rest } = x;
+    return { ...rest, status: o.status, statusAt: o.statusAt, chronic: o.chronic, resolvedDate: o.resolvedDate };
+  });
+  if (a.problemSync || b.problemSync) merged.problemSync = [...new Set([...(a.problemSync || []), ...(b.problemSync || [])])].sort();
   const ba = String(a.baseline?.updatedAt || ''), bb = String(b.baseline?.updatedAt || '');
   if (a.baseline || b.baseline) merged.baseline = ba >= bb ? (a.baseline || b.baseline) : (b.baseline || a.baseline);
   return merged as Patient;

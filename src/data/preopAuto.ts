@@ -11,7 +11,9 @@ import { NORMAL_EXAM } from '../types/hospital';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, limits, shortDate } from './labs';
 import { COMORBIDITIES, antecedentMatches, baselineFromPreop, bmi as calcBmi, num } from './baseline';
 import { PREOP_MEDS } from './specialtyForms';
-import { mergeAntecedents, findCie, dxNameOnly } from '../utils/episodes';
+import { antStatus, isStanding } from './problemStatus';
+import { medicationList, reconcile } from '../utils/problems';
+import type { MedEntry } from '../utils/problems';
 import { parseDmy } from '../utils/format';
 
 // ---------------------------------------------------------------
@@ -206,11 +208,24 @@ export function preopMedsFrom(names: string[]): string[] {
   return PREOP_MEDS.filter(m => out.has(m));
 }
 
-/** Todo lo que el paciente recibe: tratamientos de sus antecedentes + receta de la última consulta + lo de la pantalla. */
-export function currentMedNames(p: Patient, extra: string[] = []): string[] {
-  const fromAnts = (p.structuredAntecedents || []).filter(a => a.treatment && a.medication).map(a => a.medication as string);
-  const last = (p.history || [])[0]?.medications?.map(m => m.drug) || [];
-  return [...extra, ...fromAnts, ...last].filter(Boolean);
+const ORIGIN: Record<MedEntry['kind'], string> = { habitual: 'medicación habitual', vigente: 'receta', temporal: 'tratamiento temporal', anterior: 'receta anterior', internacion: 'internación actual' };
+const originText = (m: MedEntry) => [ORIGIN[m.kind], m.kind === 'habitual' ? `(${m.from})` : m.date && `del ${m.date}`].filter(Boolean).join(' ');
+
+/**
+ * Lo que recibe ahora (habitual, recetas vigentes, internación actual y lo de la pantalla) y, aparte, las recetas que ya terminaron:
+ * no se marcan solas, pero tampoco se esconden, porque pueden cambiar la cirugía (un anticoagulante, por ejemplo).
+ */
+export function preopMedsOf(p: Patient, onDmy: string, extra: string[] = [], from: PreopSource['from'] = 'ficha'): { meds: string[]; origin: Record<string, string>; ask: string[] } {
+  const all = medicationList(p, onDmy);
+  const now: { text: string; origin: string }[] = [
+    ...all.filter(m => m.kind !== 'anterior').map(m => ({ text: m.text, origin: originText(m) })),
+    ...extra.map(text => ({ text, origin: from === 'internacion' ? 'internación actual' : from === 'consulta' ? 'esta consulta' : 'ficha' })),
+  ];
+  const origin: Record<string, string> = {};
+  for (const m of now) for (const label of preopMedsFrom([m.text])) if (!origin[label]?.includes(m.origin)) origin[label] = [origin[label], m.origin].filter(Boolean).join(' · ');
+  const meds = PREOP_MEDS.filter(m => origin[m]);
+  const ask = all.filter(m => m.kind === 'anterior' && preopMedsFrom([m.text]).some(l => !meds.includes(l))).map(m => `${m.text} (${originText(m)})`);
+  return { meds, origin, ask };
 }
 
 // ---------------------------------------------------------------
@@ -222,7 +237,8 @@ export function autofillPreop(p: Patient, e: PreopEvaluation, src: PreopSource):
   next.origin = src.from;
   if (src.admissionId != null) next.admissionId = src.admissionId;
   if (src.consultId != null) next.consultId = src.consultId;
-  if (src.diagnosis && !next.diagnosis) next.diagnosis = src.diagnosis;
+  // Abierta desde una internación, el diagnóstico es el de esa internación y no el de la última consulta.
+  if (src.diagnosis && (!next.diagnosis || src.from === 'internacion')) next.diagnosis = src.diagnosis;
 
   // Signos vitales
   next.vitals = completeVitals(p, { ...(src.vitals || {}), ...Object.fromEntries(Object.entries(next.vitals || {}).filter(([, v]) => clean(v))) });
@@ -263,8 +279,9 @@ export function autofillPreop(p: Patient, e: PreopEvaluation, src: PreopSource):
 
   // Remedios que toma
   if (!(next.meds || []).length) {
-    const m = preopMedsFrom(currentMedNames(p, src.meds || []));
-    if (m.length) next.meds = m;
+    const m = preopMedsOf(p, next.date, src.meds || [], src.from);
+    if (m.meds.length) { next.meds = m.meds; next.medsOrigin = m.origin; }
+    if (m.ask.length) next.medsAsk = m.ask;
   }
   return next;
 }
@@ -292,7 +309,9 @@ function monthsAgo(dmy?: string): number | null {
   return d ? (Date.now() - d.getTime()) / (30.4 * 86400000) : null;
 }
 
-export function suggestScores(p: Patient, e: PreopEvaluation, ants: StructuredAntecedent[] = p.structuredAntecedents || []): ScoreHints {
+export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAntecedent[] = p.structuredAntecedents || []): ScoreHints {
+  // Lo resuelto y lo propio del trabajo no suma puntos.
+  const ants = all.filter(a => !['resuelto', 'laboral'].includes(antStatus(a)));
   const b = p.baseline;
   const has = (k: string) => {
     if (b?.conditions?.[k] === true) return true;
@@ -380,53 +399,29 @@ const ROW_COND: Record<string, string> = { diabetes: 'diabetes', hta: 'hta', asm
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d|no)$/i;
 const normTxt = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
+/**
+ * Guarda la evaluación. Los diagnósticos, las cirugías y «Otras» llegan a los antecedentes con su estado y su origen (ver utils/problems).
+ * Los remedios marcados para revisar antes de operar NO pasan a la medicación habitual.
+ */
 export function applyPreopToPatient(p: Patient, e: PreopEvaluation, isNew: boolean, antsIn?: StructuredAntecedent[]): Patient {
-  let ants = [...(antsIn ?? (p.structuredAntecedents || []))].map(a => ({ ...a }));
-
-  // Enfermedades marcadas "Sí" en la grilla: se agregan a los antecedentes con su tratamiento.
-  for (const [row, key] of Object.entries(ROW_COND)) {
-    const r = e.history?.[row];
-    if (!r || r.yes !== true) continue;
-    const c = COND(key);
-    const idx = ants.findIndex(a => antecedentMatches(c, [a]));
-    const obs = clean(r.obs);
-    if (idx >= 0) {
-      const a = ants[idx];
-      // El tratamiento escrito en la hoja se guarda si el antecedente no tenía ninguno.
-      if (obs && !clean(a.medication) && !normTxt(obs).includes(normTxt(a.name))) ants[idx] = { ...a, treatment: true, medication: obs };
-    } else {
-      ants = mergeAntecedents(ants, [{ code: c.code, name: c.name, time: '', treatment: !!obs, medication: obs, dxDate: '' }]);
+  const ants = [...(antsIn ?? (p.structuredAntecedents || []))].map(a => {
+    // El tratamiento escrito en la fila se guarda si ese antecedente no tenía ninguno.
+    for (const [row, key] of Object.entries(ROW_COND)) {
+      const r = e.history?.[row], obs = clean(r?.obs);
+      if (r?.yes === true && obs && isStanding(a) && antecedentMatches(COND(key), [a]) && !clean(a.medication) && !normTxt(obs).includes(normTxt(a.name))) return { ...a, treatment: true, medication: obs };
     }
-  }
-  // "Otras" con diagnóstico CIE-10
-  const other = clean(e.historyOtherLabel);
-  if (e.history?.otras?.yes === true && other) {
-    const adds = other.split(';').map(s => s.trim()).filter(Boolean).map(s => {
-      const m = /^([A-Z]\d{2}(?:\.\d{1,2})?)\s*[-–:]\s*(.+)$/i.exec(s);
-      return { code: m ? m[1].toUpperCase() : findCie(s), name: m ? m[2].trim() : dxNameOnly(s), time: '', treatment: false, medication: '', dxDate: '' };
-    });
-    ants = mergeAntecedents(ants, adds);
-  }
-  // Cirugías previas escritas en "Antecedentes quirúrgicos" + la cirugía propuesta
-  const surg: StructuredAntecedent[] = [];
-  if (e.history?.quirurgicos?.yes === true) {
-    for (const s of clean(e.history.quirurgicos.obs).split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
-      const name = /^cirug/i.test(s) ? s : `Cirugía: ${s}`;
-      if (!ants.some(a => normTxt(a.name).includes(normTxt(s)))) surg.push({ code: '', name, time: '', treatment: false, medication: '', dxDate: '', chronic: true });
-    }
-  }
-  if (clean(e.procedure)) surg.push({ code: '', name: `Cirugía: ${clean(e.procedure)}`, time: '', treatment: false, medication: '', dxDate: e.date, chronic: true });
-  ants = mergeAntecedents(ants, surg);
+    return a;
+  });
 
   // Alergias
   let allergies = p.allergies || '';
-  const al = clean(e.history?.alergia?.obs);
-  if (e.history?.alergia?.yes === true && al) {
+  const al = clean(e.history?.alergia?.obs) || 'Alergia a medicamentos (falta especificar cuál)';
+  if (e.history?.alergia?.yes === true && (clean(e.history.alergia.obs) || !clean(allergies) || NEG_ALLERGY.test(clean(allergies)))) {
     if (!clean(allergies) || NEG_ALLERGY.test(clean(allergies))) allergies = al;
     else if (!normTxt(allergies).includes(normTxt(al))) allergies = `${allergies}; ${al}`;
   }
 
-  return {
+  return reconcile({
     ...p,
     structuredAntecedents: ants,
     allergies,
@@ -434,7 +429,7 @@ export function applyPreopToPatient(p: Patient, e: PreopEvaluation, isNew: boole
     baseline: baselineFromPreop(p.baseline, e.history),
     preopEvaluations: isNew ? [e, ...(p.preopEvaluations || [])] : (p.preopEvaluations || []).map(x => (x.id === e.id ? e : x)),
     updatedAt: new Date().toISOString(),
-  };
+  });
 }
 
 /** Línea corta de signos vitales para la hoja. */

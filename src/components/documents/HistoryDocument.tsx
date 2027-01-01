@@ -1,9 +1,14 @@
 import React from 'react';
 import type { Patient } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
+import { STATUS_LABEL, antStatus } from '../../data/problemStatus';
+import type { ProblemStatus } from '../../data/problemStatus';
+import { finalDiagnoses } from '../../utils/problems';
 import { todayStr } from '../../utils/format';
 import { DocHeader, PatientBox, DocFooter } from './DocParts';
 import { posology, medQuantity } from './ClinicalDocument';
+
+const STATUS_ORDER: ProblemStatus[] = ['activo', 'antecedente', 'pendiente', 'laboral', 'resuelto', 'agudo'];
 
 /** Historia clínica completa del paciente (todas las consultas, de la más antigua a la más reciente). */
 export const HistoryDocument: React.FC<{ patient: Patient; profile: DoctorProfile }> = ({ patient, profile }) => {
@@ -16,8 +21,8 @@ export const HistoryDocument: React.FC<{ patient: Patient; profile: DoctorProfil
       <div className="doc-h">Antecedentes</div>
       {patient.structuredAntecedents && patient.structuredAntecedents.length > 0 ? (
         <p className="doc-text">
-          {patient.structuredAntecedents
-            .map(a => `• ${a.name}${a.time ? ' (' + a.time + ')' : ''}${a.treatment ? ' — en tratamiento' + (a.medication ? ': ' + a.medication : '') : ''}`)
+          {[...patient.structuredAntecedents].sort((a, b) => STATUS_ORDER.indexOf(antStatus(a)) - STATUS_ORDER.indexOf(antStatus(b)))
+            .map(a => `• ${a.name} [${STATUS_LABEL[antStatus(a)].toLowerCase()}]${a.time ? ' (' + a.time + ')' : ''}${a.treatment ? ' — en tratamiento' + (a.medication ? ': ' + a.medication : '') : ''}`)
             .join('\n')}
         </p>
       ) : null}
@@ -27,14 +32,14 @@ export const HistoryDocument: React.FC<{ patient: Patient; profile: DoctorProfil
       ) : null}
 
 
-      {(patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length > 0 ? (
+      {(patient.admissions || []).length + (patient.urgencies || []).length + (patient.preopEvaluations || []).length + (patient.occupationalHistory || []).length > 0 ? (
         <>
-          <div className="doc-title" style={{ marginTop: 14 }}>Internaciones, urgencias y evaluaciones pre-quirúrgicas</div>
+          <div className="doc-title" style={{ marginTop: 14 }}>Internaciones, urgencias, evaluaciones pre-quirúrgicas y laborales</div>
           {(patient.admissions || []).map(a => (
             <div key={String(a.id)} className="doc-consult">
               <div className="doc-consult-head"><span>Internación {a.date}{a.discharge ? ` → alta ${a.discharge.date}` : ' (en curso)'}</span><span>{a.sanatorium}</span></div>
               {a.reason ? <p className="doc-text"><b>Motivo:</b> {a.reason}</p> : null}
-              <p className="doc-text"><b>Diagnósticos:</b> {(a.discharge?.diagnoses?.length ? a.discharge.diagnoses : a.diagnoses).join('; ') || 's/d'}</p>
+              <p className="doc-text"><b>Diagnósticos:</b> {finalDiagnoses(a).join('; ') || 's/d'}</p>
               {a.discharge?.summary ? <p className="doc-text"><b>Resumen:</b> {a.discharge.summary}</p> : null}
               {a.discharge && a.discharge.medications.filter(m => m.drug).length > 0 ? (
                 <p className="doc-text"><b>Medicación al alta:</b> {a.discharge.medications.filter(m => m.drug).map(m => `${m.drug} ${m.conc}`.trim()).join('; ')}</p>
@@ -57,6 +62,12 @@ export const HistoryDocument: React.FC<{ patient: Patient; profile: DoctorProfil
               <div className="doc-consult-head"><span>Evaluación pre-quirúrgica {e.date}</span><span>{e.procedure}</span></div>
               <p className="doc-text"><b>Diagnóstico:</b> {e.diagnosis || 's/d'}{e.asa ? ` · ASA ${e.asa}` : ''}{e.surgicalRisk ? ` · Riesgo quirúrgico ${e.surgicalRisk}` : ''}</p>
               {e.recommendations ? <p className="doc-text"><b>Recomendaciones:</b> {e.recommendations}</p> : null}
+            </div>
+          ))}
+          {(patient.occupationalHistory || []).filter(e => e.status !== 'draft').map(e => (
+            <div key={String(e.id)} className="doc-consult">
+              <div className="doc-consult-head"><span>Evaluación médica laboral {e.date}</span><span>{e.aptitude}</span></div>
+              <p className="doc-text"><b>Patologías de base:</b> {(e.antecedents?.basePathologies || []).join('; ') || 'ninguna declarada'}{e.antecedents?.regularMedication ? ` · Medicación: ${e.antecedents.regularMedication}` : ''}</p>
             </div>
           ))}
         </>
