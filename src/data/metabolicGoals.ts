@@ -1,4 +1,6 @@
 import { countsAsDisease } from './problemStatus';
+import { isPregnant } from './specialtyForms';
+import { patientAgeYears } from '../types/clinical';
 import type { Medication, Patient } from '../types/clinical';
 import { num } from './baseline';
 import { activePrograms } from './programs';
@@ -76,8 +78,12 @@ interface Spec { key: string; label: string; unit: string; dec: number; lowerIsB
 function specs(p: Patient): Spec[] {
   const f = p.gender === 'F';
   const t = p.targets?.values || {};
-  const diabetic = [...(p.structuredAntecedents || []).filter(countsAsDisease).map(a => a.code || ''), ...(p.history || []).flatMap(h => (h.diagnoses || []).map(d => String(d.code || '')))]
-    .some(c => /^E1[0-4]/i.test(c));
+  // Sin código CIE-10 se mira el nombre, igual que el control de azúcar del paquete para casa.
+  const diabetic = [...(p.structuredAntecedents || []).filter(countsAsDisease), ...(p.history || []).flatMap(h => h.diagnoses || [])]
+    .some(d => (d.code ? /^E1[0-4]/i.test(String(d.code)) : /^(diabetes(?! (ins[ií]pida|gestacional))|dm\b)/i.test(String(d.name || '').trim())));
+  // Con diabetes, 80 a 130 en ayunas, como la hoja de azúcar en casa (decisión de Ariel, 01/01/2027). No se aplica a menores ni embarazadas.
+  const age = patientAgeYears(p);
+  const homeGlu = diabetic && !(age !== null && age < 18) && !isPregnant(p);
   const tg = (k: string, low: number | undefined, high: number | undefined, text: string) => {
     const x = t[k];
     if (x && (x.low !== undefined || x.high !== undefined)) {
@@ -90,7 +96,7 @@ function specs(p: Patient): Spec[] {
     { key: 'bmi', label: 'IMC', unit: 'kg/m²', dec: 1, lowerIsBetter: true, ...tg('bmi', undefined, 24.9, 'menos de 25') },
     { key: 'waist', label: 'Cintura', unit: 'cm', dec: 0, lowerIsBetter: true, ...tg('waist', undefined, f ? 79 : 89, `menos de ${f ? 80 : 90}`) },
     { key: 'pas', label: 'Presión (máxima)', unit: 'mmHg', dec: 0, lowerIsBetter: true, ...tg('pas', undefined, 129, 'menos de 130') },
-    { key: 'glu', label: 'Azúcar en ayunas (glucemia)', unit: 'mg/dL', dec: 0, lowerIsBetter: true, ...tg('glu', 70, 99, '70 a 99') },
+    { key: 'glu', label: 'Azúcar en ayunas (glucemia)', unit: 'mg/dL', dec: 0, lowerIsBetter: true, ...(homeGlu ? tg('glu', 80, 130, '80 a 130') : tg('glu', 70, 99, '70 a 99')) },
     { key: 'hba1c', label: 'HbA1c (azúcar de 3 meses)', unit: '%', dec: 1, lowerIsBetter: true, ...tg('hba1c', undefined, diabetic ? 6.9 : 5.6, diabetic ? 'menos de 7' : 'menos de 5,7') },
     { key: 'tg', label: 'Triglicéridos', unit: 'mg/dL', dec: 0, lowerIsBetter: true, ...tg('tg', undefined, 149, 'menos de 150') },
     { key: 'hdl', label: 'Colesterol bueno (HDL)', unit: 'mg/dL', dec: 0, lowerIsBetter: false, ...tg('hdl', f ? 50 : 40, undefined, `más de ${f ? 50 : 40}`) },

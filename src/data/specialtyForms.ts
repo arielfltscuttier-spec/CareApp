@@ -4,6 +4,8 @@
  * ver /mnt/project-files/careapp/especialidades/Revision_fichas_especialidades.md
  */
 import type { Patient } from '../types/clinical';
+import { antStatus } from './problemStatus';
+import { dmyToIso } from '../utils/format';
 import type { SpecialtyId } from '../config/specialties';
 
 export type FVal = string | string[] | undefined;
@@ -324,6 +326,27 @@ const OBS_CONTROL: SpecForm = {
 export function latestPregnancy(all: SpecRecord[]): SpecRecord | undefined {
   return all.filter(r => r.formId === 'obs-embarazo' && !r.deleted).sort((a, b) => b.date.localeCompare(a.date))[0];
 }
+const PREGNANT_DX = { code: /^(O(?!0[0-8]|8|9[0-2])|Z3[3-5])/i, name: /embaraz|gestante|gestacional|gravidez|gr[aá]vida/i };
+/** Parto, puerperio o embarazo que terminó. */
+const ENDED_DX = /^(O(0[0-8]|8|9[0-2])|Z3[79])/i;
+/**
+ * ¿Cursa un embarazo ahora? Mira la ficha obstétrica, los diagnósticos de los últimos 300 días y la ficha previa.
+ * Sirve para NO poner metas generales de adulto: ante la duda responde que sí y el médico escribe las metas.
+ */
+export const isPregnant = (p: Patient): boolean => {
+  if (p.gender === 'M') return false;
+  const preg = latestPregnancy((p.specForms || []).filter(r => !r.deleted));
+  const g = preg ? gestationalDays(preg.values, new Date()) : null;
+  if (g && g.days >= 0 && g.days < 310) return true;
+  const is = (d: { code?: string; name?: string }, r: typeof PREGNANT_DX) => (d.code ? r.code.test(d.code) : r.name.test(d.name || ''));
+  const visits = (p.history || []).map(h => ({ iso: dmyToIso(h.date) || '', dx: h.diagnoses || [] }));
+  const ended = visits.filter(v => v.dx.some(d => ENDED_DX.test(d.code || ''))).map(v => v.iso).sort().at(-1) || '';
+  const from = new Date(Date.now() - 300 * DAY).toISOString().slice(0, 10);
+  const current = (iso: string) => iso >= from && iso > ended;
+  return visits.some(v => current(v.iso) && v.dx.some(d => is(d, PREGNANT_DX)))
+    || (!ended && (p.structuredAntecedents || []).some(a => antStatus(a) === 'activo' && is(a, PREGNANT_DX)))
+    || (p.intakes || []).some(i => i.pregnant === 'si' && current((i.receivedAt || '').slice(0, 10)));
+};
 
 
 /** Remedios a revisar antes de un procedimiento (ESGE/BSG 2021, ACC/AHA 2024, guía multisocietaria GLP-1 2024). */

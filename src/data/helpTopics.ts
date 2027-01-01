@@ -36,6 +36,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     'Abra la receta para imprimir y toque el botón de WhatsApp.',
     'El paciente debe tener su celular cargado en la ficha.',
   ] },
+  { q: '¿Cómo preparo las hojas que el paciente se lleva a casa?', a: [
+    'En la ficha o al final de la consulta, toque "Preparar paquete para el paciente".',
+    'Marque lo que quiere mostrar y corrija los textos. La vista previa cambia al instante.',
+    'Toque "Descargar PDF" o "Imprimir". La receta se imprime aparte.',
+  ] },
   { q: '¿Cómo elijo qué IA usar?', a: [
     'Toque Configuración y después "Motor de IA".',
     'Elija una IA para cada tarea: audio, lectura de análisis, y diagnósticos y sugerencias.',

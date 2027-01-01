@@ -3,7 +3,7 @@ const norm = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const STRENGTH = /(?<![\p{L}\d])\d+(?:[.,/]\d+)*\s*(?:mg|mcg|µg|ug|gr|g|ml|ui|u|meq|%)(?:\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:mg|g|ml|h|hora|dosis|gota|dose))?(?![\p{L}\d])/giu;
 const NUM = '(?:\\d+(?:[.,/]\\d+)?|[½¼¾]|un|una|uma|medio|media|meio|meia)';
 /** Donde empieza la posología: «1 comprimido», «cada 12 horas», «a la noche», «x 7 días»… */
-const HOW = new RegExp(`[\\s,;(]+(?:${NUM}\\s*(?:comp|c[aá]ps|tab|gota|ve[cz]|aplic|puff|inhal|ampolla|ampola|sobre|unidad|unidade|cda|cucharad)|a?\\s*cada\\s|\\d+\\s*/\\s*\\d+\\s*h|por la |por las |a la |a las |antes de|despu[eé]s de|de noche|[aà] noite|pela manh|en ayunas|em jejum|al d[ií]a|ao dia|por d[ií]a|diari|semanal|x\\s*\\d+\\s*(?:d[ií]a|semana|mes)).*$`, 'iu');
+const HOW = new RegExp(`[\\s,;(]+(?:${NUM}\\s*(?:comp|c[aá]ps|tab|gota|ve[cz]|aplic|puff|inhal|ampolla|ampola|sobre|unidad|unidade|cda|cucharad)|a?\\s*cada\\s|\\d+\\s*/\\s*\\d+\\s*h|por la |por las |a la |a las |antes de|despu[eé]s de|de noche|[aà] noite|pela manh|en ayunas|em jejum|si\\s|se (?:dor|febre|houver|tiver|necess|sentir|precis)|en caso de|em caso de|cuando |quando |a demanda|sob demanda|seg[uú]n |sos\\b|prn\\b|al d[ií]a|ao dia|por d[ií]a|diari|semanal|x\\s*\\d+\\s*(?:d[ií]a|semana|mes)).*$`, 'iu');
 
 /** «Losartán 50 mg 1 comprimido cada 12 horas» → «Losartán». Si no queda nada, el texto original. */
 export function drugName(text: string): string {

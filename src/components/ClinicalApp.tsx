@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, UserPlus, Activity, FileText, AlertCircle, Save, ChevronRight, Stethoscope, X, Printer,
-  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send, BedDouble, HeartPulse, Scissors } from 'lucide-react';
+  Plus, Trash2, Pill, Sparkles, Phone, AlertTriangle, History, ArrowLeft, Pencil, ShieldAlert, Check, ClipboardList, FlaskConical, Camera, Baby, IdCard, ClipboardCheck, Send, BedDouble, House, HeartPulse, Scissors } from 'lucide-react';
 import type {
   Patient, ConsultationRecord, Cie10Entry, Medication, StudyRequest, VitalSigns, StructuredAntecedent, ClinicalDiagnosis,
 } from '../types/clinical';
@@ -77,6 +77,7 @@ import { SurgeriesPanel } from './SurgeriesPanel';
 import type { Surgery } from '../types/surgery';
 import { SpecialtyFormsPanel } from './SpecialtyFormsPanel';
 import { PatientPapersModal } from './PatientPapers';
+import { HomePackageModal } from './HomePackage';
 import { ReferralModal } from './ReferralModal';
 import { contextFromChart, vitalsLine } from '../data/referralSummary';
 import type { ReferralContext } from '../data/referralSummary';
@@ -526,6 +527,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     return out;
   };
   const [showPapers, setShowPapers] = useState(false);
+  const [showPackage, setShowPackage] = useState(false);
   const [referral, setReferral] = useState<{ patient: Patient; context: ReferralContext; place: PlaceRef } | null>(null);
   // Evaluación pre-quirúrgica dentro de la consulta (y desde la ficha)
   const [preop, setPreop] = useState<{ value: PreopEvaluation; isNew: boolean } | null>(null);
@@ -1213,6 +1215,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             {/* En el celular va en una sola fila que se desliza, para que lo fuera de rango se vea sin bajar. */}
             <div className="-mx-4 px-4 py-1 sm:mx-0 sm:px-0 flex sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible no-scrollbar [&>*]:shrink-0">
               <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
+              <button onClick={() => setShowPackage(true)} className="h-11 px-4 rounded-full ring-1 ring-teal-300 bg-teal-50 hover:bg-teal-100 text-sm font-bold text-teal-900 flex items-center gap-1.5" title="Resumen, remedios con horario, metas y controles en casa en un solo PDF" aria-label="Preparar paquete para el paciente" data-testid="paquete-ficha"><House size={16} /> <span className="sm:hidden">Paquete</span><span className="hidden sm:inline">Preparar paquete para el paciente</span></button>
               <button onClick={() => { startConsult(); setTimeout(() => document.getElementById('consulta-receta')?.scrollIntoView({ block: 'start' }), 150); }} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Abre una consulta nueva directo en la receta" data-testid="atajo-receta"><Pill size={16} /> Receta</button>
               <button onClick={() => setLabRead({})} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Cargar un laboratorio con foto" data-testid="atajo-laboratorio"><FlaskConical size={16} /> Cargar laboratorio</button>
               <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
@@ -1383,6 +1386,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         {labReadModal}
         {homeReadModal}
         {showPapers && <PatientPapersModal patient={patient} onClose={() => setShowPapers(false)} />}
+        {showPackage && <HomePackageModal patient={patient} onClose={() => setShowPackage(false)} />}
         {preopModals}
       </div>
     );
@@ -1662,7 +1666,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
 
       <BillingSection draft={draft} profile={profile} onPatch={patchDraft} />
 
-      <div className="flex justify-end gap-2 pb-8">
+      <div className="flex flex-wrap justify-end gap-2 pb-8">
+        <button onClick={() => setShowPackage(true)} className="px-4 py-2.5 rounded-lg border border-teal-300 bg-teal-50 text-teal-900 text-sm font-bold hover:bg-teal-100 flex items-center gap-1" title="Resumen, remedios con horario, metas y controles en casa en un solo PDF" data-testid="paquete-consulta"><House size={16} /> Preparar paquete para el paciente</button>
         <button onClick={() => saveConsult()} className="px-4 py-2.5 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={16} /> Guardar</button>
         <button onClick={dischargeFromConsult} className="px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100" title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios">Alta</button>
         <button onClick={admitFromConsult} className="px-4 py-2.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 text-sm font-bold hover:bg-indigo-100" title="Guarda la consulta y prepara la internación con estos datos">Internación</button>
@@ -1680,6 +1685,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       {labReadModal}
       {homeReadModal}
       {showPapers && <PatientPapersModal patient={patient} consult={draft} onClose={() => setShowPapers(false)} />}
+      {showPackage && patient && <HomePackageModal patient={patient} consult={draft} onClose={() => setShowPackage(false)} />}
         {preopModals}
     </div>
   );
