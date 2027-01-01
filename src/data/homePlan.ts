@@ -1,4 +1,4 @@
-import { isStanding } from './problemStatus';
+import { takingNow } from '../utils/problems';
 import type { ConsultationRecord, Medication, Patient } from '../types/clinical';
 
 /**
@@ -34,23 +34,25 @@ const byIdDesc = (p: Patient) => [...(p.history || [])].sort((a, b) => Number(b.
 
 /**
  * Remedios del plan: los de la consulta de hoy (aunque no esté guardada); si no recetó nada,
- * los de la última receta; si tampoco, los tratamientos de sus antecedentes.
+ * lo que el paciente toma ahora (recetas que siguen vigentes y medicación habitual). Una receta que ya terminó no entra.
  */
 export function planMeds(p: Patient, consult?: PlanConsult | null): Medication[] {
   const ok = (l?: Medication[]) => (l || []).filter(m => (m.drug || '').trim());
   const today = ok(consult?.medications);
   if (today.length) return today;
-  const last = byIdDesc(p).find(h => ok(h.medications).length);
-  if (last) return ok(last.medications);
-  return (p.structuredAntecedents || []).filter(a => isStanding(a) && a.treatment && a.medication?.trim())
-    .map(a => ({ drug: a.medication!.trim(), conc: '', presentation: '', qty: '', dose: '', freq: '', duration: '' }));
+  return takingNow(p).meds;
 }
+/** Recetas terminadas que no entraron en el plan (vacío si hoy se recetó algo). */
+export const planEnded = (p: Patient, consult?: PlanConsult | null) => ((consult?.medications || []).some(m => (m.drug || '').trim()) ? [] : takingNow(p).ended);
 
 /** Indicaciones generales del plan (texto de la consulta de hoy o de la última). */
 export function planGoalsText(p: Patient, consult?: PlanConsult | null): string {
   if (consult?.goals?.trim()) return consult.goals.trim();
   return byIdDesc(p).find(h => h.goals?.trim())?.goals?.trim() || '';
 }
+
+/** Fecha de esas indicaciones cuando no son de la consulta de hoy («reposo 3 días» solo se entiende con su fecha). */
+export const planGoalsDate = (p: Patient, consult?: PlanConsult | null): string => (consult?.goals?.trim() ? '' : byIdDesc(p).find(h => h.goals?.trim())?.date || '');
 
 /** De "cada 8 horas" / "2 veces al día" / "a la noche" a los momentos del día (mañana, mediodía, tarde, noche). */
 export function doseSlots(freq: string): boolean[] | null {

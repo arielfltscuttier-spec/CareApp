@@ -60,6 +60,9 @@ import { dxKey, recurrences, medicationSummary, mergeAntecedents, applyListEdit,
 import { antStatus } from '../data/problemStatus';
 import { finalDiagnoses, hasClinicalData, isShortCourse, reconcile } from '../utils/problems';
 import { ActiveAdmissionCard, ProblemsPanel } from './ProblemsPanel';
+import { AllergyLine, PatientGlance, Timeline } from './PatientGlance';
+import { allergyState } from '../utils/allergies';
+import { timeline } from '../utils/problems';
 import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
 import { usePyDrugs } from '../data/drugsPy';
@@ -1165,7 +1168,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   </div>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-500">
-                  {p.allergies && <span className="text-red-600 font-bold flex items-center gap-1"><AlertTriangle size={13} /> Alergias</span>}
+                  {allergyState(p.allergies) === 'si' && <span className="text-red-600 font-bold flex items-center gap-1"><AlertTriangle size={13} /> Alergias</span>}
                   <span>{p.history.length} consulta(s)</span>
                   <ChevronRight size={16} />
                 </div>
@@ -1210,6 +1213,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             {/* En el celular va en una sola fila que se desliza, para que lo fuera de rango se vea sin bajar. */}
             <div className="-mx-4 px-4 py-1 sm:mx-0 sm:px-0 flex sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible no-scrollbar [&>*]:shrink-0">
               <button onClick={() => startConsult()} className="bg-teal-600 hover:bg-teal-800 text-white px-5 py-3 rounded-full text-sm font-bold flex items-center gap-2 shadow-md shadow-teal-600/25"><Plus size={18} /> Nueva consulta</button>
+              <button onClick={() => { startConsult(); setTimeout(() => document.getElementById('consulta-receta')?.scrollIntoView({ block: 'start' }), 150); }} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Abre una consulta nueva directo en la receta" data-testid="atajo-receta"><Pill size={16} /> Receta</button>
+              <button onClick={() => setLabRead({})} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Cargar un laboratorio con foto" data-testid="atajo-laboratorio"><FlaskConical size={16} /> Cargar laboratorio</button>
               <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
               <button onClick={openReferral} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={16} /> Interconsulta</button>
               <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={17} /> Ficha previa</button>
@@ -1219,9 +1224,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             </div>
           </div>
           {patient.newborn && <NewbornBanner p={patient} onEdit={() => setFormModal({ open: true, patient })} onPostpone={() => postponeNewborn(patient)} />}
-          {patient.allergies && (
-            <div className="mt-4 bg-red-50 text-red-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>
-          )}
+          <AllergyLine patient={patient} onEdit={() => setFormModal({ open: true, patient })}
+            onNone={() => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, allergies: tr('Niega alergias'), updatedAt: new Date().toISOString() } : p)))} />
 
 
           <div className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 border-b border-slate-100 flex gap-1 overflow-x-auto no-scrollbar" role="tablist">
@@ -1236,6 +1240,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
           {tab === 'resumen' && (() => {
             const intake = [...(patient.intakes || [])].filter(x => !(x as { deleted?: boolean }).deleted).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
             const pending = pendingStudies(patient);
+            const story = timeline(patient).length;
             const hasLabs = collectLabColumns(patient).length > 0;
             const isLab = (t: string) => /laborat/i.test(t || '');
             const results = patient.history.flatMap(h => (h.studyResults || []).filter(x => x.content).map(x => ({ date: h.date, x })));
@@ -1249,6 +1254,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               { id: 'consulta', label: 'Última consulta', Icon: Stethoscope, show: !!last },
               { id: 'laboratorio', label: 'Laboratorio', Icon: FlaskConical, show: tabs.some(t => t.id === 'laboratorio'), go: () => setPatientTab('laboratorio') },
               { id: 'antecedentes', label: 'Antecedentes', Icon: HeartPulse, count: toConfirm || standing, alert: toConfirm > 0, show: true },
+              { id: 'historia', label: 'Historia por fecha', Icon: History, count: story, show: story > 0 },
               { id: 'pendientes', label: 'Pendientes', Icon: ClipboardCheck, count: pending.length, alert: true, show: pending.length > 0 },
               { id: 'internacion', label: admitted ? 'Internado' : 'Internación', Icon: BedDouble, count: hospitalCount, alert: admitted, show: hospitalCount > 0 || !!onOpenHospital },
               { id: 'estudios', label: 'Estudios', Icon: FileText, count: results.length, show: results.length > 0 },
@@ -1260,9 +1266,10 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
             return (
             <div className="pt-4 space-y-4">
               <ActiveAdmissionCard patient={patient} onOpen={onOpenHospital ? id => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: id }) : undefined} />
+              <PatientGlance patient={patient} onMeds={() => setSummaryOpen('antecedentes')} />
               <PatientSemaphore patient={patient} specs={doctorSpecialties(profile)} country={profile.country === 'BR' ? 'BR' : profile.country === 'PY' ? 'PY' : undefined}
                 onGo={id => setPatientTab((tabs.find(t => t.id === id)?.id ?? 'consultas') as PatientTabId)} onConsult={() => startConsult()} />
-              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2" data-testid="resumen-botones">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2" data-testid="resumen-botones">
                 {sections.filter(x => x.show).map(x => (
                   <button key={x.id} type="button" aria-expanded={x.go ? undefined : open === x.id} data-testid={`resumen-${x.id}`}
                     onClick={x.go || (() => setSummaryOpen(open === x.id ? null : x.id))}
@@ -1287,11 +1294,17 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   <div className="mt-3 border-t border-slate-100 pt-3"><ConsultationSummary record={last} labsInTable={collectLabColumns(patient).length > 0} /></div>
                 </>)}
                 {open === 'antecedentes' && (patient.antecedents || patient.structuredAntecedents.length > 0 || hasClinicalData(patient) ? (
-                  <ProblemsPanel patient={patient} onOpenAdmission={onOpenHospital ? id => { const a = (patient.admissions || []).find(x => String(x.id) === id); if (a) onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id }); } : undefined}
+                  <ProblemsPanel patient={patient}
                     onChange={list => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, structuredAntecedents: list, updatedAt: new Date().toISOString() } : p)))} />
                 ) : (
                   <p className="text-sm text-slate-500">Sin antecedentes cargados. <button onClick={() => setFormModal({ open: true, patient })} className="font-semibold text-teal-700">Completar</button></p>
                 ))}
+                {open === 'historia' && <Timeline patient={patient} onOpen={r => {
+                  if (r.kind === 'internacion') { const a = (patient.admissions || []).find(x => String(x.id) === r.id); return a && onOpenHospital && (() => onOpenHospital({ tab: 'internados', patientId: patient.id, admissionId: a.id })); }
+                  const to = ({ consulta: 'consultas', laboratorio: 'laboratorio', documento: 'fotos', estetica: 'estetica' } as Record<string, PatientTabId>)[r.kind];
+                  if (to && tabs.some(t => t.id === to)) return () => setPatientTab(to);
+                  return r.kind === 'cirugia' ? () => setSummaryOpen('cirugias') : undefined;
+                }} />}
                 {open === 'pendientes' && <PendingStudies patient={patient}
                   onMarkDone={key => onSavePatients(patients.map(p => (p.id === patient.id ? { ...p, pendingDone: [...(p.pendingDone || []), key], updatedAt: new Date().toISOString() } : p)))} />}
                 {open === 'internacion' && (
@@ -1414,7 +1427,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
         </div>
         <div className="text-xs text-slate-300">{draft.id !== null ? 'Editando consulta del' : 'Consulta del'} <b className="text-white">{draft.date}</b></div>
       </div>
-      {patient.allergies && <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>}
+      {allergyState(patient.allergies) === 'si' && <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-3 py-2 text-sm flex items-center gap-2"><ShieldAlert size={16} /> <b>Alergias:</b> {patient.allergies}</div>}
       {(patient.admissions || []).length > 0 && (
         <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 rounded-lg px-3 py-2 text-xs">
           <b>Internaciones previas:</b>{' '}
@@ -1528,7 +1541,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       <AiPanel state={ai} onRun={consultAi} runLabel="Consultar IA con toda la consulta" notify={notify} externalCase={externalCase}
         onAddDx={(code, name) => addDiagnosis({ code, name })} onAddStudy={aiAddStudy} onAddMed={aiAddMed} />
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+      <section id="consulta-receta" className="scroll-mt-4 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Pill size={16} className="text-teal-600" /> Receta</h3>
           <button type="button" onClick={() => patchDraft({ medications: [...draft.medications, emptyMed()] })} className="text-xs font-bold text-teal-700 flex items-center gap-1"><Plus size={14} /> Agregar medicamento</button>

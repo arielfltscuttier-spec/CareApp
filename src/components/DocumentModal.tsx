@@ -166,7 +166,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const tabActive = accent === 'amber' ? 'text-amber-700 border-amber-600' : 'text-teal-700 border-teal-600';
 
   return (
-    <div className="fixed inset-0 bg-slate-950/75 flex justify-center items-center z-50 p-2 md:p-4 print:hidden">
+    <div data-documento className="fixed inset-0 bg-slate-950/75 flex justify-center items-center z-50 p-2 md:p-4 print:hidden">
       <div className={'bg-white rounded-2xl w-full shadow-2xl flex flex-col max-h-[95vh] overflow-hidden ' + (sidePanel ? 'max-w-[1300px]' : 'max-w-[1000px]')}>
         <div className="bg-slate-900 text-white p-4 px-6 flex justify-between items-center">
           <div>
