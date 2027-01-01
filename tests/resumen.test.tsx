@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AllergyLine, PatientGlance, Timeline } from '../src/components/PatientGlance';
-import { homeTasks, planEnded, planGoalsDate, planMeds } from '../src/data/homePlan';
+import { doseHours, doseSlots, homeTasks, planEnded, planGoalsDate, planMeds } from '../src/data/homePlan';
 import type { Medication, Patient } from '../src/types/clinical';
 import { allergyState } from '../src/utils/allergies';
 import { medicationList, nextControl, timeline } from '../src/utils/problems';
@@ -53,6 +53,16 @@ describe('remedios de «Mi plan de salud»', () => {
     const p = P({ history: [visit('01/12/2026', [med('Amoxicilina', '7 días'), med('Losartán')])] });
     expect(medicationList(p).map(m => [m.drug, m.kind])).toEqual([['Amoxicilina', 'anterior'], ['Losartán', 'vigente']]);
   });
+  const both = (x: string, y: string) => P({ history: [visit('05/01/2027', [med(x), med(y)])] });
+  for (const [x, y] of [['Insulina NPH', 'Insulina glargina'], ['Ácido fólico', 'Ácido acetilsalicílico']]) it(`${x} y ${y} salen los dos`, () => {
+    expect(drugs(both(x, y))).toEqual([x, y]); expect(medicationList(both(x, y)).map(m => m.drug)).toEqual([x, y]);
+  });
+  it('una insulina habitual no tapa a la otra recetada', () => {
+    expect(drugs(P({ history: [visit('05/01/2027', [med('Insulina glargina')])], structuredAntecedents: [hta('Insulina NPH 10 UI')] }))).toEqual(['Insulina glargina', 'Insulina NPH 10 UI']);
+  });
+  it('dos dosis del mismo remedio en una receta salen las dos', () => expect(drugs(both('Levotiroxina 50 mcg', 'Levotiroxina 75 mcg'))).toHaveLength(2));
+  for (const f of ['cada 48 horas', '1 vez por semana', 'lunes y viernes', 'si hay dolor']) it(`«${f}» no se marca como toma diaria`, () => { expect(doseSlots(f)).toBeNull(); expect(doseHours(f)).toEqual([]); });
+  it('«cada 12 horas» sigue con su horario', () => expect(doseHours('cada 12 horas')).toEqual(['8:00', '20:00']));
   it('las indicaciones de otra fecha llevan su fecha', () => {
     const p = P({ history: [visit('01/03/2026', [], { goals: 'Reposo 3 días' })] });
     expect(planGoalsDate(p)).toBe('01/03/2026'); expect(planGoalsDate(p, { goals: 'Caminar' })).toBe('');
