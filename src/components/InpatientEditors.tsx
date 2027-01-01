@@ -5,6 +5,8 @@ import { patientAgeLabel } from '../types/clinical';
 import { displayToIso, labSummary } from '../data/labs';
 import type { Admission, DischargeInfo, Evolution, UrgencyRecord, DischargeCondition } from '../types/hospital';
 import { useDoctor } from '../config/doctor';
+import { PERSONAL_PLACE } from '../config/practice';
+import { admissionRef, pickAdmissionPlace, resolveLetterhead, typeSanatorium } from '../config/letterhead';
 import { ddi as ddiFn, dmyToIso, isoToDisplay, parseDmy, timeStr, todayStr } from '../utils/format';
 import { DictArea, DxListEditor, MedsEditor, ModalShell, StudiesEditor, SystemsExamEditor, inputCls, labelCls, newId } from './HospitalShared';
 import type { Attachment } from '../types/clinical';
@@ -54,9 +56,9 @@ export function evolutionDateProblem(admission: Admission, date: string): string
 // ----------------------------------------------------------------------
 // Ingreso
 // ----------------------------------------------------------------------
-export function newAdmission(lastSanatorium = ''): Admission {
+export function newAdmission(place?: Pick<Admission, 'sanatorium' | 'placeId'> | null): Admission {
   return {
-    id: newId(), date: todayStr(), time: timeStr(), sanatorium: lastSanatorium, room: '', insurance: '', registry: '', familyContact: '',
+    id: newId(), date: todayStr(), time: timeStr(), sanatorium: place?.sanatorium || '', placeId: place?.placeId, room: '', insurance: '', registry: '', familyContact: '',
     reason: '', diagnoses: [], evolutions: [], status: 'active', createdAt: new Date().toISOString(),
   };
 }
@@ -67,6 +69,8 @@ export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; i
   const [err, setErr] = useState('');
   const patch = (p: Partial<Admission>) => setA(prev => ({ ...prev, ...p }));
   const locked = !isNew && admissionDateLocked(initial);
+  const at = resolveLetterhead(profile, admissionRef(a));
+  const chosen = at.status === 'lugar' || at.status === 'nombre' ? at.id : '';
   const until = isNew ? '' : admissionDateEditableUntil(initial);
   const save = () => {
     if (!a.date) return setErr('Indique la fecha de ingreso.');
@@ -74,7 +78,7 @@ export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; i
     const firstEvo = admissionAfterEvolution(a);
     if (firstEvo) return setErr(`Ya hay una evolución del ${firstEvo}: la fecha de ingreso no puede ser posterior.`);
     if (a.diagnoses.filter(d => d.trim()).length === 0 && !a.reason.trim()) return setErr('Indique el motivo o al menos un diagnóstico de ingreso.');
-    onSave({ ...a, diagnoses: a.diagnoses.filter(d => d.trim()), editedAt: isNew ? undefined : new Date().toISOString() });
+    onSave({ ...a, placeId: chosen || undefined, diagnoses: a.diagnoses.filter(d => d.trim()), editedAt: isNew ? undefined : new Date().toISOString() });
   };
   return (
     <ModalShell
@@ -102,7 +106,17 @@ export const AdmissionEditor: React.FC<{ patient: Patient; initial: Admission; i
             {locked ? 'La fecha de ingreso ya no se puede cambiar: pasaron más de 7 días desde que se cargó la internación.' : `Puede corregir la fecha de ingreso hasta el ${until}. Después queda fija.`}
           </div>
         ) : null}
-        <div className="col-span-2"><label className={labelCls}>Sanatorio / hospital</label><input list="lh-names" className={inputCls} value={a.sanatorium} onChange={e => patch({ sanatorium: e.target.value })} /></div>
+        <div className="col-span-2"><label className={labelCls}>Sanatorio / hospital</label><input list="lh-names" className={inputCls} value={a.sanatorium} onChange={e => patch(typeSanatorium(profile, e.target.value))} /></div>
+        <div className="col-span-2">
+          <label className={labelCls} htmlFor="adm-membrete">Membrete de las hojas</label>
+          <select id="adm-membrete" className={inputCls + (chosen ? '' : ' border-amber-400 bg-amber-50')} value={chosen} onChange={e => patch(pickAdmissionPlace(profile, a, e.target.value))}>
+            <option value="">Elegir…</option>
+            {(profile.letterheads || []).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+            <option value={PERSONAL_PLACE}>Personal ({profile.name})</option>
+          </select>
+          {!chosen ? <p className="text-[11px] text-amber-800 mt-1">Sin elegir, las hojas salen con el membrete personal y un aviso.</p>
+            : isNew && initial.placeId && initial.placeId === a.placeId ? <p className="text-[11px] text-slate-500 mt-1">Sugerido: confirme que es el lugar de esta internación.</p> : null}
+        </div>
         <div><label className={labelCls}>Habitación / sala / cama</label><input className={inputCls} value={a.room} onChange={e => patch({ room: e.target.value })} /></div>
         <div><label className={labelCls}>Seguro</label><input list="ins-names" className={inputCls} value={a.insurance} placeholder="Elija o escriba" onChange={e => patch({ insurance: e.target.value })} /></div>
         <div><label className={labelCls}>N° de registro</label><input className={inputCls} value={a.registry} onChange={e => patch({ registry: e.target.value })} /></div>

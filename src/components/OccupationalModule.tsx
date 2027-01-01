@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Patient, calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
+import { todayWorkplace } from '../config/practice';
 import { todayStr } from '../utils/format';
 import { 
   OccupationalEvaluation, ExamType, AptitudeStatus, 
@@ -177,7 +178,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
 
   // Estado del formulario de evaluación laboral
   const [formData, setFormData] = useState<FormState>(emptyForm);
-  const [activeEvalMeta, setActiveEvalMeta] = useState<{ date: string; createdAt: string; workerNotificationSigned: boolean } | null>(null);
+  const [activeEvalMeta, setActiveEvalMeta] = useState<{ date: string; createdAt: string; workerNotificationSigned: boolean; placeId?: string } | null>(null);
 
   // Detección de cambios sin guardar
   const baselineRef = useRef<string>(JSON.stringify(emptyForm()));
@@ -299,7 +300,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       workerRecommendations: evaluation.workerRecommendations || '',
     };
     setActiveEvaluationId(evaluation.id);
-    setActiveEvalMeta({ date: evaluation.date, createdAt: evaluation.createdAt, workerNotificationSigned: !!evaluation.workerNotificationSigned });
+    setActiveEvalMeta({ date: evaluation.date, createdAt: evaluation.createdAt, workerNotificationSigned: !!evaluation.workerNotificationSigned, placeId: evaluation.placeId });
     setFormData(next);
     markClean(next);
     setLastSavedTimestamp(evaluation.lastEditedAt || evaluation.date || null);
@@ -615,6 +616,8 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       licenseNumber: profile.license,
     },
     workerNotificationSigned: activeEvalMeta?.workerNotificationSigned ?? false,
+    // Una evaluación ya guardada conserva su lugar (o queda sin dato); la nueva toma el de hoy.
+    placeId: activeEvalMeta ? activeEvalMeta.placeId : todayWorkplace(),
     createdAt: activeEvalMeta?.createdAt || new Date().toISOString(),
   });
 
@@ -657,7 +660,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
 
     onSavePatient(updatedPatients);
     setActiveEvaluationId(evalRecord.id);
-    setActiveEvalMeta({ date: evalRecord.date, createdAt: evalRecord.createdAt, workerNotificationSigned: evalRecord.workerNotificationSigned });
+    setActiveEvalMeta({ date: evalRecord.date, createdAt: evalRecord.createdAt, workerNotificationSigned: evalRecord.workerNotificationSigned, placeId: evalRecord.placeId });
     setCustomPathologyInput('');
     const savedForm = { ...formData, antecedents: evalRecord.antecedents, status: evalRecord.status as 'draft' | 'completed' };
     setFormData(savedForm);
@@ -698,6 +701,16 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     setShowPreviewModal(true);
   };
 
+  /** Deja fijo el membrete elegido en la evaluación que se está viendo. */
+  const rememberPlace = (placeId: string) => {
+    if (!printEvaluation || !selectedPatient) return;
+    onSavePatient(patients.map(p => (p.id !== selectedPatient.id ? p : {
+      ...p, occupationalHistory: (p.occupationalHistory || []).map(e => (e.id === printEvaluation.id ? { ...e, placeId } : e)), updatedAt: new Date().toISOString(),
+    })));
+    setPrintEvaluation({ ...printEvaluation, placeId });
+    setActiveEvalMeta(m => (m && activeEvaluationId === printEvaluation.id ? { ...m, placeId } : m));
+  };
+
   // Filtrado de lista de trabajadores registrados
   const filteredWorkersList = useMemo(() => {
     if (!workerListFilter.trim()) return patients;
@@ -734,6 +747,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
         onClose={() => setShowPreviewModal(false)}
         patient={selectedPatient}
         evaluation={printEvaluation}
+        onRememberPlace={rememberPlace}
       />
 
       {labRead && selectedPatient ? (

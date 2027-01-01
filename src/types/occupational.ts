@@ -99,5 +99,6 @@ export interface OccupationalEvaluation {
     licenseNumber: string;
   };
   workerNotificationSigned: boolean;
+  placeId?: string;        // lugar donde se hizo el examen ('personal' o id del membrete)
   createdAt: string;
 }

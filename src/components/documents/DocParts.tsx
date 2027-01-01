@@ -16,7 +16,7 @@ export const DocHeader: React.FC<{ profile: DoctorProfile; tag: string; date: st
         <div className="doc-lh-row">
           {lh.logo ? <img src={lh.logo} alt="" className="doc-lh-logo" /> : null}
           <div className="doc-lh-center">
-            {lh.title ? <h1 className="doc-lh-title">{lh.title}</h1> : null}
+            {lh.title || !(lh.logo || lh.logoRight) ? <h1 className="doc-lh-title">{lh.title || lh.name}</h1> : null}
             {lines.map((l, i) => (
               <p key={i} className="doc-small">{l}</p>
             ))}
@@ -92,8 +92,8 @@ export const PatientBox: React.FC<{ patient: Patient }> = ({ patient }) => {
 };
 
 /** Firma del lugar elegido (o la personal) y, al lado, el sello personal. */
-export const SignatureImages: React.FC<{ profile: DoctorProfile; signature?: string }> = ({ profile, signature }) => {
-  const sig = signature || profile.signature;
+export const SignatureImages: React.FC<{ profile: DoctorProfile }> = ({ profile }) => {
+  const sig = useLetterhead()?.signature || profile.signature;
   return (
     <>
       {sig ? <img src={sig} alt="Firma" /> : null}
@@ -110,7 +110,7 @@ export const DocFooter: React.FC<{ profile: DoctorProfile; note?: string }> = ({
   <div className="doc-footer">
     <div>{note || 'Documento médico. Válido con firma y sello del profesional.'}</div>
     <div className="doc-sign">
-      <div className="doc-sign-box"><SignatureImages profile={profile} signature={lh?.signature} /></div>
+      <div className="doc-sign-box"><SignatureImages profile={profile} /></div>
       <b>{profile.name}</b>
       <div className="doc-small">
         {profile.specialty}

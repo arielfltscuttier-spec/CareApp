@@ -15,7 +15,8 @@ import { TemplateDocument } from './documents/TemplateDocument';
 import { DocGeneratorPanel } from './DocGeneratorPanel';
 import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolveTemplate } from '../data/docTemplates';
 import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
-import { placeName, todayWorkplace } from '../config/practice';
+import { placeName } from '../config/practice';
+import { resolveLetterhead, todayRef, type PlaceRef } from '../config/letterhead';
 import { doctorSpecialties, specialtyInfo } from '../config/specialties';
 import { tr } from '../i18n';
 
@@ -29,15 +30,16 @@ interface PrintMenuModalProps {
   initialTab?: PrintTab;
   /** Documento que se abre primero en "Otros documentos". */
   initialTemplate?: string;
-  /** Lugar a usar en los documentos (ej. el sanatorio de la internación). */
-  placeOverride?: string;
+  /** Lugar de los documentos cuando no es el de la consulta (ej. el sanatorio de la internación). */
+  place?: PlaceRef;
+  onRememberPlace?: (placeId: string) => void;
   /** Abre "Papeles para el paciente" (metas, presión en casa, vacunas…). */
   onOpenPapers?: () => void;
   /** Guarda un documento (PDF) en los adjuntos del paciente. */
   onAttach?: (a: Attachment) => void;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, placeOverride, onOpenPapers, onAttach }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, place, onRememberPlace, onOpenPapers, onAttach }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -77,7 +79,11 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const activeTab: PrintTab = !hasConsultation && tab !== 'otros' ? 'history' : tab;
 
   // ----- Otros documentos (plantillas) -----
-  const ctx = buildContext(patient, consultation, profile, placeOverride || placeName(profile, consultation?.placeId || todayWorkplace()));
+  // La historia completa se emite hoy; todo lo demás sale con el membrete del lugar de la consulta o de la internación.
+  const docPlace: PlaceRef = place || (consultation && activeTab !== 'history' ? { placeId: consultation.placeId } : todayRef());
+  const at = resolveLetterhead(profile, docPlace);
+  const atName = docPlace.placeName?.trim() || (at.status === 'desconocido' || at.status === 'borrado' ? '' : placeName(profile, at.id));
+  const ctx = buildContext(patient, consultation, profile, atName);
   const custom = profile.docTemplates || [];
   const rawTpl = custom.find(c => c.id === tplId) || BUILTIN_TEMPLATES.find(t => t.id === tplId) || BUILTIN_TEMPLATES[0];
   const editedTpl = editBody !== null ? ('fields' in rawTpl ? { ...rawTpl, body: editBody } : { ...rawTpl, body: editBody }) : rawTpl;
@@ -142,6 +148,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
       activeTab={activeTab}
       onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
+      place={docPlace}
+      onRememberPlace={onRememberPlace}
       fileTitle={fileTitle}
       sendTo={{ name: patient.fullName, phone: patient.phone, what: activeTab === 'otros' ? `su ${tpl.title.toLowerCase()}` : { prescription: 'su receta', rx: 'su receta', indications: 'sus indicaciones', homeplan: 'su plan de salud y la hoja para anotar en casa', studies: 'su orden de estudios', summary: 'el resumen de su consulta', discharge: 'su alta médica', history: 'su historia clínica' }[activeTab] }}
       onSaveToChart={onAttach ? async (blob, fileName) => {

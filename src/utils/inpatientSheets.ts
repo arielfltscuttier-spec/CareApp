@@ -303,6 +303,8 @@ export function applySheets(c: Ctx, attachments: Attachment[] = []): Patient {
   let a: Admission = { ...c.admission, ...(c.isNew ? {} : { editedAt: now }) };
 
   for (const sh of of('admission')) a = applyFields(c, sh, a);
+  // Si la hoja trae otro sanatorio, el membrete anterior ya no vale: se vuelve a buscar por el nombre idéntico o se pregunta.
+  if (a.sanatorium !== c.admission.sanatorium) a = { ...a, placeId: undefined };
 
   for (const sh of of('entry')) {
     let en = applyFields(c, sh, entryFor(c.patient, c.admission), ['allergies']);

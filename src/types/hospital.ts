@@ -75,6 +75,7 @@ export interface PreopEvaluation {
   origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
   admissionId?: number | string; // internación en la que se hizo
   consultId?: number | string | null;   // consulta en la que se hizo
+  placeId?: string;                     // lugar donde se hizo ('personal' o id del membrete)
   createdAt: string;
   editedAt?: string;
 }
@@ -176,6 +177,7 @@ export interface Admission {
   date: string; // fecha de ingreso dd/mm/aaaa
   time: string;
   sanatorium: string; // nombre del sanatorio / servicio
+  placeId?: string; // membrete de ese lugar ('personal' o id del membrete); sin dato = el médico lo elige al imprimir
   room: string;
   insurance: string;
   registry: string; // N° de registro / historia
