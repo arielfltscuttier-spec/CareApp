@@ -3,7 +3,7 @@ import type { Patient } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
 import { STATUS_LABEL, antStatus } from '../../data/problemStatus';
 import type { ProblemStatus } from '../../data/problemStatus';
-import { finalDiagnoses } from '../../utils/problems';
+import { finalDiagnoses, sourceText } from '../../utils/problems';
 import { todayStr } from '../../utils/format';
 import { DocHeader, PatientBox, DocFooter } from './DocParts';
 import { posology, medQuantity } from './ClinicalDocument';
@@ -22,7 +22,7 @@ export const HistoryDocument: React.FC<{ patient: Patient; profile: DoctorProfil
       {patient.structuredAntecedents && patient.structuredAntecedents.length > 0 ? (
         <p className="doc-text">
           {[...patient.structuredAntecedents].sort((a, b) => STATUS_ORDER.indexOf(antStatus(a)) - STATUS_ORDER.indexOf(antStatus(b)))
-            .map(a => `• ${a.name} [${STATUS_LABEL[antStatus(a)].toLowerCase()}]${a.time ? ' (' + a.time + ')' : ''}${a.treatment ? ' — en tratamiento' + (a.medication ? ': ' + a.medication : '') : ''}`)
+            .map(a => `• ${a.name} [${STATUS_LABEL[antStatus(a)].toLowerCase()}]${a.time ? ' (' + a.time + ')' : ''}${a.treatment ? ' — en tratamiento' + (a.medication ? ': ' + a.medication : '') : ''}${sourceText(a) ? ` — ${sourceText(a)}` : ''}`)
             .join('\n')}
         </p>
       ) : null}

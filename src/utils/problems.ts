@@ -13,7 +13,7 @@ import type { Comorbidity } from '../data/baseline';
 import { RESOLVED_TEXT, antStatus, classify, isChronicCode, isStanding, statusByHand } from '../data/problemStatus';
 import type { ProblemStatus } from '../data/problemStatus';
 import { cleanDxName, dxIsChronic, dxKey, dxNameOnly, findCie, medicationSummary, treatmentDays } from './episodes';
-import { dmyToIso, parseDmy, todayStr } from './format';
+import { dmyToIso, isoToDisplay, parseDmy, todayStr } from './format';
 
 const s = (x: unknown) => String(x ?? '').trim();
 const strip = (x: string) => s(x).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
@@ -281,6 +281,49 @@ export interface MedEntry { kind: 'habitual' | 'vigente' | 'temporal' | 'anterio
 /** Una receta sin duración escrita se toma como vigente hasta 6 meses; después se pregunta. */
 export const OPEN_RX_DAYS = 180;
 
+/** Cada remedio de la última receta de consulta y de la última alta, con si sigue vigente o ya terminó. */
+export interface RxEntry { kind: 'vigente' | 'temporal' | 'anterior'; med: Medication; from: 'consulta' | 'alta'; date: string }
+export function lastPrescriptions(p: Patient, onDmy = todayStr()): RxEntry[] {
+  const on = parseDmy(onDmy)?.getTime() ?? Date.now();
+  const byDate = <T extends { date: string }>(l: T[]) => l.sort((x, y) => iso(y.date).localeCompare(iso(x.date)))[0];
+  const rx = [
+    byDate((p.history || []).filter(h => (h.medications || []).some(m => s(m.drug))).map(h => ({ date: h.date, from: 'consulta' as const, meds: h.medications }))),
+    byDate((p.admissions || []).filter(a => (a.discharge?.medications || []).some(m => s(m.drug))).map(a => ({ date: a.discharge!.date, from: 'alta' as const, meds: a.discharge!.medications }))),
+  ].filter(Boolean).sort((x, y) => iso(y.date).localeCompare(iso(x.date)));
+  return rx.flatMap(r => r.meds.filter(x => s(x.drug)).map(m => {
+    const age = (on - (parseDmy(r.date)?.getTime() ?? on)) / 86400000;
+    const over = age > (treatmentDays([m]) ?? OPEN_RX_DAYS);
+    return { kind: over ? 'anterior' as const : isShortCourse(m) ? 'temporal' as const : 'vigente' as const, med: m, from: r.from, date: r.date };
+  }));
+}
+
+const drugKey = (x: string) => strip(x).split(' ')[0];
+/**
+ * Lo que el paciente toma hoy, para las hojas que se lleva a su casa: recetas vigentes (con su horario) y la medicación
+ * habitual de sus antecedentes. Lo que ya terminó no entra: va en `ended` para que el médico lo pregunte.
+ */
+export function takingNow(p: Patient, onDmy = todayStr()): { meds: Medication[]; ended: RxEntry[] } {
+  const meds: Medication[] = [];
+  const has = (x: string) => meds.some(m => drugKey(m.drug) === drugKey(x));
+  const rx = lastPrescriptions(p, onDmy);
+  for (const r of rx) if (r.kind !== 'anterior' && !has(r.med.drug)) meds.push(r.med);
+  for (const a of (p.structuredAntecedents || []).filter(isStanding)) {
+    if (a.treatment) for (const m of s(a.medication).split(/\s*;\s*/).filter(Boolean)) if (!has(m)) meds.push({ drug: m, conc: '', presentation: '', qty: '', dose: '', freq: '', duration: '' });
+  }
+  return { meds, ended: rx.filter((r, i) => r.kind === 'anterior' && !has(r.med.drug) && rx.findIndex(x => drugKey(x.med.drug) === drugKey(r.med.drug)) === i) };
+}
+
+/** Próximo control: la fecha puesta en la consulta o lo indicado en un alta más nueva. «late»: pasó la fecha y no volvió. */
+export function nextControl(p: Patient, onDmy = todayStr()): { iso?: string; text?: string; from: string; late: boolean } | null {
+  const today = iso(onDmy);
+  const visits = (p.history || []).map(h => iso(h.date)).filter(Boolean).sort();
+  const nv = (p.history || []).map(h => h.nextVisit).filter((x): x is string => !!x).sort().at(-1);
+  if (nv && nv >= today) return { iso: nv, from: '', late: false };
+  const out = (p.admissions || []).filter(a => s(a.discharge?.followUp)).map(a => a.discharge!).sort((a, b) => iso(b.date).localeCompare(iso(a.date)))[0];
+  if (out && iso(out.date) > (visits.at(-1) || '')) return { text: s(out.followUp), from: out.date, late: false };
+  return nv && !visits.some(d => d >= nv) ? { iso: nv, from: '', late: true } : null;
+}
+
 export function medicationList(p: Patient, onDmy = todayStr()): MedEntry[] {
   const out: MedEntry[] = [];
   const key = (x: string) => strip(x).split(' ')[0];
@@ -288,18 +331,7 @@ export function medicationList(p: Patient, onDmy = todayStr()): MedEntry[] {
   for (const a of (p.structuredAntecedents || []).filter(isStanding)) {
     if (a.treatment) for (const m of s(a.medication).split(/\s*;\s*/).filter(Boolean)) push({ kind: 'habitual', drug: m, text: m, from: a.name, date: '' });
   }
-  const on = parseDmy(onDmy)?.getTime() ?? Date.now();
-  const byDate = <T extends { date: string }>(l: T[]) => l.sort((x, y) => iso(y.date).localeCompare(iso(x.date)))[0];
-  const rx = [
-    byDate((p.history || []).filter(h => (h.medications || []).some(m => s(m.drug))).map(h => ({ date: h.date, from: 'consulta', meds: h.medications }))),
-    byDate((p.admissions || []).filter(a => (a.discharge?.medications || []).some(m => s(m.drug))).map(a => ({ date: a.discharge!.date, from: 'alta', meds: a.discharge!.medications }))),
-  ].filter(Boolean).sort((x, y) => iso(y.date).localeCompare(iso(x.date)));
-  for (const r of rx) for (const m of r.meds.filter(x => s(x.drug))) {
-    const days = treatmentDays([m]);
-    const age = (on - (parseDmy(r.date)?.getTime() ?? on)) / 86400000;
-    const over = age > (days ?? OPEN_RX_DAYS);
-    push({ kind: over ? 'anterior' : isShortCourse(m) ? 'temporal' : 'vigente', drug: m.drug, text: medicationSummary([m]), from: r.from, date: r.date });
-  }
+  for (const r of lastPrescriptions(p, onDmy)) push({ kind: r.kind, drug: r.med.drug, text: medicationSummary([r.med]), from: r.from, date: r.date });
   const adm = (p.admissions || []).find(a => a.status === 'active');
   if (adm) {
     const evo = [...(adm.evolutions || [])].sort((x, y) => evoTime(y).localeCompare(evoTime(x))).find(e => e.orders);
@@ -313,7 +345,7 @@ export function medicationList(p: Patient, onDmy = todayStr()): MedEntry[] {
 // ---------------------------------------------------------------
 // Historia por fecha: lo agudo y lo crónico, sin repetir
 // ---------------------------------------------------------------
-export interface TimelineRow { kind: 'consulta' | 'internacion' | 'urgencia' | 'preoperatorio' | 'laboral'; id: string; date: string; end?: string; active?: boolean; title: string; dx: string[] }
+export interface TimelineRow { kind: 'consulta' | 'internacion' | 'urgencia' | 'preoperatorio' | 'laboral' | 'laboratorio' | 'cirugia' | 'estetica' | 'documento'; id: string; date: string; end?: string; active?: boolean; title: string; dx: string[]; /** Evoluciones cargadas y fecha de la última. */ evos?: number; lastEvo?: string }
 /** Diagnósticos de una internación completa, una sola vez aunque estén en el ingreso, las evoluciones y el alta. */
 export function admissionDiagnoses(a: Admission): string[] {
   const out = new Map<string, string>();
@@ -329,13 +361,20 @@ export function finalDiagnoses(a: Admission): string[] {
   const l = a.discharge?.diagnoses?.length ? a.discharge.diagnoses : lastEvolution(a)?.diagnoses?.length ? lastEvolution(a)!.diagnoses : a.diagnoses || [];
   return l.map(s).filter((x, i) => x && l.findIndex(y => dxKey(parseDxText(y)) === dxKey(parseDxText(x))) === i);
 }
+const alive = <T extends { deleted?: boolean }>(l?: T[]) => (l || []).filter(x => !x.deleted);
 export function timeline(p: Patient): TimelineRow[] {
+  const labDates = new Map<string, number>();
+  for (const r of alive(p.labResults)) if (r.date) labDates.set(r.date, (labDates.get(r.date) || 0) + Object.values(r.values || {}).filter(s).length + (r.extra || []).filter(e => s(e.value)).length);
   const rows: TimelineRow[] = [
     ...(p.history || []).map(h => ({ kind: 'consulta' as const, id: String(h.id), date: h.date, title: s(h.motive), dx: (h.diagnoses || []).map(d => d.name) })),
-    ...(p.admissions || []).map(a => ({ kind: 'internacion' as const, id: String(a.id), date: a.date, end: a.discharge?.date, active: a.status === 'active', title: s(a.reason), dx: admissionDiagnoses(a) })),
+    ...(p.admissions || []).map(a => ({ kind: 'internacion' as const, id: String(a.id), date: a.date, end: a.discharge?.date, active: a.status === 'active', title: s(a.reason), dx: admissionDiagnoses(a), evos: (a.evolutions || []).length, lastEvo: lastEvolution(a)?.date })),
     ...(p.urgencies || []).map(u => ({ kind: 'urgencia' as const, id: String(u.id), date: u.date, title: s(u.motive), dx: [s(u.diagnosis)].filter(Boolean) })),
     ...(p.preopEvaluations || []).map(e => ({ kind: 'preoperatorio' as const, id: String(e.id), date: e.date, title: s(e.procedure), dx: s(e.diagnosis).split(';').map(s).filter(Boolean) })),
     ...(p.occupationalHistory || []).map(e => ({ kind: 'laboral' as const, id: String(e.id), date: e.date, title: s(e.examType), dx: e.antecedents?.basePathologies || [] })),
+    ...[...labDates].map(([d, n]) => ({ kind: 'laboratorio' as const, id: d, date: isoToDisplay(d), title: `${n} ${tr(n === 1 ? 'valor' : 'valores')}`, dx: [] })),
+    ...alive(p.surgeries).map(x => ({ kind: 'cirugia' as const, id: x.id, date: isoToDisplay(x.date), title: s(x.procedure), dx: [] })),
+    ...alive(p.aesthetic).map(x => ({ kind: 'estetica' as const, id: x.id, date: isoToDisplay(x.date), title: (x.plan || []).join(', '), dx: [] })),
+    ...alive(p.attachments).filter(x => x.kind === 'estudio' || x.kind === 'documento').map(x => ({ kind: 'documento' as const, id: x.id, date: x.date, title: s(x.note) || s(x.name), dx: [] })),
   ];
   return rows.sort((a, b) => iso(b.date).localeCompare(iso(a.date)));
 }

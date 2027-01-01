@@ -43,6 +43,8 @@ h1, h2, h3, h4 {
   letter-spacing: normal;
 }
 
+/* Con un documento abierto, el botón de calculadoras tapaba «Imprimir». */
+body:has([data-documento]) .boton-calculadoras { display: none; }
 /* En el celular, el botón de calculadoras no tapa «Guardar» mientras se revisan las hojas leídas. */
 @media (max-width: 639px) {
   body:has([data-lectura-internacion]) .boton-calculadoras { display: none; }

@@ -280,7 +280,7 @@ describe('10. resumen sin consultas ni laboratorio', () => {
       expect(text).not.toMatch(/undefined|null|NaN|\[object/);
       expect(text).not.toMatch(/diabetes mellitus|metformina/i);
     }
-    expect(panel(p)).toMatch(/Historia por fecha \(1\)/);
+    expect(timeline(p)).toHaveLength(1);
   });
   it('lo que falta confirmar se dice como tal en el PDF y la IA', () => {
     const p = reconcile(P({ admissions: [adm({ diagnoses: ['N18.3 - Enfermedad renal crónica'] })] }));

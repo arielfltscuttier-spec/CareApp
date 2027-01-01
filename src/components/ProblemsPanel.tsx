@@ -3,7 +3,7 @@ import { AlertTriangle, BedDouble, ChevronDown, HardHat, HelpCircle } from 'luci
 import type { Patient, StructuredAntecedent } from '../types/clinical';
 import { RESOLVED_TEXT, antStatus, isUnsure } from '../data/problemStatus';
 import type { ProblemStatus } from '../data/problemStatus';
-import { conflictsOf, lastEvolution, medicationList, sourceText, suggestedStatus, timeline, withStatus, parseDxText } from '../utils/problems';
+import { conflictsOf, lastEvolution, medicationList, sourceText, suggestedStatus, withStatus, parseDxText } from '../utils/problems';
 import type { MedEntry } from '../utils/problems';
 import { adherenceText } from '../utils/episodes';
 import { ddi, todayStr } from '../utils/format';
@@ -54,10 +54,9 @@ export const PendingProblems: React.FC<{ patient: Patient; onChange: Save; only?
 const MED_TITLE: [MedEntry['kind'], string][] = [
   ['habitual', 'Medicación habitual'], ['vigente', 'Receta vigente'], ['temporal', 'Tratamiento temporal'], ['internacion', 'Recibe en la internación'], ['anterior', 'Recetas anteriores (preguntar si sigue)'],
 ];
-const KIND: Record<string, string> = { consulta: 'Consulta', internacion: 'Internación', urgencia: 'Urgencia', preoperatorio: 'Preoperatorio', laboral: 'Evaluación laboral' };
 
-/** Antecedentes de la ficha: qué está activo, qué falta confirmar, de dónde salió cada dato y la historia por fecha. */
-export const ProblemsPanel: React.FC<{ patient: Patient; onChange: Save; onOpenAdmission?: (id: string) => void }> = ({ patient, onChange, onOpenAdmission }) => {
+/** Antecedentes de la ficha: qué está activo, qué falta confirmar, de dónde salió cada dato. La historia por fecha está en PatientGlance. */
+export const ProblemsPanel: React.FC<{ patient: Patient; onChange: Save }> = ({ patient, onChange }) => {
   const [edit, setEdit] = useState<number | null>(null);
   const [more, setMore] = useState<string | null>(null);
   const list = patient.structuredAntecedents || [];
@@ -89,7 +88,6 @@ export const ProblemsPanel: React.FC<{ patient: Patient; onChange: Save; onOpenA
   );
   const meds = medicationList(patient);
   const work = (patient.occupationalHistory || []).filter(e => e.antecedents?.declaredWorkAccidents?.trim() || e.antecedents?.declaredOccupationalDiseases?.trim());
-  const rows = timeline(patient);
   const acute = at('agudo').length, solved = at('resuelto').length;
   const b = patient.baseline;
   const habits = [b?.smoking && `Tabaco: ${b.smoking === 'activo' ? 'fuma' : b.smoking === 'ex' ? 'exfumador' : 'nunca'}`, b?.alcohol && `Alcohol: ${b.alcohol}`].filter(Boolean).join(' · ');
@@ -117,17 +115,6 @@ export const ProblemsPanel: React.FC<{ patient: Patient; onChange: Save; onOpenA
       )}
       {solved > 0 && fold('resueltos', `Resueltos (${solved})`, <ul className="divide-y divide-slate-100">{at('resuelto').map(row)}</ul>)}
       {acute > 0 && fold('agudos', `Episodios agudos (${acute})`, <ul className="divide-y divide-slate-100">{at('agudo').map(row)}</ul>)}
-      {rows.length > 0 && fold('historia', `Historia por fecha (${rows.length})`, (
-        <ol className="divide-y divide-slate-100" data-testid="historia-por-fecha">
-          {rows.map(r => (
-            <li key={`${r.kind}${r.id}`} className="py-1.5">
-              <b>{r.date}{r.end && r.end !== r.date ? ` al ${r.end}` : ''}</b> · {KIND[r.kind]}{r.active ? ' (internado)' : ''}{r.title ? `: ${r.title}` : ''}
-              {r.dx.length > 0 && <div className="text-xs text-slate-600">{r.dx.join('; ')}</div>}
-              {r.kind === 'internacion' && onOpenAdmission && <button type="button" onClick={() => onOpenAdmission(r.id)} className="text-xs font-bold text-teal-700 min-h-9">Abrir internación</button>}
-            </li>
-          ))}
-        </ol>
-      ))}
     </div>
   );
 };
