@@ -1,0 +1,25 @@
+/* Portada de la presentación: la foto pasa del celular a la computadora. Todo son pantallas reales. */
+.intro-hero { background: radial-gradient(60rem 36rem at 78% 8%, rgb(122 90 240 / .38), transparent 65%), radial-gradient(50rem 34rem at 12% 88%, rgb(37 99 235 / .42), transparent 65%), #0b1738; }
+.intro-stage { --cx: 1.4%; --cy: 46%; --cw: 22.7%; --px: 73%; --py: 52%; --pw: 15%; }
+@media (min-width: 640px) { .intro-stage { --cx: 22%; --cy: 60.3%; --cw: 18%; --px: 86%; --py: 62%; --pw: 9%; } }
+.intro-fly { opacity: 0; left: var(--cx); top: var(--cy); width: var(--cw); }
+.intro-tap { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .intro-stage .intro-after { opacity: 0; }
+  .intro-stage.play .intro-after-phone { animation: intro-show .3s ease-out 1.5s both; }
+  .intro-stage.play .intro-after-pc { animation: intro-show .35s ease-out 3.35s both; }
+  .intro-stage.play .intro-tap { animation: intro-tap .8s ease-out .9s both; }
+  .intro-stage.play .intro-fly { animation: intro-fly 1.5s cubic-bezier(.5, 0, .2, 1) 2s both; }
+  .intro-rise { animation: intro-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
+}
+@keyframes intro-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes intro-rise { from { transform: translateY(16px); } to { transform: none; } }
+@keyframes intro-tap { 0% { opacity: 0; transform: scale(.5); } 35% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
+@keyframes intro-fly {
+  0% { opacity: 0; left: var(--px); top: var(--py); width: var(--pw); transform: rotate(0); }
+  12% { opacity: 1; }
+  50% { transform: rotate(-5deg) translateY(-22%); }
+  90% { opacity: 1; }
+  100% { opacity: 0; left: var(--cx); top: var(--cy); width: var(--cw); transform: none; }
+}
+.intro-zoom::backdrop { background: rgb(4 10 28 / .88); }
