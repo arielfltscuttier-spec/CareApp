@@ -12,7 +12,8 @@ import { ModalShell, AntecedentsEditor, CieTextInput, inputCls, labelCls, newId 
 import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
 import { autofillPreop, originLabel, suggestScores } from '../data/preopAuto';
 import type { PreopSource } from '../data/preopAuto';
-import type { PreopVitals, VitalOrigin } from '../types/hospital';
+import { bangRisk, neckLimit, preopAlerts } from '../data/preopRisk';
+import type { PreopVitals, RiskAnswers, VitalOrigin } from '../types/hospital';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
 
@@ -137,7 +138,13 @@ export const PreopEditor: React.FC<{
     stopBang: d.stopBang || String(hints.stopBang.value), caprini: d.caprini || String(hints.caprini.value),
   });
 
-  const finalize = (): PreopEvaluation => ({ ...d, editedAt: isNew ? undefined : new Date().toISOString() });
+  // Nivel del STOP-Bang: con el puntaje sugerido usa también las respuestas; si el médico escribió otro número, solo ese número.
+  const typed = d.stopBang?.trim() ? Number(d.stopBang) : NaN;
+  const bang = Number.isNaN(typed) ? null : typed === hints.stopBang.value ? hints.stopBang.risk : bangRisk(typed, 0, false);
+  const answer = (p: Partial<RiskAnswers>) => patch({ riskAnswers: { ...(d.riskAnswers || {}), ...p } });
+  const highRisk = d.highRiskSurgery ?? (hints.highRiskAsk ? null : hints.highRiskGuess);
+
+  const finalize = (): PreopEvaluation => ({ ...d, stopBangRisk: bang || '', editedAt: isNew ? undefined : new Date().toISOString() });
 
   return (
     <ModalShell
@@ -252,9 +259,9 @@ export const PreopEditor: React.FC<{
             <button type="button" onClick={useAll} className="text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-lg px-3 py-1.5" title="Llena solo los puntajes que todavía están vacíos">Usar las sugerencias</button>
           </div>
           {([
-            ['ASA', `ASA ${hints.asa.value}`, hints.asa.why, undefined, () => patch({ asa: hints.asa.value }), d.asa === hints.asa.value],
+            ['ASA', `ASA ${hints.asa.value}${d.asaE ? ' E' : ''}`, hints.asa.why, undefined, () => patch({ asa: hints.asa.value }), d.asa === hints.asa.value],
             ['Lee (Goldman revisado)', `Clase ${hints.rcri.value}`, hints.rcri.why, hints.rcri.missing, () => patch({ rcri: hints.rcri.value }), d.rcri === hints.rcri.value],
-            ['STOP-Bang', `al menos ${hints.stopBang.value} de 8`, hints.stopBang.why, hints.stopBang.missing, () => patch({ stopBang: String(hints.stopBang.value) }), d.stopBang === String(hints.stopBang.value)],
+            ['STOP-Bang', `${hints.stopBang.missing?.length ? 'al menos ' : ''}${hints.stopBang.value} de 8${hints.stopBang.risk !== 'bajo' || !hints.stopBang.missing?.length ? ` · riesgo ${hints.stopBang.risk}` : ''}`, hints.stopBang.why, hints.stopBang.missing, () => patch({ stopBang: String(hints.stopBang.value) }), d.stopBang === String(hints.stopBang.value)],
             ['Caprini', `al menos ${hints.caprini.value} puntos`, hints.caprini.why, hints.caprini.missing, () => patch({ caprini: String(hints.caprini.value) }), d.caprini === String(hints.caprini.value)],
           ] as [string, string, string[], string[] | undefined, () => void, boolean][]).map(([name, val, why, missing, use, on]) => (
             <div key={name} className="bg-white border border-sky-100 rounded-lg px-2 py-1.5 flex flex-wrap items-start gap-2">
@@ -265,17 +272,39 @@ export const PreopEditor: React.FC<{
               <button type="button" onClick={use} className={`text-[11px] font-bold rounded-md px-2 py-1 border ${on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-sky-300 text-sky-800 hover:bg-sky-100'}`}>{on ? 'Elegido' : 'Usar'}</button>
             </div>
           ))}
-          <label className="flex items-center gap-2 text-[11px] text-slate-700">
-            <input type="checkbox" checked={d.highRiskSurgery ?? hints.highRiskGuess} onChange={e => patch({ highRiskSurgery: e.target.checked })} />
-            Cirugía de alto riesgo (intraperitoneal, intratorácica o vascular suprainguinal) — cuenta para Lee
-          </label>
+          <div className="bg-white border border-sky-100 rounded-lg px-2 py-1.5 space-y-1" data-testid="preop-preguntas">
+            <b>Preguntas que completan los puntajes</b>
+            {([
+              ['¿La cirugía es de alto riesgo? (dentro del abdomen o del tórax, o vascular por encima de la ingle)', highRisk, (v?: boolean) => patch({ highRiskSurgery: v })],
+              ['¿Ronca fuerte?', d.riskAnswers?.snore, v => answer({ snore: v })],
+              ['¿Está cansado o con sueño durante el día?', d.riskAnswers?.tired, v => answer({ tired: v })],
+              ['¿Alguien le vio dejar de respirar dormido?', d.riskAnswers?.observed, v => answer({ observed: v })],
+              [`¿El cuello mide ${neckLimit(patient)} cm o más?`, d.riskAnswers?.neck, v => answer({ neck: v })],
+              ['¿Algún familiar tuvo trombosis?', d.riskAnswers?.familyVte, v => answer({ familyVte: v })],
+              ['¿Fractura de cadera, pelvis o pierna en el último mes?', d.riskAnswers?.fracture, v => answer({ fracture: v })],
+              ...(hints.asks.hormones ? [['¿Toma anticonceptivos u hormonas, está embarazada o en el posparto?', d.riskAnswers?.hormones ?? (hints.asks.onHormones || undefined), (v?: boolean) => answer({ hormones: v })]] : []),
+              ...(hints.asks.icc ? [['¿La insuficiencia cardíaca fue o se descompensó en el último mes?', d.riskAnswers?.iccMonth, (v?: boolean) => answer({ iccMonth: v })]] : []),
+            ] as [string, boolean | null | undefined, (v?: boolean) => void][]).map(([q, v, set]) => (
+              <div key={q} className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-50 pt-1">
+                <span className="flex-1 min-w-[12rem]">{q}</span>
+                <span className="flex gap-1.5" role="group" aria-label={q}><Choice on={v === true} label="Sí" tone="bad" onClick={() => set(v === true ? undefined : true)} /><Choice on={v === false} label="No" tone="ok" onClick={() => set(v === false ? undefined : false)} /></span>
+              </div>
+            ))}
+            {hints.asks.stroke ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-50 pt-1" data-testid="preop-acv">
+                <span className="flex-1 min-w-[12rem]">¿Cuándo fue el último ACV o AIT?{hints.strokeDate ? <span className="text-slate-500"> {`En la ficha: ${hints.strokeDate}. Confirme.`}</span> : null}</span>
+                <span className="flex flex-wrap gap-1.5">{([['<1', 'Menos de 1 mes'], ['1-3', '1 a 3 meses'], ['>3', 'Más de 3 meses']] as const).map(([k, l]) => <Choice key={k} on={d.riskAnswers?.stroke === k} label={l} onClick={() => answer({ stroke: d.riskAnswers?.stroke === k ? undefined : k })} />)}</span>
+              </div>
+            ) : null}
+          </div>
         </div>
-        <div><label className={labelCls}>Status físico (valoración pre-anestésica)</label><Radio options={['I', 'II', 'III', 'IV', 'V']} prefix="ASA " value={d.asa} onChange={v => patch({ asa: v as any })} /></div>
+        <div><label className={labelCls}>Status físico (valoración pre-anestésica)</label><Radio options={['I', 'II', 'III', 'IV', 'V']} prefix="ASA " value={d.asa} onChange={v => patch({ asa: v as any })} />
+          <label className="flex items-center gap-2 text-xs text-slate-700 mt-2"><input type="checkbox" checked={!!d.asaE} onChange={e => patch({ asaE: e.target.checked })} /> Cirugía de urgencia (agrega la letra E)</label></div>
         <div><label className={labelCls}>Índice de Lee (riesgo cardíaco revisado, RCRI): clase I = 0 factores, II = 1, III = 2, IV = 3 o más</label><Radio options={['I', 'II', 'III', 'IV']} prefix="Clase " value={d.rcri} onChange={v => patch({ rcri: v as any })} />
           <p className="text-[11px] text-slate-500 mt-1">Factores: cirugía de alto riesgo, cardiopatía isquémica, insuficiencia cardíaca, ACV/AIT, diabetes con insulina, creatinina &gt; 2. Riesgo cardíaco 3,9 % · 6 % · 10,1 % · 15 % o más.</p></div>
         <div className="grid md:grid-cols-3 gap-3">
           <div><label className={labelCls}>Capacidad funcional (¿sube 2 pisos sin parar?)</label><Radio options={['≥ 4 METs', '< 4 METs', 'No evaluable']} value={d.mets || ''} onChange={v => patch({ mets: v as any })} /></div>
-          <div><label className={labelCls}>STOP-Bang (apnea del sueño, 0–8)</label><input className={inputCls} inputMode="numeric" value={d.stopBang || ''} onChange={e => patch({ stopBang: e.target.value })} placeholder="≥ 5 = riesgo alto" /></div>
+          <div><label className={labelCls}>STOP-Bang (apnea del sueño, 0–8)</label><input className={inputCls} inputMode="numeric" value={d.stopBang || ''} onChange={e => patch({ stopBang: e.target.value })} placeholder="0–2 bajo, 3–4 intermedio, 5–8 alto" />{bang ? <p className="text-xs font-semibold text-slate-700 mt-1" data-testid="preop-bang">{`Riesgo ${bang}`}</p> : null}</div>
           <div><label className={labelCls}>Caprini (trombosis, puntos)</label><input className={inputCls} inputMode="numeric" value={d.caprini || ''} onChange={e => patch({ caprini: e.target.value })} placeholder="≥ 5 = riesgo alto" /></div>
         </div>
         <div className="border border-amber-200 bg-amber-50/50 rounded-xl p-3 space-y-2">
@@ -289,12 +318,7 @@ export const PreopEditor: React.FC<{
           <div><label className={labelCls}>Riesgo de sangrado de la cirugía</label><Radio options={['Bajo', 'Alto']} value={d.bleedRisk || ''} onChange={v => patch({ bleedRisk: v as any })} /></div>
           {(() => {
             const adv = medAdvice({ meds: d.meds || [], high: d.bleedRisk !== 'Bajo', surgery: true });
-            const extra: string[] = [];
-            if (d.mets === '< 4 METs' && (d.rcri === 'III' || d.rcri === 'IV')) extra.push('Capacidad < 4 METs con Lee ≥ 2: considerar BNP/troponina o evaluación cardiológica antes de cirugía no urgente (ESC 2022 / ACC-AHA 2024).');
-            if (Number(d.stopBang) >= 5) extra.push('STOP-Bang ≥ 5: alto riesgo de apnea del sueño; avisar al anestesiólogo y vigilar oximetría en el posoperatorio.');
-            const cap = Number(d.caprini);
-            if (d.caprini && cap >= 5) extra.push('Caprini ≥ 5: profilaxis con heparina más medidas mecánicas.');
-            else if (d.caprini && cap >= 3) extra.push('Caprini 3–4: heparina o medidas mecánicas.');
+            const extra = preopAlerts(d, { bang, highRisk, strokeMonths: hints.strokeMonths });
             const lines = [...adv.map(a => `${a.label}: ${a.value}.`), ...extra];
             if (!lines.length) return null;
             return (

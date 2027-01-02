@@ -222,7 +222,7 @@ function encountersText(p: Patient): string {
   if (pre) {
     const yes = PREOP_HISTORY_KEYS.filter(([k]) => pre.history?.[k]?.yes === true).map(([k, l]) => `${l}${pre.history[k].obs ? `: ${pre.history[k].obs}` : ''}`);
     t += `\n== PREOPERATORIO ${pre.date} ==\n` + line('Diagnóstico', pre.diagnosis) + line('Cirugía propuesta', pre.procedure) + line('Respondió sí', yes.join('; '))
-      + line('Riesgo', [pre.asa && `ASA ${pre.asa}`, pre.rcri && `Lee ${pre.rcri}`, pre.surgicalRisk && `quirúrgico ${pre.surgicalRisk}`].filter(Boolean).join(', '))
+      + line('Riesgo', [pre.asa && `ASA ${pre.asa}${pre.asaE ? ' E' : ''}`, pre.rcri && `Lee ${pre.rcri}`, pre.surgicalRisk && `quirúrgico ${pre.surgicalRisk}`].filter(Boolean).join(', '))
       + line('Remedios marcados para revisar antes de operar (no es la medicación habitual)', (pre.meds || []).join('; ')) + line('Recomendaciones', pre.recommendations?.slice(0, 400));
   }
   const occ = newest(p.occupationalHistory, 1)[0];

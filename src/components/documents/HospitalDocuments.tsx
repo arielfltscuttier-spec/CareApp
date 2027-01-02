@@ -93,7 +93,7 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
       <div className="fm-head" style={{ marginTop: 4 }}>Clasificación del Status físico (Valoración pre-anestésica)</div>
       <div className="fm-asa">
         {(['I', 'II', 'III', 'IV', 'V'] as const).map(v => (
-          <div key={v} className={data.asa === v ? 'sel' : ''}>ASA {v}</div>
+          <div key={v} className={data.asa === v ? 'sel' : ''}>ASA {v}{data.asaE && data.asa === v ? ' E' : ''}</div>
         ))}
       </div>
       <div className="fm-head">Índice de riesgo cardíaco revisado (Lee / RCRI)</div>
@@ -112,7 +112,7 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
       {(data.mets || data.stopBang || data.caprini) ? (
         <p style={{ fontSize: '9pt', margin: '6px 0 0' }}>
           {data.mets ? <><b>Capacidad funcional:</b> {data.mets} &nbsp; </> : null}
-          {data.stopBang ? <><b>STOP-Bang:</b> {data.stopBang} &nbsp; </> : null}
+          {data.stopBang ? <><b>STOP-Bang:</b> {data.stopBang}{data.stopBangRisk ? ` (riesgo ${data.stopBangRisk})` : ''} &nbsp; </> : null}
           {data.caprini ? <><b>Caprini:</b> {data.caprini} puntos</> : null}
         </p>
       ) : null}
