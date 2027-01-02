@@ -81,6 +81,20 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+/** Las mismas cabeceras de seguridad que la versión publicada (bloque «/*» de _headers). HSTS no: acá se usa http. */
+const SECURITY_HEADERS = (() => {
+  const out = {};
+  try {
+    let on = false;
+    for (const line of fs.readFileSync(path.join(DIST_DIR, '_headers'), 'utf8').split(/\r?\n/)) {
+      if (/^\S/.test(line)) { if (!line.startsWith('#')) on = line.trim() === '/*'; continue; }
+      const m = on && /^\s+([\w-]+):\s*(.+)$/.exec(line);
+      if (m && m[1] !== 'Strict-Transport-Security') out[m[1]] = m[2].trim();
+    }
+  } catch { /* versión sin _headers */ }
+  return out;
+})();
+
 function sendJson(res, status, obj, extraHeaders = {}) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
@@ -193,6 +207,7 @@ function serveStatic(req, res, pathname) {
   const ext = path.extname(filePath).toLowerCase();
   const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
   res.writeHead(200, {
+    ...SECURITY_HEADERS,
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
   });

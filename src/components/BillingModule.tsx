@@ -92,9 +92,11 @@ export const BillingModule: React.FC<{ patients: Patient[]; onSavePatients: (p: 
       <h1>Control de cobros · ${m}/${y}</h1>
       <p>${esc(profile.name)}${place !== 'todos' ? ' · ' + esc(place) : ''}${coverage !== 'todas' ? ' · ' + esc(coverage) : ''}</p>
       <table><thead><tr><th>Fecha</th><th>Paciente</th><th>C.I.</th><th>Atención</th><th>Lugar</th><th>Cobertura</th><th>Detalle</th><th class="n">Monto Gs.</th><th>Estado</th></tr></thead>
-      <tbody>${body}</tbody><tfoot><tr><td colspan="7">Total ${rows.length} · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${moneyNumber(pending + paid)}</td><td></td></tr></tfoot></table>
-      <script>window.onload=()=>{window.print()}</script></body></html>`);
+      <tbody>${body}</tbody><tfoot><tr><td colspan="7">Total ${rows.length} · Pendiente ${formatGs(pending)} · Cobrado ${formatGs(paid)}</td><td class="n">${moneyNumber(pending + paid)}</td><td></td></tr></tfoot></table></body></html>`);
     w.document.close();
+    // Sin script dentro de la hoja: la política de seguridad (public/_headers) no permite scripts en línea.
+    const go = () => { w.focus(); w.print(); };
+    if (w.document.readyState === 'complete') go(); else w.addEventListener('load', go);
   };
 
   const reset = () => setSel(new Set());
