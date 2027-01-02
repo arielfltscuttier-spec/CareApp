@@ -29,6 +29,8 @@ import { HospitalModule, HospitalFocus } from './components/HospitalModule';
 import { SettingsModal } from './components/SettingsModal';
 import { ResearchIntro, ResearchPlanModal } from './components/ResearchSetup';
 import { SpecialtyIntro } from './components/SpecialtyPicker';
+import { LegalGate, LegalPage } from './components/Legal';
+import { LEGAL_VERSION, clearLocalAcceptance, legalFromHash, localAcceptance } from './data/legal';
 import { LicenseBanner } from './components/LicenseBanner';
 import { HelpModal } from './components/HelpModal';
 import { InboxModule } from './components/InboxModule';
@@ -197,6 +199,10 @@ const APPT_STATUS: Record<string, { label: string; cls: string }> = {
   cancelado: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-500' },
 };
 
+/** Páginas públicas de privacidad y términos (#privacidad, #terminos, #paciente): se leen sin entrar. */
+const legalPage = legalFromHash(window.location.hash);
+if (legalPage) window.addEventListener('hashchange', () => window.location.reload()); // pasar de un texto a otro
+
 /** Si este equipo es de la secretaria, abre su versión (agenda, pacientes y cobros); si no, la del médico. */
 export default function App() {
   return <><UpdateNotice /><Root /></>;
@@ -209,6 +215,7 @@ function Root() {
     window.addEventListener('careapp:secretary-setup', h);
     return () => window.removeEventListener('careapp:secretary-setup', h);
   }, []);
+  if (legalPage) return <LegalPage id={legalPage} />;
   if (sec) return <SecretaryRoot onBack={() => setSec(false)} />;
   return <IdleLock><DoctorApp /></IdleLock>;
 }
@@ -605,6 +612,22 @@ function DoctorApp() {
     const s = await fetchLicense(countPatients(latest.current.patients));
     if (s) setLicense(s);
   }, []);
+  // Política de privacidad y términos: lo aceptado al entrar pasa a la configuración del médico (y a sus otros equipos).
+  const [legalLater, setLegalLater] = useState(false);
+  const settled = loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current);
+  const legalPending = settings.legalAccepted?.version !== LEGAL_VERSION;
+  // Se pregunta recién después de unirse una vez con Drive: quizá ya aceptó en otro equipo.
+  const [synced, setSynced] = useState(false);
+  const linked = loadState === 'ready' && (syncStatus.state === 'ok' || !syncRef.current);
+  useEffect(() => { if (linked) setSynced(true); }, [linked]);
+  const askLegal = synced && legalPending && !legalLater;
+  useEffect(() => {
+    if (!settled || entry === 'login' || entry === 'unlock') return;
+    const a = localAcceptance();
+    if (a && legalPending) persist({ settings: { ...settingsRef.current, legalAccepted: a } });
+    if (a) clearLocalAcceptance();
+  }, [settled, legalPending, entry, persist]);
+
   useEffect(() => { if (loadState === 'ready') void checkLicense(); }, [loadState, patientCount, checkLicense]);
   useEffect(() => onToken(() => void checkLicense()), [checkLicense]);
   useEffect(() => { const t = setInterval(() => void checkLicense(), 30 * 60000); return () => clearInterval(t); }, [checkLicense]);
@@ -1214,13 +1237,16 @@ function DoctorApp() {
           />
         )}
 
-        {loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties === undefined && (
+        {askLegal && !localAcceptance() && (
+          <LegalGate onLater={() => setLegalLater(true)} onAccept={a => { persist({ settings: { ...settingsRef.current, legalAccepted: a } }); clearLocalAcceptance(); }} />
+        )}
+        {settled && !askLegal && settings.specialties === undefined && (
           <SpecialtyIntro initial={guessSpecialties(settings)} onSave={ids => {
             persist({ settings: applySpecialties(settingsRef.current, ids) });
             notify('Listo. Las fichas de sus pacientes siguen a su especialidad.', 'success');
           }} />
         )}
-        {(askResearch || (loadState === 'ready' && syncStatus.state !== 'syncing' && (syncStatus.state !== 'off' || !syncRef.current) && settings.specialties !== undefined && settings.researchMode === undefined)) && (
+        {(askResearch || (settled && !askLegal && settings.specialties !== undefined && settings.researchMode === undefined)) && (
           <ResearchIntro onAnswer={yes => {
             persist({ settings: { ...settingsRef.current, researchMode: yes } });
             setAskResearch(false);

@@ -4,6 +4,7 @@ import { HELP_TOPICS } from '../data/helpTopics';
 import { loadMine, markRepliesSeen, readDraft, saveDraft, sendFeedback } from '../services/feedback';
 import type { FeedbackKind, FeedbackMessage, Mailbox } from '../services/feedback';
 import { tr } from '../i18n';
+import { LegalLinks } from './Legal';
 import { FEEDBACK_STATUS, feedbackDate } from './feedbackLabels';
 
 const KINDS: Array<{ id: FeedbackKind; label: string; ask: string; placeholder: string; icon: typeof Lightbulb }> = [
@@ -81,6 +82,7 @@ export const HelpModal: React.FC<{ name: string; specialty: string; onClose: () 
               ))}
               {!topics.length && <p className="text-sm text-slate-600 py-3">No encontramos esa pregunta.</p>}
               <button onClick={() => { setKind('consulta'); setTab('escribir'); }} className="w-full h-11 rounded-full border border-teal-600 text-teal-800 text-sm font-bold">No encontré lo que buscaba</button>
+              <LegalLinks className="justify-center pt-2" />
             </div>
           )}
 

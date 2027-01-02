@@ -6,6 +6,7 @@ import { CONDITIONS, applyIntake, conditionLabels, findMatch, inviteLink } from 
 import type { IntakeAnswers, IntakeRecord } from '../data/intake';
 import { ModalShell } from './HospitalShared';
 import { PatientIntakeForm } from './PatientIntakeForm';
+import { legalWhen } from '../data/legal';
 import { useDoctor } from '../config/doctor';
 import { waLink, waNumber } from '../services/pdfShare';
 import { getLang, tr } from '../i18n';
@@ -87,6 +88,7 @@ export const IntakeSummary: React.FC<{ a: IntakeAnswers }> = ({ a }) => (
     <Row k="Fuma" v={a.smoker === 'si' ? 'Sí' : a.smoker === 'ex' ? 'Dejó' : a.smoker === 'no' ? 'No' : ''} />
     <Row k="Embarazo / lactancia" v={a.pregnant === 'si' ? 'Sí' : a.pregnant === 'no' ? 'No' : ''} />
     <Row k="Cómo nos conoció" v={a.source} />
+    <Row k="Autorizó sus datos" v={a.consent && a.consentAt ? legalWhen(a.consentAt) : 'Sin registro'} />
     {a.sign ? <div className="flex gap-2 text-sm items-end"><span className="w-36 shrink-0 text-slate-500">Firma</span><img src={a.sign} alt="Firma" className="h-12" /></div> : null}
   </div>
 );

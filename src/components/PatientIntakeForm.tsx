@@ -4,6 +4,8 @@ import { CONDITIONS, PATIENT_SOURCES, answersLink, emptyAnswers } from '../data/
 import type { IntakeAnswers } from '../data/intake';
 import { SignaturePad } from './SignaturePad';
 import { getLang, tr } from '../i18n';
+import { LEGAL_VERSION } from '../data/legal';
+import { LegalModal } from './Legal';
 
 const input = 'w-full border border-slate-300 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
 const label = 'block text-sm font-bold text-slate-700 mb-1';
@@ -22,6 +24,7 @@ interface Props {
 export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsApp, seed, onSubmit }) => {
   const [a, setA] = useState<IntakeAnswers>(() => emptyAnswers(seed));
   const [err, setErr] = useState('');
+  const [notice, setNotice] = useState(false);
   const [signing, setSigning] = useState(false);
   const [done, setDone] = useState<{ link: string; text: string } | null>(null);
   const set = <K extends keyof IntakeAnswers>(k: K, v: IntakeAnswers[K]) => setA(x => ({ ...x, [k]: v }));
@@ -30,10 +33,11 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
   const finish = async () => {
     if (!a.name.trim()) return setErr('Escriba su nombre completo.');
     if (!a.ci.trim()) return setErr('Escriba su número de documento.');
-    if (!a.accept) return setErr('Marque la casilla del final para enviar.');
+    if (!a.accept || !a.consent) return setErr('Marque las dos casillas del final para enviar.');
     setErr('');
-    if (mode === 'tablet') { onSubmit?.(a); return; }
-    const link = await answersLink(a);
+    const signed: IntakeAnswers = { ...a, consentAt: new Date().toISOString(), consentVersion: LEGAL_VERSION };
+    if (mode === 'tablet') { onSubmit?.(signed); return; }
+    const link = await answersLink(signed);
     const first = doctor.trim() ? `${tr('Hola')} ${doctor.trim()}` : tr('Hola');
     const b = a.booking;
     const when = b ? `${new Date(`${b.date}T12:00:00`).toLocaleDateString(getLang() === 'pt' ? 'pt-BR' : 'es-PY', { weekday: 'long', day: 'numeric', month: 'numeric' })}${b.time ? ` ${tr('a las')} ${b.time}` : ` (${tr('por orden de llegada')})`}` : '';
@@ -128,9 +132,14 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
 
       <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
         <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" className="mt-1 w-5 h-5 accent-teal-700" checked={a.accept} onChange={e => set('accept', e.target.checked)} data-testid="previa-acepto" />
+          <input type="checkbox" className="mt-1 w-5 h-5 shrink-0 accent-teal-700" checked={a.accept} onChange={e => set('accept', e.target.checked)} data-testid="previa-acepto" />
           <span className="text-sm text-slate-700">Declaro que lo que escribí es verdad y acepto que el médico guarde estos datos en mi historia clínica.</span>
         </label>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input type="checkbox" className="mt-1 w-5 h-5 shrink-0 accent-teal-700" checked={!!a.consent} onChange={e => set('consent', e.target.checked)} data-testid="previa-consiento" />
+          <span className="text-sm text-slate-700">Autorizo que se usen mis datos de salud para mi atención. Sé que son datos sensibles y que darlos es voluntario. Si el paciente es menor, soy su madre, padre o responsable legal.</span>
+        </label>
+        <button type="button" onClick={() => setNotice(true)} className="ml-8 text-sm font-semibold text-teal-800 underline underline-offset-2">Leer el aviso de privacidad</button>
         {mode === 'tablet' ? (
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => setSigning(true)} className="px-4 py-2.5 rounded-full border-2 border-teal-700 text-teal-800 font-bold flex items-center gap-2"><PenLine size={18} /> {a.sign ? 'Firmar de nuevo' : 'Firmar en pantalla'}</button>
@@ -143,6 +152,7 @@ export const PatientIntakeForm: React.FC<Props> = ({ doctor, mode, doctorWhatsAp
       <button type="button" onClick={() => void finish()} className="w-full py-4 rounded-full bg-teal-700 hover:bg-teal-800 text-white text-lg font-extrabold flex items-center justify-center gap-2" data-testid="previa-terminar">
         <Send size={20} /> {mode === 'tablet' ? 'Terminar y devolver al médico' : 'Terminar'}
       </button>
+      {notice ? <LegalModal id="paciente" onClose={() => setNotice(false)} /> : null}
       {signing ? <SignaturePad who={a.name} onClose={() => setSigning(false)} onDone={img => { set('sign', img); setSigning(false); }} /> : null}
     </div>
   );

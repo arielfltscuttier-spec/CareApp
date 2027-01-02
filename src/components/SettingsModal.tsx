@@ -6,6 +6,8 @@ import { fileToResizedDataUrl } from '../utils/format';
 import { AiEngineSettings } from './AiEngineSettings';
 import { DeviceSettings } from './DeviceSettings';
 import { StaffSettings } from './StaffSettings';
+import { LegalLinks } from './Legal';
+import { legalWhen } from '../data/legal';
 import { InsurersEditor } from './InsurersEditor';
 import { SpecialtyButtons } from './SpecialtyPicker';
 import { applySpecialties } from '../config/specialties';
@@ -277,6 +279,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onClose, 
                 <Save size={14} /> Guardar configuración
               </button>
             </div>
+          </section>
+
+          <section className="space-y-1" data-testid="cfg-legal">
+            <h3 className="font-bold text-sm text-slate-900 border-b pb-1">Privacidad y términos</h3>
+            <LegalLinks className="pt-1" />
+            {profile.legalAccepted ? <p className="text-xs text-slate-500">Aceptados el <span translate="no">{legalWhen(profile.legalAccepted.at)}</span></p> : null}
           </section>
 
           <div className="scroll-mt-32" id="cfg-ia"><AiEngineSettings notify={notify} /></div>
