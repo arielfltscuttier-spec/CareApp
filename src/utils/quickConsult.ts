@@ -2,7 +2,7 @@ import type { ClinicalDiagnosis, ConsultationRecord, Medication, Patient, Struct
 import { patientAgeYears } from '../types/clinical';
 import type { SpecialtyId } from '../config/specialties';
 import { displayToIso } from '../data/labs';
-import { allergyConflicts } from './allergies';
+import { allergyWarnings } from './allergies';
 import { sameDrug } from './drugName';
 import { dxIsChronic, dxKey, isStandingAntecedent } from './episodes';
 import { lastPrescriptions } from './problems';
@@ -65,15 +65,15 @@ export function copyFromPrevious(p: Patient, d: DraftLike, onDmy?: string): { da
     if (d.medications.some(twin) || seen.some(x => x.from !== r.from && twin(x.m))) return;
     seen.push({ m, from: r.from });
     const other = d.medications.find(x => x.drug.trim() && sameDrug(x.drug, m.drug));
-    const allergy = allergyConflicts(p.allergies, [m])[0];
+    const allergy = allergyWarnings(p.allergies, [m])[0];
     const forDx = (m.forDx || []).length ? m.forDx : d.activeAntecedents
       .filter(a => isStandingAntecedent(a) && a.treatment && (a.medication || '').split(/\s*;\s*/).some(t => t && sameDrug(t, m.drug)))
       .map(a => dxKey({ code: a.code, name: a.name }));
     items.push({
-      kind: 'med', id: `med|${i}`, on: r.kind === 'vigente' && !allergy && !other, danger: !!allergy,
+      kind: 'med', id: `med|${i}`, on: r.kind === 'vigente' && allergy?.level !== 'fuerte' && !other, danger: allergy?.level === 'fuerte',
       value: { ...JSON.parse(JSON.stringify(m)), boxes: m.boxes || '1', forDx: forDx?.length ? forDx : undefined },
       text: [m.drug, m.conc, [m.dose, m.freq, m.duration].filter(Boolean).join(', ')].filter(Boolean).join(' '),
-      note: allergy ? `Alergia: ${allergy}` : other ? `Ya está en la receta de hoy: ${[other.drug, other.conc].filter(Boolean).join(' ')}` : r.kind === 'anterior' ? `Ya terminó (receta del ${r.date})` : r.kind === 'temporal' ? `Tratamiento corto del ${r.date}` : r.from === 'alta' ? `Indicado en el alta del ${r.date}` : r.date !== last?.date ? `Receta del ${r.date}` : undefined,
+      note: allergy ? `Alergia: ${allergy.text}` : other ? `Ya está en la receta de hoy: ${[other.drug, other.conc].filter(Boolean).join(' ')}` : r.kind === 'anterior' ? `Ya terminó (receta del ${r.date})` : r.kind === 'temporal' ? `Tratamiento corto del ${r.date}` : r.from === 'alta' ? `Indicado en el alta del ${r.date}` : r.date !== last?.date ? `Receta del ${r.date}` : undefined,
     });
   });
   const years = patientAgeYears(p);

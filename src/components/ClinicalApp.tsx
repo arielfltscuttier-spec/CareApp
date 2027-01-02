@@ -61,7 +61,7 @@ import { antStatus } from '../data/problemStatus';
 import { finalDiagnoses, hasClinicalData, isShortCourse, reconcile } from '../utils/problems';
 import { ActiveAdmissionCard, ProblemsPanel } from './ProblemsPanel';
 import { AllergyLine, PatientGlance, Timeline } from './PatientGlance';
-import { allergyConflicts, allergyState } from '../utils/allergies';
+import { allergyWarnings, allergyState } from '../utils/allergies';
 import { timeline } from '../utils/problems';
 import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
@@ -1111,7 +1111,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     }
     return out;
   })();
-  const conflicts = useMemo(() => (draft && patient ? allergyConflicts(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
+  const conflicts = useMemo(() => (draft && patient ? allergyWarnings(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
   /** Interacciones (receta nueva entre sí y con lo de la última consulta) y ajuste por riñón (última filtración del laboratorio). */
   const drugAlerts = useMemo(() => {
     if (!draft || !patient) return [];
@@ -1683,12 +1683,16 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   <p className="text-[10px] text-slate-400">Avisos de ayuda con las interacciones más comunes; no reemplazan su criterio.</p>
                 </div>
               )}
-              {conflicts.length > 0 && (
-                <div className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2 text-xs">
-                  <b className="flex items-center gap-1"><AlertTriangle size={14} /> Posible conflicto con alergias del paciente:</b>
-                  <ul className="list-disc ml-5">{conflicts.map(c => <li key={c}>{c}</li>)}</ul>
-                </div>
-              )}
+              {(['fuerte', 'suave'] as const).map(level => {
+                const list = conflicts.filter(c => c.level === level);
+                return list.length > 0 && (
+                  <div key={level} data-testid={`alergia-${level}`} className={`border rounded-lg px-3 py-2 text-xs ${level === 'fuerte' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
+                    <b className="flex items-center gap-1"><AlertTriangle size={14} /> {level === 'fuerte' ? 'Posible conflicto con alergias del paciente:' : 'Revisar por las alergias del paciente:'}</b>
+                    <ul className="list-disc ml-5">{list.map(c => <li key={c.text}>{c.text}</li>)}</ul>
+                  </div>
+                );
+              })}
+              {meds.length > 0 && allergyState(patient.allergies) === 'si' && <p className="text-xs text-slate-500">El aviso de alergia no cubre todo: que no aparezca no significa que el remedio sea seguro.</p>}
               {draft.medications.length === 0 && <p className="text-xs text-slate-500">Sin medicamentos. También puede copiar los de una consulta anterior.</p>}
               {draft.medications.map((m, i) => (
                 <div key={i} className="border border-slate-200 rounded-lg p-3 bg-slate-50/60">

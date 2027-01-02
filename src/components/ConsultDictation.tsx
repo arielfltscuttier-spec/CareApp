@@ -10,7 +10,7 @@ import type { AiPrompt, EngineId } from '../services/aiEngines';
 import { loadCie10Full } from '../data/cie10Full';
 import { openAiSettings } from './AiPanel';
 import { AiDataNotice } from './ConsultParts';
-import { allergyConflicts } from '../utils/allergies';
+import { allergyWarnings } from '../utils/allergies';
 
 /** Lo que la IA saca del dictado. Campos vacíos = no se dijo. */
 export interface DictationResult {
@@ -322,11 +322,11 @@ export const ConsultDictation: React.FC<{
               {items.length === 0 && <p className="py-2 text-sm text-slate-600">No se encontró ningún dato de consulta en el texto.</p>}
               {items.map(x => {
                 const st = decided[x.key];
-                const allergy = x.part.medications ? allergyConflicts(patient.allergies, x.part.medications as any)[0] : '';
+                const allergy = x.part.medications ? allergyWarnings(patient.allergies, x.part.medications as any)[0] : undefined;
                 return (
                   <div key={x.key} data-testid={`borrador-${x.key}`} className="flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-1 py-2 border-b border-slate-100 last:border-0">
                     <span className="w-full sm:w-28 shrink-0 text-xs font-bold text-slate-600 sm:pt-2">{x.label}</span>
-                    <div className={`flex-1 min-w-[12rem] text-sm text-slate-900 whitespace-pre-wrap sm:pt-1.5 ${st === 'no' ? 'opacity-50 line-through' : ''}`}><span data-notr>{x.text}</span>{allergy ? <b className="block text-xs text-red-700">{`Alergia: ${allergy}`}</b> : null}</div>
+                    <div className={`flex-1 min-w-[12rem] text-sm text-slate-900 whitespace-pre-wrap sm:pt-1.5 ${st === 'no' ? 'opacity-50 line-through' : ''}`}><span data-notr>{x.text}</span>{allergy ? <b className={`block text-xs ${allergy.level === 'fuerte' ? 'text-red-700' : 'text-amber-800'}`}>{`Alergia: ${allergy.text}`}</b> : null}</div>
                     {st === 'si' ? <span className="min-h-10 px-2 text-xs font-bold text-emerald-700 flex items-center gap-1"><Check size={14} /> Agregado</span>
                       : st === 'no' ? <button type="button" onClick={() => setDecided(d => ({ ...d, [x.key]: undefined }))} className="min-h-10 px-2 text-xs font-bold text-slate-600 underline">Rechazado (deshacer)</button>
                       : <span className="flex gap-1.5">

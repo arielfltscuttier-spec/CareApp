@@ -7,7 +7,7 @@ import { AiDataNotice, ConsultContext } from '../src/components/ConsultParts';
 import { anonymize, dictationItems, mergeParts } from '../src/components/ConsultDictation';
 import type { DictationResult } from '../src/components/ConsultDictation';
 import { appendText, dropEmptyGuides, guideText } from '../src/data/consultGuides';
-import { allergyConflicts } from '../src/utils/allergies';
+import { allergyWarnings } from '../src/utils/allergies';
 import { dxKey } from '../src/utils/episodes';
 import { copyFromPrevious, frequentItems } from '../src/utils/quickConsult';
 
@@ -118,5 +118,5 @@ describe('contexto antes de empezar', () => {
     const h = renderToStaticMarkup(<ConsultContext onHistory={() => {}} patient={P({ structuredAntecedents: [hta, { code: 'J18.9', name: 'Neumonía', status: 'resuelto' }], admissions: [{ id: 'a', date: '08/01/2027', status: 'active', diagnoses: ['Celulitis'], evolutions: [] }] })} />);
     expect(h).toContain('Internado desde el 08/01/2027'); expect(h).toContain('Celulitis'); expect(h).toContain('I10 Hipertensión'); expect(h).toContain('Losartán 50 mg'); expect(h).not.toContain('Neumonía');
   });
-  it('avisa si se receta algo a lo que es alérgico', () => expect(allergyConflicts('Dipirona', [med('Dipirona')])).toHaveLength(1));
+  it('avisa si se receta algo a lo que es alérgico', () => expect(allergyWarnings('Dipirona', [med('Dipirona')])).toHaveLength(1));
 });

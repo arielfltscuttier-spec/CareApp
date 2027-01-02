@@ -6,7 +6,7 @@ import { specialtyInfo } from '../config/specialties';
 import type { SpecialtyId } from '../config/specialties';
 import { guideText } from '../data/consultGuides';
 import type { PhraseField, SavedPhrase } from '../data/consultGuides';
-import { allergyConflicts, allergyState } from '../utils/allergies';
+import { allergyWarnings, allergyState } from '../utils/allergies';
 import { isStandingAntecedent } from '../utils/episodes';
 import { lastEvolution, takingNow } from '../utils/problems';
 import type { CopyItem } from '../utils/quickConsult';
@@ -129,7 +129,7 @@ export const ConsultContext: React.FC<{ patient: Patient; onCopy?: () => void; c
         </div>
         <div data-testid="contexto-medicacion">
           <div className={head}><Pill size={15} className="text-teal-600" /> Medicación vigente</div>
-          {meds.length ? <ul className="mt-1 space-y-0.5" data-notr>{meds.map((m, i) => <li key={i} className={allergyConflicts(patient.allergies, [m]).length ? 'font-bold text-red-700' : 'text-slate-900'}>{allergyConflicts(patient.allergies, [m]).length ? <TriangleAlert size={14} className="inline mr-1 -mt-0.5" aria-label="Es alérgico" /> : null}{[m.drug, m.conc].filter(Boolean).join(' ')}<span className="text-slate-500">{[m.dose, m.freq].filter(Boolean).length ? ` ${[m.dose, m.freq].filter(Boolean).join(' ')}` : ''}</span></li>)}</ul> : <p className="mt-1 text-slate-500">Nada registrado</p>}
+          {meds.length ? <ul className="mt-1 space-y-0.5" data-notr>{meds.map((m, i) => { const w = allergyWarnings(patient.allergies, [m])[0]; return <li key={i} title={w?.text} className={!w ? 'text-slate-900' : w.level === 'fuerte' ? 'font-bold text-red-700' : 'font-semibold text-amber-800'}>{w ? <TriangleAlert size={14} className="inline mr-1 -mt-0.5" aria-label={w.level === 'fuerte' ? 'Es alérgico' : 'Revisar por alergia'} /> : null}{[m.drug, m.conc].filter(Boolean).join(' ')}<span className="text-slate-500">{[m.dose, m.freq].filter(Boolean).length ? ` ${[m.dose, m.freq].filter(Boolean).join(' ')}` : ''}</span></li>; })}</ul> : <p className="mt-1 text-slate-500">Nada registrado</p>}
           {ended.length > 0 && <p className="mt-1 text-xs font-semibold text-amber-800">{`Ya terminó, preguntar si sigue: ${ended.map(e => e.med.drug).join(', ')}`}</p>}
         </div>
       </div>
