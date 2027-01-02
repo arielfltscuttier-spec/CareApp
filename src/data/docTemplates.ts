@@ -1,4 +1,7 @@
 import { isStanding } from './problemStatus';
+import { CERTIFICATES, certificateContext } from './certificates';
+import { numberWords } from '../utils/numberWords';
+export { numberWords };
 import { PLASTIC_GENERAL_RISKS, PLASTIC_PRE, PLASTIC_SURGERIES, INJECTABLE_GENERAL_RISKS, INJECTABLE_PRE, INJECTABLES, SURGICAL_PROTOCOLS } from './plasticSurgery';
 /**
  * Documentos automáticos: plantillas de texto que se completan con los datos de la consulta.
@@ -40,6 +43,12 @@ export interface DocField {
   initial?: (c: DocContext) => string;
   optional?: boolean;
   placeholder?: string;
+  /** Ocupa media fila. */
+  half?: boolean;
+  /** Se muestra solo si esa casilla está marcada. */
+  showIf?: string;
+  /** Opciones de la ficha para tocar y agregar al texto. */
+  choices?: (c: DocContext) => string[];
 }
 
 export interface DocTemplate {
@@ -56,6 +65,11 @@ export interface DocTemplate {
   patientBox?: boolean;
   /** Otras especialidades que también lo usan (ej. protocolo quirúrgico para gineco). */
   alsoFor?: DocSpecialty[];
+  /** Certificados y constancias: salen juntos, como botones. */
+  group?: 'certificado';
+  short?: string; // nombre corto para el botón
+  /** Datos que, si quedan vacíos, sacan su renglón de la hoja. */
+  omitEmpty?: string[];
 }
 
 /** Plantilla propia del médico (se guarda en la configuración y se sincroniza). */
@@ -69,27 +83,6 @@ export interface CustomDocTemplate {
 }
 
 export type DocContext = Record<string, string>;
-
-const NUM = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
-const TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
-const NUM_PT = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'catorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
-const TENS_PT = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
-const HUND_PT = ['', 'cento', 'duzentos', 'trezentos', 'quatrocentos', 'quinhentos', 'seiscentos', 'setecentos', 'oitocentos', 'novecentos'];
-function numberWordsPt(n: number): string {
-  if (n < 20) return NUM_PT[n];
-  if (n < 100) return TENS_PT[Math.floor(n / 10)] + (n % 10 ? ' e ' + NUM_PT[n % 10] : '');
-  if (n === 100) return 'cem';
-  return HUND_PT[Math.floor(n / 100)] + (n % 100 ? ' e ' + numberWordsPt(n % 100) : '');
-}
-export function numberWords(n: number): string {
-  if (!Number.isInteger(n) || n < 0 || n > 999) return String(n);
-  if (isPt()) return numberWordsPt(n);
-  if (n < 30) return NUM[n];
-  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' y ' + NUM[n % 10] : '');
-  if (n === 100) return 'cien';
-  const H = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
-  return H[Math.floor(n / 100)] + (n % 100 ? ' ' + numberWords(n % 100) : '');
-}
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dmyToDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
@@ -138,6 +131,7 @@ export function buildContext(patient: Patient, c: Partial<ConsultationRecord> | 
     estudios: studies.map(s => `${s.type}: ${s.content}`).join('\n'),
     indicaciones: c?.goals || '',
     proximo_control: c?.nextVisit ? isoToDisplay(c.nextVisit) : '',
+    ...certificateContext(patient, c, date),
   };
 }
 
@@ -578,55 +572,7 @@ Autorizo que, si surge una situación imprevista durante la cirugía, se haga lo
 ];
 
 export const BUILTIN_TEMPLATES: DocTemplate[] = [
-  {
-    id: 'reposo', title: 'Certificado de reposo', tag: 'Certificado médico', specialty: 'todas',
-    description: 'Días de reposo, desde y hasta, con o sin diagnóstico.',
-    fields: [
-      { id: 'dias', label: 'Días de reposo', kind: 'number', initial: () => '2' },
-      { id: 'desde', label: 'Desde', kind: 'date', initial: c => isoOf(c.fecha) },
-      { id: 'tipo', label: 'Tipo', kind: 'select', options: ['reposo', 'reposo absoluto', 'reposo relativo', 'reposo domiciliario'] },
-      { id: 'con_dx', label: 'Mostrar el diagnóstico', kind: 'check', initial: () => 'si' },
-      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico },
-      { id: 'destino', label: 'Para presentar ante (opcional)', kind: 'text', optional: true, placeholder: 'ej.: su lugar de trabajo' },
-    ],
-    derive: v => {
-      const n = parseInt(v.dias, 10) || 0;
-      return {
-        dias_letras: numberWords(n),
-        desde: fromIso(v.desde),
-        hasta: n > 0 ? addDays(v.desde, n - 1) : fromIso(v.desde),
-        dx_texto: v.con_dx === 'si' && v.diagnostico ? `, con diagnóstico de ${v.diagnostico}` : '',
-      };
-    },
-    body: `# CERTIFICADO MÉDICO
-
-Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} en consulta el día {{fecha}}{{dx_texto}}.
-
-Por tal motivo se indica **{{tipo}} por {{dias}} ({{dias_letras}}) días**, desde el {{desde}} hasta el {{hasta}} inclusive.
-
-A solicitud del interesado y para ser presentado ante {{destino}}.
-
-{{ciudad}}, {{fecha_larga}}.`,
-  },
-  {
-    id: 'constancia', title: 'Constancia de atención', tag: 'Constancia', specialty: 'todas',
-    description: 'Asistió a consulta tal día y horario (trabajo, colegio).',
-    fields: [
-      { id: 'hora_desde', label: 'Desde (hora)', kind: 'time' },
-      { id: 'hora_hasta', label: 'Hasta (hora)', kind: 'time' },
-      { id: 'acompanante', label: 'Acompañante (opcional)', kind: 'text', optional: true, placeholder: 'ej.: su madre, María López, C.I. 1.234.567' },
-      { id: 'destino', label: 'Para presentar ante', kind: 'text', initial: () => 'quien corresponda' },
-    ],
-    body: `# CONSTANCIA DE ATENCIÓN MÉDICA
-
-Dejo constancia de que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, asistió a consulta médica en {{lugar}} el día {{fecha_larga}}, de {{hora_desde}} a {{hora_hasta}} horas.
-
-Concurrió acompañado/a por {{acompanante}}.
-
-Se expide la presente a solicitud del interesado para ser presentada ante {{destino}}.
-
-{{ciudad}}, {{fecha_larga}}.`,
-  },
+  ...CERTIFICATES,
   {
     id: 'derivacion', title: 'Derivación / interconsulta', tag: 'Interconsulta', specialty: 'todas', patientBox: true,
     description: 'Carta al especialista con el resumen del caso.',
@@ -822,23 +768,6 @@ Agradezco su evaluación y contrarreferencia. Saludos cordiales.`,
 {{control_txt}}`,
   },
   {
-    id: 'buena-salud', title: 'Certificado de buena salud', tag: 'Certificado médico', specialty: 'todas',
-    description: 'Apto para actividad física, escuela, trabajo o carnet.',
-    fields: [
-      { id: 'apto_para', label: 'Apto para', kind: 'select', options: ['realizar actividad física', 'actividades deportivas competitivas', 'actividades escolares', 'actividades laborales', 'tramitar el carnet de conducir'] },
-      { id: 'observaciones', label: 'Observaciones (opcional)', kind: 'textarea', optional: true },
-    ],
-    body: `# CERTIFICADO DE SALUD
-
-Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} el día {{fecha}}, no presentando al examen clínico patología que contraindique **{{apto_para}}**.
-
-Observaciones: {{observaciones}}
-
-Se expide el presente a solicitud del interesado.
-
-{{ciudad}}, {{fecha_larga}}.`,
-  },
-  {
     id: 'informe', title: 'Informe médico', tag: 'Informe médico', specialty: 'todas', patientBox: true,
     description: 'Para seguros, juzgado o trabajo, con antecedentes, evolución y pronóstico.',
     fields: [
@@ -956,28 +885,6 @@ Certifico que la Sra. **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, curs
 Edad gestacional por ecografía: {{por_eco}}.
 
 Se expide a solicitud de la interesada para ser presentado ante {{destino}}.
-
-{{ciudad}}, {{fecha_larga}}.`,
-  },
-  {
-    id: 'salud-escolar', title: 'Certificado de salud escolar', tag: 'Certificado médico', specialty: 'pediatria', alsoFor: ['clinica'],
-    description: 'Apto escolar y deportivo, con peso, talla y vacunas.',
-    fields: [
-      { id: 'peso', label: 'Peso (kg)', kind: 'number' },
-      { id: 'talla', label: 'Talla (cm)', kind: 'number' },
-      { id: 'vacunas', label: 'Vacunas', kind: 'select', options: ['completas para la edad según carnet', 'incompletas (se indica completar)', 'no presenta carnet'] },
-      { id: 'agudeza', label: 'Agudeza visual / auditiva', kind: 'text', initial: () => 'sin alteraciones groseras', optional: true },
-      { id: 'grado', label: 'Grado / curso', kind: 'text', optional: true },
-    ],
-    body: `# CERTIFICADO DE SALUD ESCOLAR
-
-Certifico que {{paciente_a}} **{{paciente}}**, C.I. N° {{ci}}, de {{edad}} años, fue {{evaluado_a}} el día {{fecha}}.
-
-Peso: {{peso}} kg · Talla: {{talla}} cm
-Vacunas: {{vacunas}}
-Agudeza visual y auditiva: {{agudeza}}
-
-Al examen clínico no presenta patología que contraindique la realización de actividades escolares y de educación física, para el curso {{grado}}.
 
 {{ciudad}}, {{fecha_larga}}.`,
   },
@@ -1110,11 +1017,11 @@ export const placeholders = (body: string) => [...new Set([...body.matchAll(/\{\
 export function resolveTemplate(t: DocTemplate | CustomDocTemplate, ctx: DocContext): DocTemplate {
   if ('fields' in t) return t;
   const base = t.baseId ? BUILTIN_TEMPLATES.find(b => b.id === t.baseId) : undefined;
-  const known = new Set([...Object.keys(ctx), ...(base?.fields.map(f => f.id) || []), 'dias_letras', 'hasta', 'dx_texto', 'eg', 'fpp', 'recuento_texto', 'firmante', 'firmante_ci', 'en_caracter', 'muestras_texto']);
+  const known = new Set([...Object.keys(ctx), ...(base?.fields.map(f => f.id) || []), 'dias_letras', 'hasta', 'dx_texto', 'eg', 'fpp', 'recuento_texto', 'firmante', 'firmante_ci', 'en_caracter', 'muestras_texto', 'signos', 'medidos', 'c1', 'c2', 'c3', 'tabla', 'dx_aut', 'posee', 'dias_txt']);
   const extra: DocField[] = placeholders(t.body).filter(p => !known.has(p)).map(p => ({ id: p, label: p.replace(/_/g, ' ').replace(/^./, s => s.toUpperCase()), kind: 'textarea', optional: true }));
   return {
     id: t.id, title: t.title, tag: base?.tag || t.title, specialty: t.specialty || 'todas', description: 'Plantilla propia',
-    fields: [...(base?.fields || []), ...extra], body: t.body, derive: base?.derive, patientBox: base?.patientBox,
+    fields: [...(base?.fields || []), ...extra], body: t.body, derive: base?.derive, patientBox: base?.patientBox, omitEmpty: base?.omitEmpty,
   };
 }
 
@@ -1124,13 +1031,13 @@ export function initialValues(t: DocTemplate, ctx: DocContext): Record<string, s
   return v;
 }
 
-export interface RenderedLine { kind: 'title' | 'h' | 'p' | 'signs'; text: string }
+export interface RenderedLine { kind: 'title' | 'h' | 'p' | 'signs' | 'table'; text: string }
 
 /** Completa el texto. Los renglones con un campo opcional vacío se omiten; un campo obligatorio vacío queda como "____". */
 export function renderTemplate(t: DocTemplate, ctx: DocContext, values: Record<string, string>): RenderedLine[] {
   const derived = t.derive ? t.derive(values, ctx) : {};
   const all: Record<string, string> = { ...ctx, ...values, ...derived };
-  const optional = new Set(t.fields.filter(f => f.optional).map(f => f.id));
+  const optional = new Set([...t.fields.filter(f => f.optional).map(f => f.id), ...(t.omitEmpty || [])]);
   const out: RenderedLine[] = [];
   const blocks = t.body.split(/\n{2,}/);
   for (const block of blocks) {
@@ -1144,6 +1051,12 @@ export function renderTemplate(t: DocTemplate, ctx: DocContext, values: Record<s
       const text = raw.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, n) => { if (n in derived) return trLines(String(derived[n] ?? '')); const val = trLines(String(all[n] ?? '').trim()); return val || '____'; });
       if (!text.trim() && names.length) continue; // valor calculado vacío: la línea no va
       if (text.trim() === '[[firmas]]') { if (lines.length) { out.push({ kind: 'p', text: lines.join('\n') }); lines.length = 0; } out.push({ kind: 'signs', text: `${all.firmante || ''}|${all.firmante_ci || ''}` }); continue; }
+      if (text.trim() === '[[tabla]]') {
+        if (heading) { out.push(heading); heading = null; }
+        if (lines.length) { out.push({ kind: 'p', text: lines.join('\n') }); lines.length = 0; }
+        out.push({ kind: 'table', text: all.tabla || '' });
+        continue;
+      }
       if (/^#\s/.test(text)) out.push({ kind: 'title', text: text.replace(/^#\s+/, '') });
       else if (/^##\s/.test(text)) heading = { kind: 'h', text: text.replace(/^##\s+/, '') };
       else lines.push(text);
