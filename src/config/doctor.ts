@@ -55,6 +55,7 @@ export interface DoctorProfile {
   docSpecialty?: string; // especialidad elegida para filtrar documentos
   staff?: StaffMember[];  // secretarias con acceso al archivo compartido del consultorio
   sharedFileId?: string;  // archivo del consultorio en el Drive del médico (agenda, datos básicos y cobros)
+  phrases?: import('../data/consultGuides').SavedPhrase[]; // frases propias para completar la consulta
   calcSpecialties?: string[]; // especialidades elegidas para las calculadoras
   country?: CountryCode;      // país donde atiende (textos legales sugeridos)
   language?: 'es' | 'pt';     // idioma de la pantalla (sin definir = el del equipo)

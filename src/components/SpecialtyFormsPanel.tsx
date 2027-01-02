@@ -4,6 +4,7 @@ import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { DocumentModal } from './DocumentModal';
 import type { Patient } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
+import type { DoctorProfile } from '../config/doctor';
 import { todayWorkplace } from '../config/practice';
 import { doctorSpecialties, SpecialtyId } from '../config/specialties';
 import { SPEC_FORMS, SPEC_FORM_BY_ID, patientAlerts } from '../data/specialtyForms';
@@ -234,10 +235,10 @@ const SpecRecordPrint: React.FC<{ form: SpecForm; rec: SpecRecord; patient: Pati
   );
 };
 
-export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }) => {
-  const profile = useDoctor();
+/** Fichas que corresponden a este médico y a este paciente (edad, sexo, lo ya cargado). */
+function specFormsFor(profile: DoctorProfile, patient: Patient) {
   const specs = doctorSpecialties(profile);
-  const all = useMemo(() => (patient.specForms || []).filter(r => !r.deleted), [patient.specForms]);
+  const all = (patient.specForms || []).filter(r => !r.deleted);
   const female = patient.gender === 'F';
   const years = ageMonths(patient.birthDate);
   const ageY = years !== null ? years / 12 : (Number.isFinite(parseFloat(String(patient.age))) ? parseFloat(String(patient.age)) : null);
@@ -245,6 +246,14 @@ export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }
   const used = (id: string) => all.some(r => r.formId === id);
   const forms = SPEC_FORMS.filter(f => used(f.id) || (f.specialties.some(s => specs.includes(s as SpecialtyId)) && (!f.onlyFemale || female) && ageOk(f)));
   const showPed = used('ped-vacunas') || used('ped-hitos') || (specs.includes('pediatria') && (ageY === null || ageY < 18));
+  return { forms, showPed };
+}
+export const hasSpecForms = (profile: DoctorProfile, patient: Patient) => { const x = specFormsFor(profile, patient); return x.forms.length > 0 || x.showPed; };
+
+export const SpecialtyFormsPanel: React.FC<Props> = ({ patient, onSave, notify }) => {
+  const profile = useDoctor();
+  const all = useMemo(() => (patient.specForms || []).filter(r => !r.deleted), [patient.specForms]);
+  const { forms, showPed } = specFormsFor(profile, patient);
   const [edit, setEdit] = useState<SpecRecord | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [confirmDel, setConfirmDel] = useState<string | null>(null);

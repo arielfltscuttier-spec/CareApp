@@ -266,6 +266,8 @@ function DoctorApp() {
     const spec = (e: Event) => persist({ settings: { ...settingsRef.current, docSpecialty: (e as CustomEvent).detail } });
     const lots = (e: Event) => persist({ settings: { ...settingsRef.current, lots: (e as CustomEvent).detail } });
     window.addEventListener('careapp:lots', lots);
+    const phrases = (e: Event) => persist({ settings: { ...settingsRef.current, phrases: (e as CustomEvent).detail } });
+    window.addEventListener('careapp:phrases', phrases);
     // Seguro nuevo cargado desde el final de la consulta.
     const ins = (e: Event) => persist({ settings: { ...settingsRef.current, insurers: [...(settingsRef.current.insurers || []), (e as CustomEvent).detail] } });
     window.addEventListener('careapp:add-insurer', ins);
@@ -278,7 +280,7 @@ function DoctorApp() {
     window.addEventListener('careapp:place-private', priv);
     window.addEventListener('careapp:doc-templates', tpl);
     window.addEventListener('careapp:doc-specialty', spec);
-    return () => { window.removeEventListener('careapp:place-private', priv); window.removeEventListener('careapp:add-insurer', ins); window.removeEventListener('careapp:lots', lots); window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
+    return () => { window.removeEventListener('careapp:place-private', priv); window.removeEventListener('careapp:add-insurer', ins); window.removeEventListener('careapp:lots', lots); window.removeEventListener('careapp:phrases', phrases); window.removeEventListener('careapp:doc-templates', tpl); window.removeEventListener('careapp:doc-specialty', spec); };
   });
   useEffect(() => {
     const h = (e: Event) => { setSettingsFocus((e as CustomEvent).detail); setShowSettings(true); };

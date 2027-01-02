@@ -24,6 +24,7 @@ import {
   newAdmission, newDischargeFor, newEvolutionFor, previousEvolution, admissionDateLocked,
 } from './InpatientEditors';
 import { AiPanel, runClinicalAi } from './AiPanel';
+import { anonymize } from './ConsultDictation';
 import type { AiState, AiMed } from './AiPanel';
 import { bumpDictationScope } from '../services/speech';
 import type { EngineId } from '../services/aiEngines';
@@ -219,7 +220,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   // ---------------- IA de la internación ----------------
   const runAdmissionAi = async (p: Patient, a: Admission, dayKey: string, engine?: EngineId) => {
     setAiAdm({ patientId: p.id, admissionId: a.id, dayKey, state: { loading: true, analysis: null } });
-    const dossier = buildAdmissionDossier(p, a);
+    const dossier = anonymize(buildAdmissionDossier(p, a), p);
     const state = await runClinicalAi('admission', { gender: genderLabel(p.gender), age: patientAgeLabel(p) }, dossier, engine);
     setAiAdm(cur => (cur && cur.admissionId === a.id ? { ...cur, state } : cur));
   };
@@ -787,7 +788,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
               externalCase={() => {
                 const age = patientAgeLabel(ap);
                 const head = `Paciente ${genderLabel(ap.gender).toLowerCase()}${age ? `, ${age} años` : ''}, internado (Paraguay).\n`;
-                return (head + buildAdmissionDossier(ap, aa)).slice(0, 9000) + EXTERNAL_ASK.replace('1) Impresión: 1 línea.', '1) Evolución (mejora, igual o empeora) e impresión: 1 línea.');
+                return (head + anonymize(buildAdmissionDossier(ap, aa), ap)).slice(0, 9000) + EXTERNAL_ASK.replace('1) Impresión: 1 línea.', '1) Evolución (mejora, igual o empeora) e impresión: 1 línea.');
               }} runLabel="Volver a analizar" notify={notify}
               addMedLabel="+ Indicaciones" addStudyLabel="+ Plan"
               onAddDx={(c, n) => aiAddDx(ap.id, aa.id, aiAdm.dayKey, c, n)}

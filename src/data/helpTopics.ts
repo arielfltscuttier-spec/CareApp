@@ -36,6 +36,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     'Abra la receta para imprimir y toque el botón de WhatsApp.',
     'El paciente debe tener su celular cargado en la ficha.',
   ] },
+  { q: '¿Cómo hago más rápido una consulta?', a: [
+    'Toque "Copiar de la atención anterior", marque lo que sigue igual y confirme.',
+    'En Enfermedad actual, Examen físico e Indicaciones, toque "Frases" para usar una guía o guardar textos suyos.',
+    'Use el índice para saltar de una parte a otra. El botón Guardar queda siempre a la vista.',
+  ] },
   { q: '¿Cómo preparo las hojas que el paciente se lleva a casa?', a: [
     'En la ficha o al final de la consulta, toque "Preparar paquete para el paciente".',
     'Marque lo que quiere mostrar y corrija los textos. La vista previa cambia al instante.',
