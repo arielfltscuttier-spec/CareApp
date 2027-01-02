@@ -16,6 +16,8 @@ import {
   OccupationalPhysicalExam, OccupationalStudies, CompanyPreset
 } from '../types/occupational';
 import { OccupationalPreviewModal } from './OccupationalPreviewModal';
+import { PrintMenuModal } from './PrintMenuModal';
+import { todayConsult } from '../data/certificates';
 import { ExcelWorkerImportModal } from './ExcelWorkerImportModal';
 import { CompanyPresetModal } from './CompanyPresetModal';
 import { CompanyReportModal } from './CompanyReportModal';
@@ -134,6 +136,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
   const setSelectedPatient = (p: Patient | null) => setSelectedPatientId(p ? p.id : null);
   const [activeTab, setActiveTab] = useState<'admission' | 'evaluation' | 'registry'>('admission');
   const [printEvaluation, setPrintEvaluation] = useState<OccupationalEvaluation | null>(null);
+  const [showCertificates, setShowCertificates] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
   // Modales adicionales solicitados (Excel, Empresas, Historial)
@@ -750,6 +753,11 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
         onRememberPlace={rememberPlace}
       />
 
+      {showCertificates && selectedPatient ? (
+        <PrintMenuModal isOpen onClose={() => setShowCertificates(false)} patient={selectedPatient} consultation={todayConsult(selectedPatient)} initialTab="otros" initialTemplate="buena-salud" onlyCertificates
+          onAttach={a => { saveAttachments([...(selectedPatient.attachments || []), a]); notify('Documento guardado en Fotos y estudios.', 'success'); }} />
+      ) : null}
+
       {labRead && selectedPatient ? (
         <LabReadModal patient={selectedPatient} notify={notify} attachments={labRead.attachments} attachDate={activeEvalMeta?.date || todayStr()}
           onClose={() => setLabRead(null)} onSave={saveLabReading} />
@@ -1007,6 +1015,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                 <Edit3 size={13} />
               </button>
             </div>
+          )}
+          {selectedPatient && (
+            <button onClick={() => setShowCertificates(true)} className="bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 font-bold px-3 py-2 rounded-lg text-xs flex items-center gap-1.5" title="Certificado de salud y constancias, sin datos del trabajo" data-testid="certificados-laboral"><FileCheck size={14} /> Certificados</button>
           )}
 
           <div className="flex bg-slate-100 p-1 rounded-lg">

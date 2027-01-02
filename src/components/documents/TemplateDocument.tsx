@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Patient } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
+import { tr } from '../../i18n';
 import { DocFooter, DocHeader, PatientBox } from './DocParts';
 import type { RenderedLine } from '../../data/docTemplates';
 
@@ -25,6 +26,15 @@ export const TemplateDocument: React.FC<{ patient: Patient; profile: DoctorProfi
               </div>
             ))}
           </div>
+        )
+        : l.kind === 'table' ? (
+          <table key={i} style={{ width: '100%', borderCollapse: 'collapse', margin: '2px 0 10px', fontSize: '9.5pt' }}>
+            <tbody>{l.text.split('\n').map((row, r) => (
+              <tr key={r}>{row.split('|').map((x, k) => (
+                <td key={k} style={{ border: '1px solid #999', padding: '4px 8px', width: k ? '30%' : '40%', textAlign: k ? 'center' : 'left', fontWeight: r === 0 || k === 0 ? 700 : 400, background: r === 0 ? '#eef2f1' : undefined }}>{r === 0 || k === 0 ? tr(x) : x}</td>
+              ))}</tr>
+            ))}</tbody>
+          </table>
         )
         : l.kind === 'h' ? <div key={i} className="doc-h">{rich(l.text)}</div>
         : <p key={i} className="doc-text" style={{ marginBottom: 8, lineHeight: 1.5, textAlign: 'justify' }}>{rich(l.text)}</p>,
