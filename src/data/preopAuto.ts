@@ -6,15 +6,16 @@
  *  - lo que se escribe en la hoja pasa a la ficha del paciente (cirugías, grupo sanguíneo, antecedentes y remedios).
  */
 import type { Patient, StructuredAntecedent, VitalSigns } from '../types/clinical';
-import type { EvolutionSystems, NormalRow, PreopEvaluation, PreopVitals } from '../types/hospital';
+import type { EvolutionSystems, NormalRow, PreopEvaluation, PreopVitals, VitalOrigin } from '../types/hospital';
 import { NORMAL_EXAM } from '../types/hospital';
-import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, limits, shortDate } from './labs';
+import { ALL_DEFS, ageAt, collectLabColumns, collectVitalColumns, displayToIso, fmt, level, limits, shortDate } from './labs';
 import { COMORBIDITIES, antecedentMatches, baselineFromPreop, bmi as calcBmi, num } from './baseline';
 import { PREOP_MEDS } from './specialtyForms';
 import { antStatus, isStanding } from './problemStatus';
 import { medicationList, reconcile } from '../utils/problems';
 import type { MedEntry } from '../utils/problems';
-import { parseDmy } from '../utils/format';
+import { isoToDisplay, parseDmy } from '../utils/format';
+import { tr } from '../i18n';
 
 // ---------------------------------------------------------------
 // De dónde sale la información (la pantalla que abrió la evaluación)
@@ -23,6 +24,8 @@ export interface PreopSource {
   from: 'consulta' | 'internacion' | 'ficha';
   date?: string;                 // dd/mm/aaaa de la consulta o del día de internación
   vitals?: PreopVitals;
+  vitalsOrigin?: PreopEvaluation['vitalsOrigin']; // de qué día es cada signo; si falta, son de la consulta del día `vitalsDate` o `date`
+  vitalsDate?: string;
   examText?: string;             // examen físico de la consulta (texto libre)
   systems?: Partial<EvolutionSystems>; // examen por aparatos (internación)
   studies?: { type: string; content: string }[]; // estudios con resultado (ECG, Rx, eco…)
@@ -42,18 +45,22 @@ export function vitalsFromConsult(v?: VitalSigns): PreopVitals {
   return { pa, pulse: clean(v.pulse), fr: clean(v.respRate), temp: clean(v.temp), sat: clean(v.satO2), glu: clean(v.glycemia), weight: clean(v.weight), height: clean(v.height), bmi: b ? String(b) : '' };
 }
 
-/** Si faltan signos en la pantalla actual, los toma de la última atención (consulta o internación). */
-export function completeVitals(p: Patient, v: PreopVitals): PreopVitals {
-  const out = { ...v };
-  const last = (p.history || [])[0]?.vitals;
-  if (!out.height) out.height = clean(last?.height) || clean([...(p.history || [])].find(h => clean(h.vitals?.height))?.vitals.height);
-  if (!out.weight) {
-    const cols = collectVitalColumns(p).filter(c => c.values.weight !== undefined);
-    const c = cols[cols.length - 1];
-    if (c) out.weight = c.raw.weight;
+const COLUMN_FROM: Record<string, VitalOrigin['from']> = { Consulta: 'consulta', 'Internación': 'ingreso', 'En casa': 'casa', Laboral: 'laboral' };
+
+/** Si faltan peso o talla en la pantalla actual, toma los últimos de la ficha (hasta el día de la evaluación) y anota de cuándo son. */
+export function completeVitals(p: Patient, v: PreopVitals, origin: NonNullable<PreopEvaluation['vitalsOrigin']>, onDmy: string): { vitals: PreopVitals; vitalsOrigin: NonNullable<PreopEvaluation['vitalsOrigin']> } {
+  const out = { ...v }, from = { ...origin }, until = isoOf(onDmy);
+  if (!clean(out.height)) {
+    const h = (p.history || []).filter(x => clean(x.vitals?.height) && displayToIso(x.date) <= until).sort((x, y) => displayToIso(y.date).localeCompare(displayToIso(x.date)))[0];
+    if (h) { out.height = clean(h.vitals.height); from.height = { date: h.date, from: 'consulta' }; }
   }
-  if (!out.bmi) { const b = calcBmi(out.weight, out.height); if (b) out.bmi = String(b); }
-  return out;
+  if (!clean(out.weight)) {
+    const c = collectVitalColumns(p).filter(x => x.values.weight !== undefined && x.date <= until).pop();
+    if (c) { out.weight = c.raw.weight; from.weight = { date: isoToDisplay(c.date), from: COLUMN_FROM[c.sources[c.sources.length - 1]] || 'consulta' }; }
+  }
+  if (!clean(out.bmi)) { const b = calcBmi(out.weight, out.height); if (b) out.bmi = String(b); }
+  if (clean(out.bmi) && from.weight) from.bmi = from.weight;
+  return { vitals: out, vitalsOrigin: from };
 }
 
 // ---------------------------------------------------------------
@@ -240,8 +247,12 @@ export function autofillPreop(p: Patient, e: PreopEvaluation, src: PreopSource):
   // Abierta desde una internación, el diagnóstico es el de esa internación y no el de la última consulta.
   if (src.diagnosis && (!next.diagnosis || src.from === 'internacion')) next.diagnosis = src.diagnosis;
 
-  // Signos vitales
-  next.vitals = completeVitals(p, { ...(src.vitals || {}), ...Object.fromEntries(Object.entries(next.vitals || {}).filter(([, v]) => clean(v))) });
+  // Signos vitales, cada uno con su fecha y de dónde salió
+  const given = Object.fromEntries(Object.entries({ ...(src.vitals || {}), ...Object.fromEntries(Object.entries(next.vitals || {}).filter(([, v]) => clean(v))) }).filter(([, v]) => clean(v))) as PreopVitals;
+  const day = src.vitalsDate || src.date || '';
+  const origin: NonNullable<PreopEvaluation['vitalsOrigin']> = { ...(src.vitalsOrigin || {}), ...(next.vitalsOrigin || {}) };
+  if (src.from !== 'internacion' && parseDmy(day)) for (const k of Object.keys(given) as (keyof PreopVitals)[]) origin[k] ??= { date: day, from: 'consulta' };
+  Object.assign(next, completeVitals(p, given, origin, next.date));
 
   // Examen físico
   const emptyExam = Object.values(next.exam).every(r => r.abnormal === null && !r.obs);
@@ -321,8 +332,7 @@ export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAnt
     return !!row && row.yes === true;
   };
   const antHit = (re: RegExp, codes: string[] = []) => ants.some(a => re.test(a.name) || codes.some(c => String(a.code || '').toUpperCase().startsWith(c)));
-  const age = Number.parseInt(String(p.birthDate ? new Date().getFullYear() - Number(p.birthDate.slice(0, 4)) : p.age), 10);
-  const ageOk = Number.isFinite(age) ? age : null;
+  const ageOk = ageAt(p, isoOf(e.date)); // años cumplidos el día de la evaluación
   const v = e.vitals || {};
   const bmiV = num(v.bmi) ?? calcBmi(v.weight, v.height);
   const labs = recentLabs(p, e.date);
@@ -430,6 +440,22 @@ export function applyPreopToPatient(p: Patient, e: PreopEvaluation, isNew: boole
     preopEvaluations: isNew ? [e, ...(p.preopEvaluations || [])] : (p.preopEvaluations || []).map(x => (x.id === e.id ? e : x)),
     updatedAt: new Date().toISOString(),
   });
+}
+
+const ORIGIN_LABEL: Record<VitalOrigin['from'], string> = { consulta: 'Consulta', ingreso: 'Al ingreso', evolucion: 'Evolución', casa: 'En casa', laboral: 'Examen laboral', mano: 'Escrito por el médico' };
+/** «Consulta 02/01/2027» */
+export const originLabel = (o?: VitalOrigin) => (o ? `${tr(ORIGIN_LABEL[o.from])} ${o.date}` : '');
+
+/** Signos para la hoja, juntos los que son del mismo día y lugar. Las evaluaciones viejas no traen el origen: un solo grupo sin título. */
+export function vitalsGroups(v?: PreopVitals, origin?: PreopEvaluation['vitalsOrigin']): { origin: string; text: string }[] {
+  const by = new Map<string, PreopVitals>();
+  for (const k of ['pa', 'pulse', 'fr', 'temp', 'sat', 'glu', 'weight', 'height', 'bmi'] as const) {
+    const val = v?.[k];
+    if (!clean(val)) continue;
+    const g = originLabel(origin?.[k] ?? (k === 'bmi' ? origin?.weight : undefined));
+    by.set(g, { ...(by.get(g) || {}), [k]: val });
+  }
+  return [...by.entries()].map(([o, vals]) => ({ origin: o, text: vitalsLine(vals) })).filter(g => g.text);
 }
 
 /** Línea corta de signos vitales para la hoja. */

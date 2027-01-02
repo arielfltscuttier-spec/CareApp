@@ -46,6 +46,13 @@ export const PREOP_LAB_KEYS = [
 /** Signos vitales de la evaluación pre-quirúrgica (se completan solos desde la consulta o la internación). */
 export interface PreopVitals { pa?: string; pulse?: string; fr?: string; temp?: string; sat?: string; glu?: string; weight?: string; height?: string; bmi?: string }
 
+/** Cuándo y dónde se tomó un signo vital de la evaluación. */
+export interface VitalOrigin {
+  date: string; // dd/mm/aaaa
+  from: 'consulta' | 'ingreso' | 'evolucion' | 'casa' | 'laboral' | 'mano';
+  copiedFrom?: string; // la evolución repite sin cambios los signos de ese día: conviene confirmar que se midieron
+}
+
 export interface PreopEvaluation {
   id: number | string;
   date: string; // dd/mm/aaaa
@@ -70,7 +77,8 @@ export interface PreopEvaluation {
   meds?: string[];     // remedios a revisar antes de operar (no es la medicación habitual: no pasa a la ficha)
   medsOrigin?: Record<string, string>; // de dónde salió cada uno
   medsAsk?: string[];  // recetas anteriores: preguntar si los sigue tomando
-  vitals?: PreopVitals;          // signos vitales del día de la evaluación
+  vitals?: PreopVitals;          // signos vitales
+  vitalsOrigin?: Partial<Record<keyof PreopVitals, VitalOrigin>>; // fecha y lugar de cada uno (las evaluaciones viejas no lo traen)
   highRiskSurgery?: boolean;     // cirugía de alto riesgo (para el índice de Lee)
   origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
   admissionId?: number | string; // internación en la que se hizo
@@ -172,6 +180,17 @@ export interface DischargeInfo {
   outcomes?: AdmissionOutcomes; // UTI, respirador, complicaciones (para estadística)
 }
 
+/** Pendiente de la internación (estudio a recuperar, interconsulta, control). */
+export interface InpatientTask {
+  id: number | string; // los leídos de la historia usan «día|texto», igual en todos los equipos
+  text: string;
+  date: string; // dd/mm/aaaa en que se pidió
+  from?: string; // «Ingreso» o «Plan» si salió de la historia
+  doneOn?: string; // dd/mm/aaaa en que el médico lo dio por hecho
+  deleted?: boolean;
+  editedAt?: string;
+}
+
 export interface Admission {
   id: number | string;
   date: string; // fecha de ingreso dd/mm/aaaa
@@ -187,6 +206,7 @@ export interface Admission {
   evolutions: Evolution[];
   entry?: AdmissionEntry; // historia clínica de ingreso (día 1)
   entryOrders?: DayOrders; // indicaciones del día de ingreso
+  tasks?: InpatientTask[]; // pendientes agregados o ya marcados (ver utils/inpatientBoard)
   status: 'active' | 'discharged';
   discharge?: DischargeInfo;
   fee?: number; // honorario de la internación (si no se carga: días × precio por día del seguro)

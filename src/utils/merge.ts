@@ -1,4 +1,5 @@
 import type { Patient, StructuredAntecedent } from '../types/clinical';
+import type { Admission } from '../types/hospital';
 
 /**
  * Une dos versiones del mismo paciente que cambiaron en equipos distintos
@@ -50,6 +51,11 @@ export function mergePatient(a: Patient, b: Patient): Patient {
   for (const f of LIST_FIELDS) {
     merged[f] = mergeById((newer as any)[f] || [], (older as any)[f] || []);
   }
+  // Los pendientes de una internación se unen uno por uno: marcar uno en el celular no depende de quién editó la internación.
+  merged.admissions = (merged.admissions as Admission[]).map(x => {
+    const n = newer.admissions?.find(y => y.id === x.id)?.tasks, o = older.admissions?.find(y => y.id === x.id)?.tasks;
+    return n?.length || o?.length ? { ...x, tasks: mergeById(n, o) } : x;
+  });
   const seen = new Set<string>();
   merged.structuredAntecedents = [...(newer.structuredAntecedents || []), ...(older.structuredAntecedents || [])].filter(x => {
     const k = antecedentKey(x);

@@ -8,6 +8,8 @@ import { useDoctor } from '../config/doctor';
 import { PERSONAL_PLACE } from '../config/practice';
 import { admissionRef, pickAdmissionPlace, resolveLetterhead, typeSanatorium } from '../config/letterhead';
 import { ddi as ddiFn, dmyToIso, isoToDisplay, parseDmy, timeStr, todayStr } from '../utils/format';
+import { InpatientTasks } from './InpatientBoard';
+import { inpatientTasks } from '../utils/inpatientBoard';
 import { RxAlertCount, RxAlerts } from './RxAlerts';
 import { rxAlerts } from '../utils/rxAlerts';
 import { allergyState } from '../utils/allergies';
@@ -181,7 +183,8 @@ const GUIDE = [
 export const EvolutionEditor: React.FC<{
   patient: Patient; admission: Admission; initial: Evolution; isNew: boolean; onClose: () => void;
   onSave: (e: Evolution) => void; onPrint: (e: Evolution) => void; attach?: AttachHooks;
-}> = ({ patient, admission, initial, isNew, onClose, onSave, onPrint, attach }) => {
+  onTasks?: (fn: (a: Admission) => Admission) => void;
+}> = ({ patient, admission, initial, isNew, onClose, onSave, onPrint, attach, onTasks }) => {
   const [e, setE] = useState<Evolution>(initial);
   const [guide, setGuide] = useState(false);
   const [err, setErr] = useState('');
@@ -263,6 +266,8 @@ export const EvolutionEditor: React.FC<{
         <div><label className={labelCls}>ATB (mg, días de uso / días a recibir)</label><input className={inputCls} value={e.antibiotics} onChange={ev => patch({ antibiotics: ev.target.value })} /></div>
       </div>
 
+      {onTasks ? <div className="bg-white border rounded-xl p-4"><InpatientTasks admission={admission} onChange={onTasks} date={e.date} /></div> : null}
+
       <div className="bg-white border rounded-xl p-4">
         <DictArea rows={7} label="Evolución (cómo pasó el día, según los diagnósticos)" value={e.evolution} onChange={v => patch({ evolution: v })} />
       </div>
@@ -332,6 +337,7 @@ export const DischargeEditor: React.FC<{
   const [err, setErr] = useState('');
   const patch = (p: Partial<DischargeInfo>) => setD(prev => ({ ...prev, ...p }));
   const alerts = useMemo(() => rxAlerts(patient, d.medications.map(m => m.drug), { skipDischarge: admission.id }), [patient, d.medications, admission.id]);
+  const open = admission.status === 'active' ? inpatientTasks(admission).open : [];
   const draftSummary = () => patch({ summary: buildDaySummary(admission) });
   const fin = (): DischargeInfo | null => {
     if (!d.date) { setErr('Indique la fecha de alta.'); return null; }
@@ -358,6 +364,12 @@ export const DischargeEditor: React.FC<{
       </>}
     >
       {allergyState(patient.allergies) === 'si' ? <div className="text-sm text-red-700 font-bold">Alergias: {patient.allergies}</div> : null}
+      {open.length > 0 ? (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-sm text-amber-900" data-testid="pendientes-al-alta">
+          <b>{open.length === 1 ? 'Queda 1 pendiente sin marcar:' : `Quedan ${open.length} pendientes sin marcar:`}</b>
+          <ul className="list-disc ml-5" data-notr>{open.map(x => <li key={x.id}>{x.text}</li>)}</ul>
+        </div>
+      ) : null}
       <div className="bg-white border rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
         <div><label className={labelCls}>Fecha de alta</label><DmyDate value={d.date} onChange={v => patch({ date: v })} /></div>
         <div><label className={labelCls}>Hora</label><input type="time" className={inputCls} value={d.time} onChange={e => patch({ time: e.target.value })} /></div>
