@@ -160,11 +160,14 @@
 
 /* Hoja pre-operatoria: debe entrar completa en una sola hoja A4, con o sin membrete de sanatorio */
 .fm-tight .doc-footer { margin-top: 6px; padding-top: 4px; }
+.fm-tight .fm-table { line-height: 1.15; }
+.fm-tight .doc-sign-box { height: 64px; }
+.fm-tight .doc-sign-box img, .fm-tight .doc-sign-box img.doc-stamp { max-height: 60px; }
 .fm-tight .fm-asa > div { padding: 1px 4px; }
 .fm-tight .fm-box { padding: 2px 6px; }
 .fm-tight .doc-header, .fm-tight .doc-header-lh { margin-bottom: 6px; padding-bottom: 6px; }
 .doc-sheet.fm-tight { padding: 10mm 14mm; }
-.fm-tight .fm-head { margin-top: 5px; }
+.fm-tight .fm-head { margin-top: 5px; padding: 0 2px; }
 .fm-tight .doc-lh-logo { height: 42px; }
 .fm-tight .doc-lh-logo-r { height: 48px; }
 .fm-tight .doc-lh-title { font-size: 14pt; }

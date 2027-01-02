@@ -197,7 +197,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
         {letterheads ? <LetterheadBar profile={profile} resolved={resolved} written={place?.placeName} value={lhId} manual={manual} long={long} onChoose={setPicked} onRemember={onRememberPlace} /> : null}
 
         {sidePanel ? (
-          <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
             <div className="md:w-80 shrink-0 overflow-auto p-4 border-b md:border-b-0 md:border-r border-slate-200 max-h-[40vh] md:max-h-none">{sidePanel}</div>
             <div ref={previewRef} className="doc-preview-wrap flex-1 min-h-0">
               <LetterheadContext.Provider value={lh}>{doc}</LetterheadContext.Provider>
