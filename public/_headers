@@ -1,5 +1,5 @@
 # Content-Security-Policy: lista cerrada de sitios con los que la app puede hablar. Todo lo demás queda bloqueado.
-# Si se agrega un servicio nuevo (otra IA, otro sitio de Google) hay que sumarlo acá, o no va a funcionar. Ver tests/politica-sitios.test.ts.
+# Si se agrega un servicio nuevo (otra IA, otro sitio de Google) hay que sumarlo acá, o no va a funcionar. Ver tests/politica-sitios.test.mjs.
 # Para volver al modo aviso: cambiar el nombre de la cabecera por Content-Security-Policy-Report-Only.
 /*
   X-Content-Type-Options: nosniff

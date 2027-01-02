@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 const headers = readFileSync('public/_headers', 'utf8');
 const csp = /^ {2}Content-Security-Policy: (.+)$/m.exec(headers)?.[1] || '';
-const rule = (name: string) => csp.split(';').map(s => s.trim().split(/\s+/)).find(p => p[0] === name)?.slice(1) || [];
-const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
-const src = files('src').map(f => [f, readFileSync(f, 'utf8')] as const);
+const rule = name => csp.split(';').map(s => s.trim().split(/\s+/)).find(p => p[0] === name)?.slice(1) || [];
+const files = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+const src = files('src').map(f => [f, readFileSync(f, 'utf8')]);
 
 describe('bloqueo de sitios ajenos', () => {
   it('está activo, no solo en modo aviso, y cerrado por defecto', () => {
