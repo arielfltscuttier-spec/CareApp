@@ -14,6 +14,7 @@ import { isoToDisplay, safeFileName, todayStr } from '../utils/format';
 import { TemplateDocument } from './documents/TemplateDocument';
 import { DocGeneratorPanel } from './DocGeneratorPanel';
 import { BUILTIN_TEMPLATES, buildContext, initialValues, renderTemplate, resolveTemplate } from '../data/docTemplates';
+import { certificateWarnings } from '../data/certificates';
 import type { CustomDocTemplate, DocSpecialty } from '../data/docTemplates';
 import { placeName } from '../config/practice';
 import { resolveLetterhead, todayRef, type PlaceRef } from '../config/letterhead';
@@ -30,6 +31,8 @@ interface PrintMenuModalProps {
   initialTab?: PrintTab;
   /** Documento que se abre primero en "Otros documentos". */
   initialTemplate?: string;
+  /** Abierto con el botón «Certificados»: oculta las demás hojas. */
+  onlyCertificates?: boolean;
   /** Lugar de los documentos cuando no es el de la consulta (ej. el sanatorio de la internación). */
   place?: PlaceRef;
   onRememberPlace?: (placeId: string) => void;
@@ -39,7 +42,7 @@ interface PrintMenuModalProps {
   onAttach?: (a: Attachment) => void;
 }
 
-export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, place, onRememberPlace, onOpenPapers, onAttach }) => {
+export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose, patient, consultation, initialTab = 'prescription', initialTemplate, onlyCertificates, place, onRememberPlace, onOpenPapers, onAttach }) => {
   const profile = useDoctor();
   const [tab, setTab] = useState<PrintTab>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -89,6 +92,7 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
   const editedTpl = editBody !== null ? ('fields' in rawTpl ? { ...rawTpl, body: editBody } : { ...rawTpl, body: editBody }) : rawTpl;
   const tpl = resolveTemplate(editedTpl, ctx);
   const tplValues = { ...initialValues(tpl, ctx), ...(tplVals[tpl.id] || {}) };
+  const examined = Boolean(data.physicalExam?.trim() || Object.entries(data.vitals || {}).some(([k, v]) => k !== 'height' && String(v || '').trim())) || (patient.occupationalHistory || []).some(e => e.status !== 'draft' && e.date === ctx.fecha) || (patient.admissions || []).some(a => a.status === 'active');
   const saveTemplates = (list: CustomDocTemplate[]) => window.dispatchEvent(new CustomEvent('careapp:doc-templates', { detail: list }));
 
   const doc =
@@ -141,10 +145,10 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
 
   return (
     <DocumentModal
-      title="Imprimir documentos"
+      title={onlyCertificates ? 'Certificados y constancias' : 'Imprimir documentos'}
       subtitle={`Paciente: ${patient.fullName} (C.I. ${patient.id})`}
       onClose={onClose}
-      tabs={tabs}
+      tabs={onlyCertificates ? [] : tabs}
       activeTab={activeTab}
       onTab={id => { if (id === 'papeles') { onOpenPapers?.(); return; } setTab(id as PrintTab); }}
       document={doc}
@@ -197,6 +201,8 @@ export const PrintMenuModal: React.FC<PrintMenuModalProps> = ({ isOpen, onClose,
           }}
           onDeleteCustom={id => { saveTemplates(custom.filter(c => c.id !== id)); setTplId('reposo'); setEditBody(null); }}
           ctx={ctx}
+          onlyCertificates={onlyCertificates}
+          warnings={certificateWarnings(tpl, tplValues, ctx, examined)}
         />
         </>
       ) : undefined}

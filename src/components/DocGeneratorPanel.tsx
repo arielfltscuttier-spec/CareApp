@@ -23,7 +23,13 @@ interface Props {
   onSaveCustom: (title: string) => void;
   onDeleteCustom: (id: string) => void;
   ctx: DocContext;
+  /** Avisos para el médico (no se imprimen). */
+  warnings?: string[];
+  /** Abierto con el botón «Certificados»: solo los certificados, sin la lista general de documentos. */
+  onlyCertificates?: boolean;
 }
+
+const CERTS = BUILTIN_TEMPLATES.filter(t => t.group === 'certificado');
 
 /** Panel izquierdo de "Otros documentos": elegir plantilla y completar sus datos (no se imprime). */
 export const DocGeneratorPanel: React.FC<Props> = p => {
@@ -32,6 +38,20 @@ export const DocGeneratorPanel: React.FC<Props> = p => {
   const isCustom = p.custom.some(c => c.id === p.selectedId);
   return (
     <div className="space-y-3 text-xs" data-testid="doc-panel">
+      <div data-testid="certificados">
+        <span className="font-bold text-slate-700 block mb-1">Certificados y constancias</span>
+        <div className="flex flex-wrap gap-1.5">
+          {CERTS.map(t => (
+            <button key={t.id} type="button" onClick={() => p.onSelect(t.id)} aria-pressed={p.selectedId === t.id} title={t.title}
+              className={'px-3 py-2 rounded-full font-bold ring-1 ' + (p.selectedId === t.id ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-teal-800 ring-teal-300 hover:bg-teal-50')}>{t.short}</button>
+          ))}
+          {p.onlyCertificates ? p.custom.filter(c => CERTS.some(t => t.id === c.baseId)).map(c => (
+            <button key={c.id} type="button" onClick={() => p.onSelect(c.id)} aria-pressed={p.selectedId === c.id}
+              className={'px-3 py-2 rounded-full font-bold ring-1 ' + (p.selectedId === c.id ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50')}>{c.title}</button>
+          )) : null}
+        </div>
+      </div>
+      {p.onlyCertificates ? null : <>
       <label className="block"><span className="font-bold text-slate-700 block mb-1">Especialidad</span>
         <select className={inputCls} value={p.specialty} onChange={e => p.onSpecialty(e.target.value as DocSpecialty | 'all' | 'mine')}>
           {(p.mine?.length || 0) > 1 && <option value="mine">Mis especialidades</option>}
@@ -45,10 +65,18 @@ export const DocGeneratorPanel: React.FC<Props> = p => {
           {p.custom.length > 0 && <optgroup label="Mis plantillas">{p.custom.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup>}
         </select>
       </label>
+      </>}
       <p className="text-[11px] text-slate-500">{p.template.description}</p>
+      {p.warnings?.length ? (
+        <div className="rounded-xl bg-amber-50 ring-1 ring-amber-300 p-2.5 text-amber-950 space-y-1" data-testid="avisos-certificado">
+          <p className="font-bold">Revise antes de firmar</p>
+          {p.warnings.map(w => <p key={w}>{w}</p>)}
+        </div>
+      ) : null}
 
-      {p.template.fields.map(f => (
-        <label key={f.id} className={f.kind === 'check' ? 'flex items-center gap-2' : 'block'}>
+      <div className="grid grid-cols-2 gap-3 items-end">
+      {p.template.fields.filter(f => !f.showIf || p.values[f.showIf] === 'si').map(f => (
+        <label key={f.id} className={(f.half ? '' : 'col-span-2 ') + (f.kind === 'check' ? 'flex items-center gap-2' : 'block')}>
           {f.kind === 'check' ? (
             <><input type="checkbox" className="accent-teal-700" checked={p.values[f.id] === 'si'} onChange={e => p.onValue(f.id, e.target.checked ? 'si' : '')} /><span className="font-bold text-slate-700">{f.label}</span></>
           ) : (
@@ -59,8 +87,18 @@ export const DocGeneratorPanel: React.FC<Props> = p => {
                 : <input type={f.kind === 'number' ? 'number' : f.kind} className={inputCls} value={p.values[f.id] || ''} placeholder={f.placeholder} onChange={e => p.onValue(f.id, e.target.value)} />}
             </>
           )}
+          {f.choices?.(p.ctx).some(x => !(p.values[f.id] || '').includes(x)) ? (
+            <span className="flex flex-wrap gap-1 mt-1.5" data-testid="de-la-ficha">
+              <span className="w-full text-[11px] text-slate-500">De la ficha: toque para agregar</span>
+              {f.choices(p.ctx).filter(x => !(p.values[f.id] || '').includes(x)).map(x => (
+                <button key={x} type="button" onClick={e => { e.preventDefault(); const cur = (p.values[f.id] || '').trim(); p.onValue(f.id, cur ? `${cur}; ${x}` : x); }}
+                  className="px-2.5 py-1.5 rounded-full ring-1 ring-teal-300 bg-white text-teal-800 font-bold">{x}</button>
+              ))}
+            </span>
+          ) : null}
         </label>
       ))}
+      </div>
 
       <div className="border-t pt-3 space-y-2">
         <button type="button" onClick={() => p.onEdit(!p.editing)} className="font-bold text-teal-700 flex items-center gap-1"><Pencil size={13} /> {p.editing ? 'Ocultar el texto' : 'Cambiar el texto del documento'}</button>

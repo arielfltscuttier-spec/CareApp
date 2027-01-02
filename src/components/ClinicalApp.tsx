@@ -21,6 +21,7 @@ import { newAdmission } from './InpatientEditors';
 import { ordersFromMedications } from './OrdersEditor';
 import { emptyEntry } from '../types/hospital';
 import { PrintMenuModal, PrintTab } from './PrintMenuModal';
+import { todayConsult } from '../data/certificates';
 import { licenseGate } from '../services/license';
 import { PreviousConsultationsDrawer } from './PreviousConsultationsDrawer';
 import { ConsultationSummary } from './ConsultationSummary';
@@ -1133,6 +1134,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       consultation={printState.consultation}
       initialTab={printState.tab}
       initialTemplate={printState.template}
+      onlyCertificates={printState.template === 'buena-salud'}
       onOpenPapers={() => { setPrintState(s => ({ ...s, open: false })); setShowPapers(true); }}
       onAttach={a => { if (patient) { saveAttachments([...(patient.attachments || []), a]); notify('Documento guardado en Fotos y estudios.', 'success'); } }}
     />
@@ -1244,6 +1246,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
               <button onClick={() => { startConsult(); setTimeout(() => document.getElementById('consulta-receta')?.scrollIntoView({ block: 'start' }), 150); }} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Abre una consulta nueva directo en la receta" data-testid="atajo-receta"><Pill size={16} /> Receta</button>
               <button onClick={() => setLabRead({})} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Cargar un laboratorio con foto" data-testid="atajo-laboratorio"><FlaskConical size={16} /> Cargar laboratorio</button>
               <button onClick={() => setShowPapers(true)} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mi plan de salud, metas y remedios, evolución"><FileText size={16} /> Papeles</button>
+              <button onClick={() => setPrintState({ open: true, consultation: todayConsult(patient), tab: 'otros', template: 'buena-salud' })} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Certificado de salud, inspección médica, colegios, reposo y constancias" data-testid="certificados-ficha"><FileText size={16} /> Certificados</button>
               <button onClick={openReferral} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Pedido de interconsulta a otra especialidad, con resumen del caso" data-testid="interconsulta-ficha"><Send size={16} /> Interconsulta</button>
               <button onClick={() => window.dispatchEvent(new CustomEvent('careapp:intake', { detail: { name: patient.fullName, phone: patient.phone, patientId: patient.id } }))} className="h-11 px-4 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="Mandar la ficha previa al paciente o llenarla en este equipo" data-testid="previa-paciente"><ClipboardList size={17} /> Ficha previa</button>
               <button onClick={() => setPrintState({ open: true, consultation: null, tab: 'history' })} className="h-11 w-11 rounded-full ring-1 ring-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center" title="Imprimir historia clínica" aria-label="Imprimir historia clínica"><Printer size={17} /></button>
@@ -1722,6 +1725,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                 <button type="button" onClick={saveAndPrint} className={docMain}><Printer size={17} /> Guardar e imprimir receta</button>
                 <button type="button" onClick={() => saveAndOpen('studies')} className={docBtn}><FlaskConical size={16} /> Pedido de estudios</button>
                 <button type="button" onClick={() => saveAndOpen('summary')} className={docBtn}><FileText size={16} /> Resumen de consulta</button>
+                <button type="button" onClick={() => saveAndOpen('otros', 'buena-salud')} className={docBtn} data-testid="certificados-consulta"><FileText size={16} /> Certificados</button>
                 <button type="button" onClick={() => saveAndOpen('otros', 'reposo')} className={docBtn}><FileText size={16} /> Reposo y otros</button>
                 <button type="button" onClick={dischargeFromConsult} className={docBtn} title="Guarda la consulta e imprime el alta con indicaciones, medicación y estudios"><Check size={16} /> Alta</button>
                 <button type="button" onClick={admitFromConsult} className={docBtn} title="Guarda la consulta y prepara la internación con estos datos"><BedDouble size={16} /> Internación</button>
