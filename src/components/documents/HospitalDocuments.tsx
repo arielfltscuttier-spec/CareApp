@@ -1,5 +1,5 @@
 import React from 'react';
-import { vitalsLine } from '../../data/preopAuto';
+import { vitalsGroups } from '../../data/preopAuto';
 import type { Patient } from '../../types/clinical';
 import { patientAgeLabel } from '../../types/clinical';
 import type { DoctorProfile } from '../../config/doctor';
@@ -55,7 +55,7 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
           })}
 
           <tr><td colSpan={4} className="fm-sec">Examen físico</td></tr>
-          {vitalsLine(data.vitals) ? <tr><td colSpan={4}><b>SIGNOS VITALES:</b> {vitalsLine(data.vitals)}</td></tr> : null}
+          {vitalsGroups(data.vitals, data.vitalsOrigin).map((g, i) => <tr key={g.origin}><td colSpan={4}>{i === 0 ? <b>SIGNOS VITALES: </b> : null}{g.origin ? <b>{g.origin}: </b> : null}{g.text}</td></tr>)}
           <tr><th style={{ textAlign: 'left' }}>SISTEMAS</th><th>NORMAL</th><th>ANORMAL</th><th style={{ textAlign: 'left' }}>Observaciones</th></tr>
           {PREOP_EXAM_KEYS.map(([k, l]) => {
             const r = nr(data.exam, k);

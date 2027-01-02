@@ -8,6 +8,8 @@ import type { Attachment, Patient, StructuredAntecedent } from '../types/clinica
 import { applyListEdit } from '../utils/episodes';
 import { dischargePatient, entryFor, saveEntryIn } from '../utils/inpatientSheets';
 import { InpatientReadModal } from './InpatientReadModal';
+import { InpatientTasks, VitalsTrend } from './InpatientBoard';
+import { inpatientTasks, missingDays, vitalsByDay } from '../utils/inpatientBoard';
 import { patientAgeLabel, patientAgeYears } from '../types/clinical';
 import type { Admission, AdmissionEntry, DayOrders, DischargeInfo, Evolution, PreopEvaluation } from '../types/hospital';
 import { emptyEntry, emptyOrders } from '../types/hospital';
@@ -98,6 +100,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     focus?.patientId && focus?.admissionId ? { patientId: focus.patientId, admissionId: focus.admissionId } : null
   );
   const [selDay, setSelDay] = useState<string | null>(null);
+  const [moreActions, setMoreActions] = useState(false); // en el celular, los documentos y demás acciones van plegados
   useEffect(() => {
     if (!openAdm) return;
     const pp = patients.find(x => x.id === openAdm.patientId);
@@ -180,7 +183,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   const saveAdmission = (patientId: string, a: Admission, isNew: boolean) => {
     update(patientId, p => {
       const list = p.admissions || [];
-      return { ...p, admissions: isNew ? [a, ...list] : list.map(x => (x.id === a.id ? { ...x, ...a, evolutions: x.evolutions, discharge: x.discharge, status: x.status } : x)) };
+      return { ...p, admissions: isNew ? [a, ...list] : list.map(x => (x.id === a.id ? { ...x, ...a, evolutions: x.evolutions, tasks: x.tasks, discharge: x.discharge, status: x.status } : x)) };
     });
     notify(isNew ? 'Internación registrada. Complete la historia de ingreso.' : 'Datos de ingreso actualizados.', 'success');
     if (isNew) {
@@ -265,18 +268,11 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
   };
 
   /** Primer día de la internación (desde el ingreso hasta hoy o el alta) que todavía no tiene evolución. */
-  const firstMissingDay = (a: Admission): string => {
-    const start = parseDmy(a.date);
-    const endStr = a.status === 'discharged' && a.discharge?.date ? a.discharge.date : todayStr();
-    const end = parseDmy(endStr);
-    if (!start || !end) return todayStr();
-    const have = new Set(a.evolutions.map(e => dmyKey(e.date)));
-    for (let t = start.getTime() + 86400000; t <= end.getTime() + 3600000; t += 86400000) {
-      const d = todayStr(new Date(t));
-      if (!have.has(dmyKey(d))) return d;
-    }
-    return endStr;
-  };
+  const firstMissingDay = (a: Admission): string => missingDays(a)[0] || (a.status === 'discharged' && a.discharge?.date) || todayStr();
+
+  /** Cambios en los pendientes: se guardan solos y no cuentan como edición de la historia. */
+  const changeTasks = (patientId: string, admissionId: number | string) => (fn: (a: Admission) => Admission) =>
+    update(patientId, p => ({ ...p, admissions: (p.admissions || []).map(a => (a.id === admissionId ? fn(a) : a)) }));
 
   /** Nueva evolución en una fecha dada (por defecto el siguiente día; también días anteriores que faltaron). */
   const startDay = (p: Patient, a: Admission, date: string, fromLast = false) => {
@@ -327,13 +323,19 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     const ev = evo?.vitals;
     const env = en?.vitals;
     const vit = { pa: ev?.pa || env?.pa || '', pulse: ev?.pulse || env?.pulse || '', fr: ev?.fr || env?.fr || '', temp: ev?.temp || env?.temp || '', sat: ev?.so2 || env?.so2 || '', glu: ev?.hgt || env?.hgt || '', weight: env?.weight || '', height: en?.research?.height || '' };
+    // De qué día es cada signo: el de la evolución elegida o, si ahí falta, el del ingreso.
+    const day = evo ? vitalsByDay(a).find(d => d.key === String(evo.id)) : undefined;
+    const evoVals = { pa: ev?.pa, pulse: ev?.pulse, fr: ev?.fr, temp: ev?.temp, sat: ev?.so2, glu: ev?.hgt } as Record<string, string | undefined>;
+    const vitalsOrigin = Object.fromEntries(Object.entries(vit).filter(([, v]) => v.trim()).map(([k]) => [k, evo && evoVals[k]?.trim()
+      ? { date: evo.date, from: 'evolucion' as const, ...(day?.copiedFrom ? { copiedFrom: day.copiedFrom } : {}) }
+      : { date: a.date, from: 'ingreso' as const }]));
     const lastOrders = evo?.orders || a.entryOrders;
     const studies = [
       ...(en ? [{ type: 'Imágenes', content: en.imaging }, { type: 'Laboratorio', content: en.labs }] : []),
       ...a.evolutions.map(x => ({ type: 'Imágenes', content: x.imaging })),
     ].filter(x => x.content && x.content.trim());
     const src: PreopSource = {
-      from: 'internacion', admissionId: a.id, vitals: vit,
+      from: 'internacion', admissionId: a.id, vitals: vit, vitalsOrigin,
       systems: evo?.systems && Object.values(evo.systems).some(v => v && v.trim()) ? evo.systems : en?.systems,
       examText: en?.exam, studies,
       meds: (lastOrders?.meds || []).map(m => m.drug).filter(Boolean),
@@ -370,6 +372,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
     const prevDay = idx > 0 ? days[idx - 1] : undefined;
     const prevOrders = prevDay ? ordersOf(a, prevDay.key) : undefined;
     const active = a.status === 'active';
+    const missing = active ? missingDays(a) : [];
     const todayDay = active ? ddi(a.date, todayStr()) : null;
     // Honorarios de internación: días desde el ingreso hasta el alta (o hoy) × lo que paga el seguro por día.
     const insurer = findInsurer(profile, a.insurance);
@@ -413,6 +416,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
               </>
             )}
             <button onClick={() => setSheetRead({ pid: p.id, admissionId: a.id })} className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Saque foto a las hojas en papel (o pegue el texto) y la IA rellena el ingreso, los días, las indicaciones, el laboratorio y el alta" data-testid="fotos-internacion"><Camera size={14} /> Foto de fichas → rellenar</button>
+            <button type="button" onClick={() => setMoreActions(!moreActions)} aria-expanded={moreActions} className={btn + ' md:hidden bg-white border-slate-300 text-slate-700'}>{moreActions ? 'Menos' : 'Documentos y más'}</button>
+            <div className={moreActions ? 'contents' : 'hidden md:contents'}>
             <button onClick={() => runAdmissionAi(p, a, sel.key)} className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5" title="Analiza toda la internación: ingreso, evoluciones, laboratorios, signos vitales, indicaciones y antecedentes"><Brain size={14} /> IA: evaluar la internación</button>
             <button onClick={() => setPrintReq({ patientId: p.id, admissionId: a.id, tab: 'constancia' })} className={btn + ' bg-white border-slate-300 text-slate-700'}><FileText size={14} /> Constancia de internación</button>
             <button onClick={() => setDocsFor({ patientId: p.id, dx: a.diagnoses?.length ? a.diagnoses : a.reason ? [a.reason] : [], tpl: 'consentimiento-internacion', motive: a.reason, admissionId: a.id })} className={btn + ' bg-white border-slate-300 text-slate-700'} title="Consentimientos (internación, cirugía, procedimientos), protocolo quirúrgico, certificados"><FileText size={14} /> Consentimientos y documentos</button>
@@ -426,22 +431,19 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
               })}
               className="ml-auto text-xs font-bold text-red-600 hover:text-red-800 flex items-center gap-1"
             ><Trash2 size={13} /> Eliminar internación</button>
+            </div>
           </div>
         </div>
 
         <PendingProblems patient={p} only={String(a.id)} onChange={list => update(p.id, x => ({ ...x, structuredAntecedents: list }))} />
 
-        {(p.preopEvaluations || []).length > 0 && listPreops(p)}
-
-        <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
-          onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
-
-        <div className="flex justify-end -mb-2">
-          <button type="button" onClick={() => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id })} className="text-xs font-bold text-white bg-night-900 hover:bg-night-800 rounded-full px-3 py-1.5">Foto o PDF del laboratorio → valores</button>
-        </div>
-        <AttachmentsPanel patient={p} admissionId={a.id} date={sel.date} notify={notify} title="Fotos y estudios de la internación"
-          onChange={list => update(p.id, x => ({ ...x, attachments: list }))}
-          onReadLab={att => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id, attachments: [att] })} />
+        {missing.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-900 flex flex-wrap items-center gap-2" data-testid="dias-sin-evolucion">
+            <AlertTriangle size={14} /> <b>Sin evolución:</b>
+            {missing.slice(0, 6).map(d => <button key={d} type="button" onClick={() => startDay(p, a, d)} title="Escribir la evolución de este día" className="min-h-10 px-3 rounded-lg bg-white border border-amber-300 font-bold">{d === todayStr() ? 'Hoy' : d.slice(0, 5)}</button>)}
+            {missing.length > 6 ? <span>{`y ${missing.length - 6} días más`}</span> : null}
+          </div>
+        )}
 
         {/* Selector de días */}
         <div className="bg-slate-900 rounded-xl p-2 flex items-center gap-2 overflow-x-auto">
@@ -456,6 +458,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
 
         <h3 className="text-sm font-bold text-slate-800">Día {sel.n ?? '?'} — {sel.date}{sel.key === 'entry' ? ' (ingreso)' : ''}</h3>
 
+        <div className="grid lg:grid-cols-2 gap-4 items-start" data-testid="tablero-internado">
+        <div className="space-y-4 min-w-0">
         {sel.key === 'entry' ? (
           <div className={card}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -472,6 +476,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
                 <div><b>Diagnósticos:</b> {a.entry.diagnoses.join('; ') || '—'}</div>
               </div>
             ) : <p className="text-xs text-amber-700">Todavía sin historia de ingreso. Pulse “Completar”.</p>}
+            {a.entry?.plan?.trim() ? <div className="text-sm text-slate-700 whitespace-pre-line"><b>Plan:</b> <span data-notr>{a.entry.plan}</span></div> : null}
+            <VitalsTrend admission={a} dayKey={sel.key} />
           </div>
         ) : sel.evo ? (
           <div className={card}>
@@ -483,13 +489,20 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
                 <button onClick={() => askDelete(`el día ${sel.n} (${sel.date}) con su evolución e indicaciones`, () => { update(p.id, x => ({ ...x, admissions: (x.admissions || []).map(y => (y.id === a.id ? { ...y, evolutions: y.evolutions.filter(z => z.id !== sel.evo!.id) } : y)) })); setSelDay(null); })} className="text-red-600 px-1"><Trash2 size={14} /></button>
               </div>
             </div>
-            <div className="text-xs text-slate-600 space-y-0.5">
+            <div className="text-sm text-slate-700 space-y-1">
               <div><b>Diagnósticos de sala:</b> {sel.evo.diagnoses.join('; ') || '—'}</div>
-              <div className="line-clamp-3 whitespace-pre-line">{sel.evo.evolution || <i className="text-amber-700">Falta escribir la evolución.</i>}</div>
+              <div className="whitespace-pre-line">{sel.evo.evolution ? <span data-notr>{sel.evo.evolution}</span> : <i className="text-amber-700">Falta escribir la evolución.</i>}</div>
+              {sel.evo.labs?.trim() ? <div className="whitespace-pre-line"><b>Laboratorio:</b> <span data-notr>{sel.evo.labs}</span></div> : null}
+              {sel.evo.imaging?.trim() ? <div className="whitespace-pre-line"><b>Imágenes:</b> <span data-notr>{sel.evo.imaging}</span></div> : null}
+              {sel.evo.plan?.trim() ? <div className="whitespace-pre-line"><b>Plan:</b> <span data-notr>{sel.evo.plan}</span></div> : null}
             </div>
+            <VitalsTrend admission={a} dayKey={sel.key} />
           </div>
         ) : null}
+        </div>
 
+        <div className="space-y-4 min-w-0">
+        <div className={card}><InpatientTasks admission={a} onChange={changeTasks(p.id, a.id)} /></div>
         <div className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-sm text-slate-800">Indicaciones del día <span className="text-xs font-normal text-slate-500">({ordersCount(selOrders)} ítems)</span></div>
@@ -507,6 +520,8 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             </div>
           ) : <p className="text-xs text-amber-700">Sin indicaciones cargadas{prevOrders ? ': al pulsar “Cargar” se copian las del día anterior.' : '.'}</p>}
         </div>
+        </div>
+        </div>
 
         {a.discharge && (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
@@ -516,6 +531,18 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
             <div><b>Estudios posteriores:</b> {a.discharge.studyRequests.filter(s => s.content).map(s => s.content).join(' | ') || 'No solicitados'}</div>
           </div>
         )}
+
+        {(p.preopEvaluations || []).length > 0 && listPreops(p)}
+
+        <BaselineEditor value={p.baseline} antecedents={p.structuredAntecedents || []} age={patientAgeYears(p)} origin={p.origin}
+          onChange={(b, ants) => update(p.id, x => ({ ...x, baseline: b, ...(ants ? { structuredAntecedents: ants } : {}) }))} />
+
+        <div className="flex justify-end -mb-2">
+          <button type="button" onClick={() => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id })} className="text-xs font-bold text-white bg-night-900 hover:bg-night-800 rounded-full px-3 py-1.5">Foto o PDF del laboratorio → valores</button>
+        </div>
+        <AttachmentsPanel patient={p} admissionId={a.id} date={sel.date} notify={notify} title="Fotos y estudios de la internación"
+          onChange={list => update(p.id, x => ({ ...x, attachments: list }))}
+          onReadLab={att => setLabRead({ pid: p.id, date: sel.date, admissionId: a.id, attachments: [att] })} />
       </div>
     );
   };
@@ -531,7 +558,9 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           <div className="text-slate-600">{r.a.sanatorium || 'Sin sanatorio'}{r.a.room ? ` · Hab. ${r.a.room}` : ''} · Ingreso {r.a.date}{r.a.status === 'active' ? ` · Día ${ddi(r.a.date, todayStr()) ?? '—'}` : ''}</div>
           <div className="text-slate-500">{r.a.diagnoses.join('; ') || 'Sin diagnóstico'}</div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {r.a.status === 'active' && missingDays(r.a).includes(todayStr()) ? badge('Falta la evolución de hoy', 'bg-amber-100 text-amber-900') : null}
+          {r.a.status === 'active' ? (n => (n ? badge(n === 1 ? '1 pendiente' : `${n} pendientes`, 'bg-sky-100 text-sky-900') : null))(inpatientTasks(r.a).open.length) : null}
           {badge(`${r.a.evolutions.length} evol.`, 'bg-slate-100 text-slate-600')}
           {r.a.status === 'active' ? badge('INTERNADO', 'bg-emerald-100 text-emerald-800') : badge(`Alta ${r.a.discharge?.date || ''}`, 'bg-slate-200 text-slate-700')}
         </div>
@@ -649,7 +678,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
       if (!adm) return null;
       return (
         <EvolutionEditor
-          patient={p} admission={adm} initial={editing.value} isNew={editing.isNew} onClose={close} attach={attachFor(p.id)}
+          patient={p} admission={adm} initial={editing.value} isNew={editing.isNew} onClose={close} attach={attachFor(p.id)} onTasks={changeTasks(p.id, adm.id)}
           onSave={e => saveEvolution(p.id, adm.id, e, editing.isNew)}
           onPrint={e => { saveEvolution(p.id, adm.id, e, editing.isNew); setPrintReq({ patientId: p.id, admissionId: adm.id, dayKey: String(e.id), evolutionId: e.id, tab: 'evolucion' }); }}
         />

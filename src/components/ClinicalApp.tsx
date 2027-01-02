@@ -868,7 +868,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
       studies: (draft.studyResults || []).filter(x => x.content.trim()).map(x => ({ type: x.type, content: x.content })),
       meds: draft.medications.map(m => m.drug).filter(Boolean),
       diagnosis: draft.diagnoses.filter(d => d.name).map(d => (d.code ? `${d.code} - ${d.name}` : d.name)).join('; '),
-    } : { from: 'ficha' as const, diagnosis: (patient?.admissions || []).find(a => a.status === 'active')?.diagnoses.join('; '), vitals: vitalsFromConsult(patient?.history[0]?.vitals), examText: patient?.history[0]?.physicalExam };
+    } : { from: 'ficha' as const, diagnosis: (patient?.admissions || []).find(a => a.status === 'active')?.diagnoses.join('; '), vitals: vitalsFromConsult(patient?.history[0]?.vitals), vitalsDate: patient?.history[0]?.date, examText: patient?.history[0]?.physicalExam };
     setPreop({ value: { ...newPreopFor(pn, src), placeId: draft ? draft.placeId : todayWorkplace() }, isNew: true });
   };
 

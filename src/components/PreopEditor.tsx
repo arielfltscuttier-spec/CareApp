@@ -6,13 +6,13 @@ import {
   PreopEvaluation, NormalRow, YesNoRow, PREOP_EXAM_KEYS, PREOP_HISTORY_KEYS, PREOP_LAB_KEYS,
 } from '../types/hospital';
 import { todayStr } from '../utils/format';
-import { preopHistoryFromBaseline } from '../data/baseline';
+import { bmi, preopHistoryFromBaseline } from '../data/baseline';
 import { isStandingAntecedent } from '../utils/episodes';
 import { ModalShell, AntecedentsEditor, CieTextInput, inputCls, labelCls, newId } from './HospitalShared';
 import { PREOP_MEDS, medAdvice } from '../data/specialtyForms';
-import { autofillPreop, suggestScores } from '../data/preopAuto';
+import { autofillPreop, originLabel, suggestScores } from '../data/preopAuto';
 import type { PreopSource } from '../data/preopAuto';
-import type { PreopVitals } from '../types/hospital';
+import type { PreopVitals, VitalOrigin } from '../types/hospital';
 
 const NEG_ALLERGY = /^(ninguna|niega|negad|no refiere|sin alerg|no registr|s\/d)/i;
 
@@ -78,6 +78,9 @@ export function newPreopFor(patient: Patient, src: PreopSource = { from: 'ficha'
   return autofillPreop(patient, base, src);
 }
 
+/** Signos que cambian de un día a otro: se avisa si no son del día de la evaluación. El peso y la talla solo muestran su fecha. */
+const DAILY: (keyof PreopVitals)[] = ['pa', 'pulse', 'fr', 'temp', 'sat', 'glu'];
+
 const Choice: React.FC<{ on: boolean; label: string; onClick: () => void; tone?: 'ok' | 'bad' }> = ({ on, label, onClick, tone }) => (
   <button
     type="button"
@@ -120,7 +123,14 @@ export const PreopEditor: React.FC<{
     patch(which === 'exam' ? { exam: next } : { labs: next });
   };
 
-  const setVit = (k: keyof PreopVitals, v: string) => patch({ vitals: { ...(d.vitals || {}), [k]: v } });
+  // Lo que se corrige acá pasa a ser de hoy y escrito por el médico; si cambia el peso o la talla, el IMC se vuelve a calcular.
+  const setVit = (k: keyof PreopVitals, v: string) => {
+    const vitals = { ...(d.vitals || {}), [k]: v }, vitalsOrigin = { ...(d.vitalsOrigin || {}) };
+    const mine: VitalOrigin = { date: todayStr(), from: 'mano' };
+    if (v.trim()) vitalsOrigin[k] = mine; else delete vitalsOrigin[k];
+    if (k === 'weight' || k === 'height') { const b = bmi(vitals.weight, vitals.height); vitals.bmi = b ? String(b) : ''; if (b) vitalsOrigin.bmi = mine; else delete vitalsOrigin.bmi; }
+    patch({ vitals, vitalsOrigin });
+  };
   const hints = suggestScores(patient, d, ants);
   const useAll = () => patch({
     asa: d.asa || hints.asa.value, rcri: d.rcri || hints.rcri.value,
@@ -184,10 +194,19 @@ export const PreopEditor: React.FC<{
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 bg-slate-50 rounded-lg p-2" data-testid="preop-signos">
           {([['pa', 'PA', 'mmHg'], ['pulse', 'FC', 'lpm'], ['fr', 'FR', 'rpm'], ['temp', 'Temp', '°C'], ['sat', 'SatO₂', '%'], ['glu', 'Glucemia', 'mg/dL'], ['weight', 'Peso', 'kg'], ['height', 'Talla', 'cm'], ['bmi', 'IMC', '']] as [keyof PreopVitals, string, string][]).map(([k, l, u]) => (
-            <div key={k}><label className={labelCls}>{l}{u ? <span className="font-normal text-slate-400"> {u}</span> : null}</label><input className={inputCls} value={d.vitals?.[k] || ''} onChange={e => setVit(k, e.target.value)} /></div>
+            <div key={k}><label className={labelCls}>{l}{u ? <span className="font-normal text-slate-400"> {u}</span> : null}</label><input className={inputCls} value={d.vitals?.[k] || ''} onChange={e => setVit(k, e.target.value)} />
+              {d.vitals?.[k]?.trim() ? <div className={`text-[11px] leading-tight mt-0.5 ${DAILY.includes(k) && d.vitalsOrigin?.[k]?.date !== d.date ? 'text-amber-800 font-semibold' : 'text-slate-500'}`}>{originLabel(d.vitalsOrigin?.[k]) || 'Sin fecha'}</div> : null}</div>
           ))}
         </div>
-        <p className="text-[11px] text-slate-500">Los signos vitales y el examen se trajeron de {d.origin === 'internacion' ? 'la internación' : d.origin === 'consulta' ? 'la consulta' : 'la última atención'}. Revise y corrija lo que haga falta.</p>
+        {(() => {
+          const copied = Object.values(d.vitalsOrigin || {}).find(o => o?.copiedFrom)?.copiedFrom;
+          const old = DAILY.some(k => d.vitals?.[k]?.trim() && d.vitalsOrigin?.[k]?.date !== d.date);
+          return <>
+            {copied ? <p className="text-xs font-semibold text-amber-800" data-testid="signos-copiados">{`La evolución repite sin cambios los signos del ${copied}: confirme que se midieron ese día.`}</p> : null}
+            {old ? <p className="text-xs font-semibold text-amber-800" data-testid="signos-otro-dia">Resaltados: los signos que no son del día de esta evaluación.</p> : null}
+          </>;
+        })()}
+        <p className="text-[11px] text-slate-500">Debajo de cada signo está su fecha y de dónde salió. El examen se trajo de {d.origin === 'internacion' ? 'la internación' : d.origin === 'consulta' ? 'la consulta' : 'la última atención'}. Revise y corrija lo que haga falta.</p>
         {PREOP_EXAM_KEYS.map(([k, label]) => (
           <div key={k} className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-12 sm:col-span-3 text-sm font-semibold">
