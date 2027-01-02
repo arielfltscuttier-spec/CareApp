@@ -16,6 +16,9 @@ import type { Ctx, Mode, Sheet, SheetField } from '../utils/inpatientSheets';
 import { todayStr } from '../utils/format';
 import { anonymize } from './ConsultDictation';
 import { MedsEditor, ModalShell, inputCls } from './HospitalShared';
+import { RxAlerts } from './RxAlerts';
+import { rxAlerts } from '../utils/rxAlerts';
+import { allergyState } from '../utils/allergies';
 import { DmyDate } from './InpatientEditors';
 import { OrdersPanel, cloneOrders } from './OrdersEditor';
 
@@ -65,6 +68,8 @@ export const InpatientReadModal: React.FC<{
   useEffect(() => () => urls.forEach(u => URL.revokeObjectURL(u)), [urls]);
 
   const ctx: Ctx = { patient, admission, isNew, sheets };
+  /** Para los avisos: la ficha más las alergias que trajo la hoja, aunque todavía no estén guardadas. */
+  const withAllergies = { ...patient, allergies: [patient.allergies, ...sheets.filter(s => s.include).flatMap(s => s.fields.filter(f => f.key === 'allergies').map(f => f.value))].filter(Boolean).join('; ') };
   const review = !!reading && !busy && !pending.length;
 
   const takeFiles = async (list: File[]) => {
@@ -291,7 +296,7 @@ export const InpatientReadModal: React.FC<{
                 <ModePick mode={oMode} canAdd onChange={m => edit(s.id, { ordersMode: m })} />
               </div>
             ) : null}
-            {s.orders && oMode !== 'keep' ? <OrdersPanel value={s.orders} onChange={orders => edit(s.id, { orders })} /> : null}
+            {s.orders && oMode !== 'keep' ? <OrdersPanel value={s.orders} onChange={orders => edit(s.id, { orders })} patient={withAllergies} /> : null}
 
             {s.meds && medsNow.length ? (
               <div className="rounded-lg bg-slate-100 p-2 space-y-1.5 text-xs text-slate-700">
@@ -299,7 +304,7 @@ export const InpatientReadModal: React.FC<{
                 <ModePick mode={medsMode(ctx, s)} canAdd onChange={m => edit(s.id, { medsMode: m })} />
               </div>
             ) : null}
-            {s.meds && medsMode(ctx, s) !== 'keep' ? <div><span className="block text-xs font-bold text-slate-600 mb-1">Receta de alta</span><MedsEditor meds={s.meds} onChange={meds => edit(s.id, { meds })} /></div> : null}
+            {s.meds && medsMode(ctx, s) !== 'keep' ? <div><span className="block text-xs font-bold text-slate-600 mb-1">Receta de alta</span><div className="space-y-1.5 mb-2 empty:hidden"><RxAlerts alerts={rxAlerts(withAllergies, s.meds.map(m => m.drug), { skipDischarge: admission.id })} allergic={allergyState(withAllergies.allergies) === 'si'} hasDrugs={s.meds.length > 0} /></div><MedsEditor meds={s.meds} onChange={meds => edit(s.id, { meds })} /></div> : null}
             {s.lab ? renderLab(s) : null}
 
             {st.problems.map(x => <p key={x} className="text-sm font-semibold text-rose-700">{x}</p>)}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Camera, Save, Printer, Sparkles, Info } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
@@ -8,6 +8,9 @@ import { useDoctor } from '../config/doctor';
 import { PERSONAL_PLACE } from '../config/practice';
 import { admissionRef, pickAdmissionPlace, resolveLetterhead, typeSanatorium } from '../config/letterhead';
 import { ddi as ddiFn, dmyToIso, isoToDisplay, parseDmy, timeStr, todayStr } from '../utils/format';
+import { RxAlertCount, RxAlerts } from './RxAlerts';
+import { rxAlerts } from '../utils/rxAlerts';
+import { allergyState } from '../utils/allergies';
 import { DictArea, DxListEditor, MedsEditor, ModalShell, StudiesEditor, SystemsExamEditor, inputCls, labelCls, newId } from './HospitalShared';
 import type { Attachment } from '../types/clinical';
 import { StudyPhotos, redateAttachments } from './AttachmentsPanel';
@@ -328,6 +331,7 @@ export const DischargeEditor: React.FC<{
   const [d, setD] = useState<DischargeInfo>(initial);
   const [err, setErr] = useState('');
   const patch = (p: Partial<DischargeInfo>) => setD(prev => ({ ...prev, ...p }));
+  const alerts = useMemo(() => rxAlerts(patient, d.medications.map(m => m.drug), { skipDischarge: admission.id }), [patient, d.medications, admission.id]);
   const draftSummary = () => patch({ summary: buildDaySummary(admission) });
   const fin = (): DischargeInfo | null => {
     if (!d.date) { setErr('Indique la fecha de alta.'); return null; }
@@ -347,11 +351,13 @@ export const DischargeEditor: React.FC<{
       onClose={onClose}
       footer={<>
         {err && <span className="text-sm text-red-600 font-semibold mr-auto">{err}</span>}
+        <RxAlertCount n={alerts.count} targetId="avisos-alta" />
         <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Cancelar</button>
         <button type="button" onClick={() => { const r = fin(); if (r) onSave(r); }} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar alta</button>
         <button type="button" onClick={() => { const r = fin(); if (r) onPrint(r); }} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
       </>}
     >
+      {allergyState(patient.allergies) === 'si' ? <div className="text-sm text-red-700 font-bold">Alergias: {patient.allergies}</div> : null}
       <div className="bg-white border rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
         <div><label className={labelCls}>Fecha de alta</label><DmyDate value={d.date} onChange={v => patch({ date: v })} /></div>
         <div><label className={labelCls}>Hora</label><input type="time" className={inputCls} value={d.time} onChange={e => patch({ time: e.target.value })} /></div>
@@ -374,6 +380,7 @@ export const DischargeEditor: React.FC<{
       </div>
       <div className="bg-white border rounded-xl p-4 space-y-2">
         <label className={labelCls}>Medicación al alta (sale como receta)</label>
+        <div id="avisos-alta" className="space-y-1.5 empty:hidden"><RxAlerts alerts={alerts} allergic={allergyState(patient.allergies) === 'si'} hasDrugs={d.medications.some(m => m.drug.trim())} /></div>
         <MedsEditor meds={d.medications} onChange={v => patch({ medications: v })} />
       </div>
       <div className="bg-white border rounded-xl p-4 space-y-2">

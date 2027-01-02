@@ -47,7 +47,8 @@ import { PATIENT_SOURCES } from '../data/intake';
 import type { LabReadSaved } from './LabReadModal';
 import { dropAttachments } from './LabReadModal';
 import { labSummary, collectLabColumns } from '../data/labs';
-import { interactionAlerts, renalAlerts } from '../data/interactions';
+import { rxAlerts } from '../utils/rxAlerts';
+import { RxAlerts } from './RxAlerts';
 import { LAB_FIELDS } from '../data/baseline';
 import type { Attachment } from '../types/clinical';
 import { ConsultDictation, anonymize } from './ConsultDictation';
@@ -61,7 +62,7 @@ import { antStatus } from '../data/problemStatus';
 import { finalDiagnoses, hasClinicalData, isShortCourse, reconcile } from '../utils/problems';
 import { ActiveAdmissionCard, ProblemsPanel } from './ProblemsPanel';
 import { AllergyLine, PatientGlance, Timeline } from './PatientGlance';
-import { allergyWarnings, allergyState } from '../utils/allergies';
+import { allergyState } from '../utils/allergies';
 import { timeline } from '../utils/problems';
 import { BASE_CIE10, PRESENTATIONS, STUDY_TYPES } from '../data/catalogs';
 import { searchCie10, useCie10Full } from '../data/cie10Full';
@@ -1111,21 +1112,8 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     }
     return out;
   })();
-  const conflicts = useMemo(() => (draft && patient ? allergyWarnings(patient.allergies, draft.medications) : []), [draft?.medications, patient?.allergies]);
-  /** Interacciones (receta nueva entre sí y con lo de la última consulta) y ajuste por riñón (última filtración del laboratorio). */
-  const drugAlerts = useMemo(() => {
-    if (!draft || !patient) return [];
-    const names = draft.medications.map(m => [m.drug, m.conc].filter(Boolean).join(' ')).filter(n => n.trim());
-    if (!names.length) return [];
-    const prev = (patient.history || []).filter(h => h.id !== draft.id)[0];
-    // Con lo de la última consulta y con todo lo que toma hoy (medicación habitual y alta de internación).
-    const taking = takingNow({ ...patient, history: (patient.history || []).filter(h => h.id !== draft.id) }).meds;
-    const current = [...new Set([...(prev?.medications || []), ...taking].map(m => m.drug))].filter(c => !draft.medications.some(m => m.drug.trim() && sameDrug(m.drug, c)));
-    const cols = collectLabColumns(patient);
-    let egfr: number | null = null;
-    for (let i = cols.length - 1; i >= 0; i--) if (cols[i].values.egfr !== undefined) { egfr = cols[i].values.egfr; break; }
-    return [...interactionAlerts(draft.medications.map(m => m.drug), current), ...renalAlerts(draft.medications.map(m => m.drug), egfr)];
-  }, [draft?.medications, patient]);
+  /** Alergia, interacciones (entre sí, con la última consulta y con todo lo que toma hoy) y ajuste por riñón. */
+  const rx = useMemo(() => (draft && patient ? rxAlerts(patient, draft.medications.map(m => m.drug), { skipVisit: draft.id, also: (patient.history || []).find(h => h.id !== draft.id)?.medications?.map(m => m.drug) }) : { allergy: [], drug: [], count: 0 }), [draft?.medications, patient]);
   /** Mis frecuentes: diagnósticos y remedios que el médico más usa (de todas sus consultas). */
   const frequent = useMemo(() => frequentItems(patients, specialty), [patients, specialty]);
   const bmi = useMemo(() => {
@@ -1446,7 +1434,6 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
   const panels = specialty ? specialtyInfo(specialty)!.panels : (['spec', 'aesthetic', 'programs'] as const).filter(x => showsPanel(profile, x));
   const sheets = { spec: panels.includes('spec') && hasSpecForms(profile, patient), aesthetic: panels.includes('aesthetic'), programs: panels.includes('programs') };
   const hasSheet = sheets.spec || sheets.aesthetic || sheets.programs;
-  const rxAlerts = conflicts.length + drugAlerts.length;
   const toConfirm = draft.activeAntecedents.filter(a => antStatus(a) === 'pendiente').length;
   const meds = draft.medications.filter(m => m.drug.trim());
   const steps: StepInfo[] = [
@@ -1455,7 +1442,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
     { id: 'motivo', label: 'Motivo', done: filled(draft.motive, draft.hpi) },
     { id: 'examen', label: 'Signos y examen', done: filled(draft.physicalExam, ...Object.values(v)), alert: alerts.length },
     { id: 'diagnostico', label: 'Diagnóstico y estudios', done: draft.diagnoses.length > 0 || draft.studyRequests.some(x => x.content.trim()) },
-    { id: 'tratamiento', label: 'Tratamiento', done: meds.length > 0 || filled(draft.goals, draft.nextVisit), alert: rxAlerts },
+    { id: 'tratamiento', label: 'Tratamiento', done: meds.length > 0 || filled(draft.goals, draft.nextVisit), alert: rx.count },
     { id: 'cierre', label: 'Guardar y documentos' },
   ];
   const summaryOf: Partial<Record<StepId, string>> = {
@@ -1672,27 +1659,7 @@ export const ClinicalApp: React.FC<Props> = ({ patients, onSavePatients, notify,
                   ))}
                 </div>
               )}
-              {drugAlerts.length > 0 && (
-                <div className="space-y-1.5" data-testid="avisos-receta">
-                  {drugAlerts.map((a, i) => (
-                    <div key={i} className={`rounded-lg px-3 py-2 text-xs border ${a.sev === 'grave' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
-                      <b className="flex items-center gap-1"><AlertTriangle size={14} /> {a.sev === 'grave' ? 'Interacción grave' : 'Atención'}: {a.title}</b>
-                      <span>{a.text}</span>
-                    </div>
-                  ))}
-                  <p className="text-[10px] text-slate-400">Avisos de ayuda con las interacciones más comunes; no reemplazan su criterio.</p>
-                </div>
-              )}
-              {(['fuerte', 'suave'] as const).map(level => {
-                const list = conflicts.filter(c => c.level === level);
-                return list.length > 0 && (
-                  <div key={level} data-testid={`alergia-${level}`} className={`border rounded-lg px-3 py-2 text-xs ${level === 'fuerte' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
-                    <b className="flex items-center gap-1"><AlertTriangle size={14} /> {level === 'fuerte' ? 'Posible conflicto con alergias del paciente:' : 'Revisar por las alergias del paciente:'}</b>
-                    <ul className="list-disc ml-5">{list.map(c => <li key={c.text}>{c.text}</li>)}</ul>
-                  </div>
-                );
-              })}
-              {meds.length > 0 && allergyState(patient.allergies) === 'si' && <p className="text-xs text-slate-500">El aviso de alergia no cubre todo: que no aparezca no significa que el remedio sea seguro.</p>}
+              <RxAlerts alerts={rx} allergic={allergyState(patient.allergies) === 'si'} hasDrugs={meds.length > 0} />
               {draft.medications.length === 0 && <p className="text-xs text-slate-500">Sin medicamentos. También puede copiar los de una consulta anterior.</p>}
               {draft.medications.map((m, i) => (
                 <div key={i} className="border border-slate-200 rounded-lg p-3 bg-slate-50/60">

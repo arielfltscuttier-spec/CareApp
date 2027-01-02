@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
+import { AlertTriangle,
   BedDouble, Brain, ClipboardCheck, Plus, Printer, Pencil, Trash2, LogOut, RotateCcw, ArrowLeft, FileText, Search, Syringe, Droplets, Send, CalendarPlus, Camera,
 } from 'lucide-react';
+import { rxAlerts } from '../utils/rxAlerts';
 import { openCalculator } from './CalculatorsPanel';
 import type { Attachment, Patient, StructuredAntecedent } from '../types/clinical';
 import { applyListEdit } from '../utils/episodes';
@@ -499,6 +500,7 @@ export const HospitalModule: React.FC<Props> = ({ patients, onSavePatients, noti
           </div>
           {selOrders ? (
             <div className="text-xs text-slate-600 space-y-0.5">
+              {(n => n > 0 ? <button type="button" data-testid="avisos-dia" onClick={() => setEditing({ kind: 'orders', patientId: p.id, admissionId: a.id, dayKey: sel.key, value: cloneOrders(selOrders) })} className="min-h-10 font-bold text-red-700 underline flex items-center gap-1"><AlertTriangle size={14} /> {n === 1 ? '1 aviso' : `${n} avisos`}</button> : null)(rxAlerts(p, selOrders.meds.map(m => m.drug)).count)}
               <div><b>Medicación:</b> {selOrders.meds.filter(m => m.drug).map(m => `${m.drug}${m.dose ? ' ' + m.dose : ''}${m.route ? ' ' + m.route : ''}${m.freq ? ' ' + m.freq : ''}`).join(' · ') || '—'}</div>
               <div><b>Hidratación:</b> {selOrders.hydration.filter(h => h.solution).map(h => `${h.solution}${h.volume ? ' ' + h.volume : ''}${h.rate ? ' ' + h.rate : ''}`).join(' · ') || '—'}</div>
               <div><b>Medidas generales:</b> {selOrders.general.join(' · ') || '—'}</div>
