@@ -1,15 +1,36 @@
 import React, { useState } from 'react';
-import { ArrowRight, BedDouble, Calculator, HardHat, HouseHeart, Languages, Mic, Pill, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Calculator, HouseHeart, Languages, Mic, Pill, Signature, TriangleAlert, Video } from 'lucide-react';
 import { LogoMark } from './Logo';
-import { CONTACT_EMAIL, INTRO } from '../data/presentacion';
+import { CONTACT_EMAIL, INTRO, type IntroShow } from '../data/presentacion';
 import { getLang, setLocale, type Lang } from '../i18n';
 
-const ICONS: Record<string, React.ElementType> = { mic: Mic, pill: Pill, alert: TriangleAlert, bed: BedDouble, home: HouseHeart, work: HardHat, calc: Calculator, lang: Languages };
+const ICONS: Record<string, React.ElementType> = { mic: Mic, pill: Pill, alert: TriangleAlert, home: HouseHeart, video: Video, sign: Signature, calc: Calculator, lang: Languages };
 
 function firstLang(): Lang {
   try { if (localStorage.getItem('careapp.lang')) return getLang(); } catch { /* ignorar */ }
   return /^pt/i.test(navigator.language || '') ? 'pt' : 'es';
 }
+
+const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+
+/** Una función: texto y captura; con `phone`, el celular va encima de la computadora. */
+const Show: React.FC<{ s: IntroShow; flip: boolean; pic: (name: string) => string }> = ({ s, flip, pic }) => {
+  const face = s.img === 'cara', sheet = s.img === 'metas';
+  return (
+    <div className="grid md:grid-cols-12 gap-6 md:gap-12 items-center">
+      <div className={`md:col-span-4 ${flip ? 'md:order-2' : ''}`}>
+        <h4 className="font-display text-xl sm:text-2xl font-bold">{s.title}</h4>
+        <p className="mt-3 text-slate-600 leading-relaxed">{s.text}</p>
+      </div>
+      <div className={`md:col-span-8 relative ${s.phone ? 'pb-10 pr-6 sm:pr-10' : ''} ${flip ? 'md:order-1' : ''}`}>
+        <div className={`rounded-2xl border border-slate-200 overflow-hidden ${face ? 'bg-white' : 'bg-[#f5f7fb]'}`}>
+          <img src={face ? '/presentacion/cara.webp' : pic(s.img)} alt={s.alt} loading="lazy" className={face ? 'mx-auto h-80 sm:h-96 w-auto' : sheet ? 'mx-auto w-full max-w-xl h-auto' : 'w-full h-auto'} />
+        </div>
+        {s.phone && <img src={pic(s.phone)} alt="" loading="lazy" className="absolute right-0 bottom-0 w-[30%] max-w-52 h-auto rounded-xl sm:rounded-3xl border-2 sm:border-4 border-night-950 shadow-xl" />}
+      </div>
+    </div>
+  );
+};
 
 /** Página de presentación: qué hace Vitafolio y el botón para entrar. */
 export const IntroPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
@@ -34,7 +55,7 @@ export const IntroPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
     <div translate="no" lang={lang === 'pt' ? 'pt-BR' : 'es'} className="min-h-screen bg-white text-slate-900">
       <header className="sticky top-0 z-20 bg-white/95 border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-3">
-          <LogoMark size={34} />
+          <span className="shrink-0"><LogoMark size={34} /></span>
           <span className="font-display font-extrabold text-lg hidden min-[380px]:inline">Vitafolio</span>
           <div className="ml-auto flex items-center gap-1" role="group" aria-label="Idioma">
             {(['es', 'pt'] as Lang[]).map(l => (
@@ -53,7 +74,7 @@ export const IntroPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
             <p className="mt-5 text-lg text-slate-300 max-w-2xl leading-relaxed">{t.lead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
               <Enter light />
-              <a href="#que-hace" onClick={e => { e.preventDefault(); document.getElementById('que-hace')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} className="font-semibold py-2 underline underline-offset-4 decoration-slate-500 hover:decoration-white">{t.see}</a>
+              <a href="#que-hace" onClick={e => { e.preventDefault(); goTo('que-hace'); }} className="font-semibold py-2 underline underline-offset-4 decoration-slate-500 hover:decoration-white">{t.see}</a>
             </div>
             <p className="mt-6 text-sm text-slate-300">{t.free} <a href={mail} className="font-semibold text-white underline underline-offset-4 break-all">{CONTACT_EMAIL}</a>.</p>
             <div className="relative mt-12 sm:mt-16 sm:pr-24">
@@ -66,19 +87,17 @@ export const IntroPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
         <section id="que-hace" className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 scroll-mt-16">
           <h2 className="text-3xl sm:text-4xl font-extrabold">{t.showTitle}</h2>
           <p className="mt-2 text-slate-500">{t.sample}</p>
-          <div className="mt-12 flex flex-col gap-16 sm:gap-20">
-            {t.shows.map((s, i) => (
-              <div key={s.img} className="grid md:grid-cols-12 gap-6 md:gap-12 items-center">
-                <div className={`md:col-span-4 ${i % 2 ? 'md:order-2' : ''}`}>
-                  <h3 className="text-2xl font-bold">{s.title}</h3>
-                  <p className="mt-3 text-slate-600 leading-relaxed">{s.text}</p>
-                </div>
-                <div className={`md:col-span-8 rounded-2xl border border-slate-200 ${s.img === 'cara' ? 'bg-white' : 'bg-[#f5f7fb]'} overflow-hidden ${i % 2 ? 'md:order-1' : ''}`}>
-                  <img src={s.img === 'cara' ? '/presentacion/cara.webp' : pic(s.img)} alt={s.alt} loading="lazy" className={s.img === 'cara' ? 'mx-auto h-80 sm:h-96 w-auto' : 'w-full h-auto'} />
-                </div>
+          <nav aria-label={t.showTitle} className="mt-8 flex flex-wrap gap-2">
+            {t.groups.map((g, i) => <a key={g.title} href={`#tema-${i}`} onClick={e => { e.preventDefault(); goTo(`tema-${i}`); }} className="rounded-full border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-teal-700 hover:text-teal-700">{g.title}</a>)}
+          </nav>
+          {t.groups.map((g, gi) => (
+            <section key={g.title} id={`tema-${gi}`} className="pt-16 sm:pt-24 scroll-mt-4">
+              <h3 className="text-2xl sm:text-3xl font-extrabold border-b border-slate-200 pb-4">{g.title}</h3>
+              <div className="mt-10 flex flex-col gap-14 sm:gap-20">
+                {g.shows.map((s, i) => <Show key={s.img} s={s} flip={i % 2 === 1} pic={pic} />)}
               </div>
-            ))}
-          </div>
+            </section>
+          ))}
         </section>
 
         <section className="bg-[#f5f7fb] border-y border-slate-200">
