@@ -11,6 +11,9 @@ function firstLang(): Lang {
   return /^pt/i.test(navigator.language || '') ? 'pt' : 'es';
 }
 
+/** Medidas de cada captura: reservan el lugar para que la página no salte mientras cargan. */
+const SIZE: Record<string, [number, number]> = { 'agenda': [1100, 578], 'cara': [700, 938], 'certificado': [1400, 875], 'estadisticas': [1100, 793], 'ficha': [1100, 749], 'imagenes': [1400, 767], 'internado': [1400, 956], 'lab': [1100, 733], 'laboral': [1400, 700], 'm-ficha': [520, 1125], 'm-foto': [520, 1125], 'm-previa': [520, 1125], 'metas': [1400, 1363], 'previa': [1400, 875], 'qr': [1400, 982], 'recordar': [1400, 774], 'whatsapp': [1400, 1063] };
+const dim = (k: string) => ({ width: SIZE[k]?.[0], height: SIZE[k]?.[1] });
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
 /** Una función: texto y captura; con `phone`, el celular va encima de la computadora. */
@@ -24,9 +27,9 @@ const Show: React.FC<{ s: IntroShow; flip: boolean; pic: (name: string) => strin
       </div>
       <div className={`md:col-span-8 relative ${s.phone ? 'pb-10 pr-6 sm:pr-10' : ''} ${flip ? 'md:order-1' : ''}`}>
         <div className={`rounded-2xl border border-slate-200 overflow-hidden ${face ? 'bg-white' : 'bg-[#f5f7fb]'}`}>
-          <img src={face ? '/presentacion/cara.webp' : pic(s.img)} alt={s.alt} loading="lazy" className={face ? 'mx-auto h-80 sm:h-96 w-auto' : sheet ? 'mx-auto w-full max-w-xl h-auto' : 'w-full h-auto'} />
+          <img src={face ? '/presentacion/cara.webp' : pic(s.img)} {...dim(s.img)} alt={s.alt} loading="lazy" className={face ? 'mx-auto h-80 sm:h-96 w-auto' : sheet ? 'mx-auto w-full max-w-xl h-auto' : 'w-full h-auto'} />
         </div>
-        {s.phone && <img src={pic(s.phone)} alt="" loading="lazy" className="absolute right-0 bottom-0 w-[30%] max-w-52 h-auto rounded-xl sm:rounded-3xl border-2 sm:border-4 border-night-950 shadow-xl" />}
+        {s.phone && <img src={pic(s.phone)} {...dim(s.phone)} alt="" loading="lazy" className="absolute right-0 bottom-0 w-[30%] max-w-52 h-auto rounded-xl sm:rounded-3xl border-2 sm:border-4 border-night-950 shadow-xl" />}
       </div>
     </div>
   );
