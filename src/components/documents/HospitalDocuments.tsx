@@ -86,7 +86,7 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
         </tbody>
       </table>
 
-      <p style={{ fontSize: '9.5pt', margin: '6px 0 4px' }}>
+      <p style={{ fontSize: '8.5pt', margin: '4px 0 3px' }}>
         <b>Conclusión:</b> El/la paciente se encuentra clasificado según los distintos sistemas de evaluación en los siguientes niveles de riesgo.
       </p>
 
@@ -116,12 +116,14 @@ export const PreopDocument: React.FC<{ patient: Patient; data: PreopEvaluation; 
           {data.caprini ? <><b>Caprini:</b> {data.caprini} puntos</> : null}
         </p>
       ) : null}
-      <div className="fm-box" style={{ marginTop: 8, minHeight: 60 }}>
-        <b>Recomendaciones:</b>
-        <div className="fm-pre">{data.recommendations}</div>
+      {/* La firma nunca queda sola en otra página. */}
+      <div className="doc-keep">
+        <div className="fm-box" style={{ marginTop: 6, minHeight: 44 }}>
+          <b>Recomendaciones:</b>
+          <div className="fm-pre">{data.recommendations}</div>
+        </div>
+        <DocFooter profile={profile} note="Evaluación clínica pre-operatoria. Válida con firma y sello del profesional." />
       </div>
-
-      <DocFooter profile={profile} note="Evaluación clínica pre-operatoria. Válida con firma y sello del profesional." />
     </div>
   );
 };
