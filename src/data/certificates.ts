@@ -5,7 +5,8 @@
  *  - La aptitud y el estado de las vacunas nunca vienen marcados: los elige el médico.
  *  - Una ficha sin antecedentes no dice que el paciente no los tenga: no se escribe nada.
  *  - Antecedentes y alergias se muestran al médico, pero solo se imprimen si él lo marca (secreto médico).
- *  - El diagnóstico va oculto hasta que el médico lo marca (decisión de Ariel, 02/01/2027). La constancia para el familiar nunca lo lleva.
+ *  - El diagnóstico sale solo como código CIE-10; la descripción se agrega si el médico lo elige (decisión de Ariel, 02/01/2027).
+ *    En Brasil no sale nada hasta elegirlo: el código también es diagnóstico y exige pedido del paciente (CFM 2.381/2024). La constancia para el familiar nunca lo lleva.
  *  - Los signos salen de lo medido por el médico en los últimos 30 días y, si no son del día, con su fecha. Lo anotado en casa no se usa.
  */
 import type { ConsultationRecord, Patient } from '../types/clinical';
@@ -97,7 +98,24 @@ const ISSUED = `Se expide a solicitud del interesado, para ser presentado ante {
 
 {{ciudad}}, {{fecha_larga}}.`;
 const DX_AUTH = 'El diagnóstico se incluye con autorización del paciente.';
-const AUTHORIZED: DocField = { id: 'autoriza', label: 'El paciente autoriza mostrar el diagnóstico', kind: 'check' };
+const DX_MODES = ['Solo código CIE-10', 'Código CIE-10 y descripción', 'No poner'];
+const DX_MODE: DocField = { id: 'modo_dx', label: 'Cómo sale el diagnóstico', kind: 'select', options: DX_MODES, initial: () => DX_MODES[getCountry() === 'BR' ? 2 : 0] };
+/** Códigos CIE-10 de un texto como «Asma (CIE-10 J45.9); J06.9 Resfrío», y lo que quedó sin código. */
+function dxCodes(text?: string): { codes: string[]; rest: string[] } {
+  const codes: string[] = [], rest: string[] = [];
+  for (const x of (text || '').split(/[;\n]/).map(y => y.trim()).filter(Boolean)) {
+    const m = /\(CIE-10 ([^)]+)\)/i.exec(x) || /^(?:CIE-10\s+)?([A-Z]\d{2}(?:\.?\d{1,2})?)(?=$|[\s\-–:,])/i.exec(x);
+    if (m) codes.push(m[1].toUpperCase()); else rest.push(x);
+  }
+  return { codes: [...new Set(codes)], rest };
+}
+/** El diagnóstico como va en la hoja, según lo que eligió el médico. Vacío si no va. */
+function dxShown(text: string | undefined, mode: string | undefined): string {
+  if (mode === DX_MODES[1]) return (text || '').trim();
+  const { codes } = dxCodes(text);
+  return mode === DX_MODES[0] && codes.length ? `${tr('CIE-10')} ${codes.join(', ')}` : '';
+}
+const dxAuth = (shown: string) => (shown && getCountry() === 'BR' ? tr(DX_AUTH) : '');
 const fromChart = (c: DocContext) => c.dx_ficha.split('\n').filter(Boolean);
 const visitKind: DocField = { id: 'atencion', label: 'Asistió a', kind: 'select', options: ['consulta médica', 'control médico', 'un estudio', 'un procedimiento', 'internación'] };
 const hours: DocField[] = [
@@ -244,7 +262,7 @@ El presente certificado deja constancia solo del estado actual y no es pronósti
     description: 'Certifica un diagnóstico, con su estado y tratamiento si hace falta.',
     fields: [
       { id: 'diagnostico', label: 'Diagnóstico', kind: 'textarea', initial: c => c.diagnostico, choices: fromChart },
-      AUTHORIZED,
+      DX_MODE,
       { id: 'desde_cuando', label: 'Desde cuándo (opcional)', kind: 'text', optional: true, placeholder: 'ej.: 2019' },
       { id: 'situacion', label: 'Estado', kind: 'select', options: ['(no poner)', 'en tratamiento y control', 'en estudio', 'en recuperación', 'estable'] },
       { id: 'con_med', label: 'Imprimir el tratamiento', kind: 'check' },
@@ -253,7 +271,7 @@ El presente certificado deja constancia solo del estado actual y no es pronósti
       destino,
     ],
     derive: v => ({
-      diagnostico: v.autoriza === 'si' ? v.diagnostico || '________' : '________', dx_aut: v.autoriza === 'si' ? tr(DX_AUTH) : '',
+      diagnostico: dxShown(v.diagnostico, v.modo_dx) || '________', dx_aut: dxAuth(dxShown(v.diagnostico, v.modo_dx)),
       situacion: !v.situacion || v.situacion.startsWith('(') ? '' : v.situacion, medicacion: v.con_med === 'si' ? v.medicacion || '' : '',
     }),
     body: `# CERTIFICADO MÉDICO
@@ -280,14 +298,14 @@ ${ISSUED}`,
     fields: [
       { id: 'tipo', label: 'El paciente', kind: 'select', options: ['(elegir)', 'Posee', 'No posee'] },
       { id: 'enfermedad', label: 'Enfermedad', kind: 'text', placeholder: 'ej.: enfermedad infectocontagiosa', choices: fromChart },
-      AUTHORIZED,
+      DX_MODE,
       { id: 'base', label: 'Según', kind: 'select', options: ['el examen clínico', 'el examen clínico y los estudios presentados', 'los datos de la historia clínica'] },
       { id: 'estudios_c', label: 'Estudios y fecha (opcional)', kind: 'textarea', optional: true, initial: c => c.estudios_hechos, placeholder: 'ej.: VDRL no reactivo, 02/01/2027' },
       destino,
     ],
     derive: v => {
-      const yes = v.tipo === 'Posee', show = !yes || v.autoriza === 'si';
-      return { posee: yes ? 'posee diagnóstico de' : v.tipo === 'No posee' ? 'no presenta evidencia de' : '________', enfermedad: (show && v.enfermedad) || '________', dx_aut: yes && show ? tr(DX_AUTH) : '' };
+      const yes = v.tipo === 'Posee', shown = yes ? dxShown(v.enfermedad, v.modo_dx) : (v.enfermedad || '').trim();
+      return { posee: yes ? 'posee diagnóstico de' : v.tipo === 'No posee' ? 'no presenta evidencia de' : '________', enfermedad: shown || '________', dx_aut: yes ? dxAuth(shown) : '' };
     },
     body: `# CONSTANCIA MÉDICA
 
@@ -324,13 +342,13 @@ ${ISSUED}`,
       { id: 'dias', label: 'Días de reposo', kind: 'number', half: true, initial: () => '2' },
       { id: 'desde', label: 'Desde', kind: 'date', half: true, initial: c => displayToIso(c.fecha) },
       { id: 'tipo', label: 'Tipo', kind: 'select', options: ['reposo', 'reposo absoluto', 'reposo relativo', 'reposo domiciliario'] },
-      { id: 'con_dx', label: 'Mostrar el diagnóstico (con permiso del paciente)', kind: 'check' },
-      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', showIf: 'con_dx', initial: c => c.diagnostico, choices: fromChart },
+      DX_MODE,
+      { id: 'diagnostico', label: 'Diagnóstico', kind: 'text', initial: c => c.diagnostico, choices: fromChart },
       { ...destino, optional: true, label: 'Para presentar ante (opcional)', initial: undefined, placeholder: 'ej.: su lugar de trabajo' },
     ],
     derive: v => {
-      const shown = v.con_dx === 'si' && !!v.diagnostico;
-      return { ...period(v), dx_texto: shown ? `, ${tr('con diagnóstico de')} ${v.diagnostico}` : '', dx_aut: shown && getCountry() === 'BR' ? tr(DX_AUTH) : '' };
+      const shown = dxShown(v.diagnostico, v.modo_dx);
+      return { ...period(v), dx_texto: shown ? `, ${tr('con diagnóstico')} ${shown}` : '', dx_aut: dxAuth(shown) };
     },
     body: `# CERTIFICADO MÉDICO
 
@@ -381,7 +399,9 @@ export function certificateWarnings(t: DocTemplate, v: Record<string, string>, c
   if (verdict !== undefined && (!verdict || verdict.startsWith('('))) out.push('Falta elegir la conclusión.');
   if (/con observaciones$/.test(verdict || '') && !has(v.observaciones)) out.push('Eligió «con observaciones»: escriba cuáles.');
   if (v.apto_para === 'otro uso' && !has(v.otro_uso)) out.push('Falta escribir para qué es el certificado.');
-  if (t.fields.includes(AUTHORIZED) && v.autoriza !== 'si' && v.tipo !== 'No posee') out.push('El diagnóstico queda en blanco hasta que marque que el paciente autoriza.');
+  const dxField = t.id === 'posee' ? (v.tipo === 'Posee' ? v.enfermedad : '') : t.fields.includes(DX_MODE) ? v.diagnostico : '';
+  if (v.modo_dx === DX_MODES[0] && has(dxField) && dxCodes(dxField).rest.length) out.push(`Sin código CIE-10, no sale en la hoja: ${dxCodes(dxField).rest.join('; ')}`);
+  if (t.id === 'enfermedad' && !dxShown(v.diagnostico, v.modo_dx)) out.push('El diagnóstico queda en blanco en la hoja.');
   if (t.id === 'posee' && v.tipo === 'No posee') {
     const word = plain(v.enfermedad).replace(/\(.*/, '').trim();
     const found = word.length > 3 ? fromChart(c).filter(x => plain(x).includes(word)) : [];

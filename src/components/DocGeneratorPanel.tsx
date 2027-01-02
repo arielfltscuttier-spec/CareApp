@@ -87,7 +87,7 @@ export const DocGeneratorPanel: React.FC<Props> = p => {
                 : <input type={f.kind === 'number' ? 'number' : f.kind} className={inputCls} value={p.values[f.id] || ''} placeholder={f.placeholder} onChange={e => p.onValue(f.id, e.target.value)} />}
             </>
           )}
-          {f.choices?.(p.ctx).length ? (
+          {f.choices?.(p.ctx).some(x => !(p.values[f.id] || '').includes(x)) ? (
             <span className="flex flex-wrap gap-1 mt-1.5" data-testid="de-la-ficha">
               <span className="w-full text-[11px] text-slate-500">De la ficha: toque para agregar</span>
               {f.choices(p.ctx).filter(x => !(p.values[f.id] || '').includes(x)).map(x => (

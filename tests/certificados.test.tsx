@@ -84,10 +84,20 @@ describe('hojas', () => {
 
 describe('diagnóstico y constancias', () => {
   const p = P({ history: [visit('10/02/2027', { diagnoses: [{ code: 'J18', name: 'Neumonía' }] })], structuredAntecedents: [asma] });
-  it('el diagnóstico sale oculto y aparece solo al marcarlo', () => {
-    for (const id of ['reposo', 'enfermedad', 'constancia', 'acompanamiento']) expect(make(id, p).text).not.toMatch(/Neumonía|J18|Asma/);
-    expect(make('reposo', p, { con_dx: 'si' }).text).toMatch(/con diagnóstico de Neumonía/);
-    const e = make('enfermedad', p, { autoriza: 'si' }); expect(e.text).not.toMatch(/Estado actual/); expect(e.text).toMatch(/Neumonía[\s\S]*autorización del paciente/); expect(make('enfermedad', p).w).toMatch(/paciente autoriza/);
+  const full = { modo_dx: 'Código CIE-10 y descripción' };
+  it('sale solo el código CIE-10; la descripción, si se elige; y se puede no poner', () => {
+    for (const id of ['constancia', 'acompanamiento']) expect(make(id, p).text).not.toMatch(/Neumonía|J18|Asma/);
+    for (const id of ['reposo', 'enfermedad']) {
+      expect(make(id, p).text).toMatch(/CIE-10 J18/); expect(make(id, p).text).not.toMatch(/Neumonía|Asma/);
+      expect(make(id, p, full).text).toMatch(/Neumonía \(CIE-10 J18\)/);
+      expect(make(id, p, { modo_dx: 'No poner' }).text).not.toMatch(/Neumonía|J18/);
+    }
+    expect(make('enfermedad', p).text).not.toMatch(/Estado actual|autorización/);
+  });
+  it('varios diagnósticos, y el que no tiene código se avisa', () => {
+    const r = make('reposo', p, { diagnostico: 'Asma (CIE-10 J45.9); J06.9 Resfrío; Lumbalgia' });
+    expect(r.text).toMatch(/con diagnóstico CIE-10 J45\.9, J06\.9\./); expect(r.w).toMatch(/no sale en la hoja: Lumbalgia/);
+    expect(make('reposo', p, { diagnostico: 'Lumbalgia' }).text).not.toMatch(/con diagnóstico|Lumbalgia/);
   });
   it('reposo: el primer día cuenta, también al pasar de mes', () => {
     expect(make('reposo', p, { dias: '3', desde: '2027-02-27' }).text).toMatch(/3 \(tres\) días\*\*, desde el 27\/02\/2027 hasta el 01\/03\/2027/);
@@ -98,7 +108,7 @@ describe('diagnóstico y constancias', () => {
     const n = make('posee', p, { tipo: 'No posee', enfermedad: 'asma' });
     expect(n.text).toMatch(/no presenta evidencia de \*\*asma/); expect(n.w).toMatch(/La ficha dice lo contrario: Asma/); expect(n.w).toMatch(/estudio/);
     expect(make('posee', p).text).toMatch(/a la fecha ________/);
-    expect(make('posee', p, { tipo: 'Posee', enfermedad: 'Asma' }).text).not.toMatch(/Asma/);
+    expect(make('posee', p, { tipo: 'Posee', enfermedad: 'Asma (CIE-10 J45.9)' }).text).toMatch(/posee diagnóstico de \*\*CIE-10 J45\.9\*\*/);
   });
   it('acompañamiento: datos del familiar y días solo si se marcan', () => {
     const f = { familiar: 'María Inventada', fam_ci: '999', vinculo: 'madre', hora_desde: '08:00', hora_hasta: '09:30' };
@@ -114,13 +124,14 @@ it('en portugués no queda ningún renglón en español, y en Brasil el reposo c
   vi.stubGlobal('NodeFilter', {}); vi.stubGlobal('Node', {}); vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
   await setLocale({ lang: 'pt', country: 'BR' });
   const p = P({ history: [visit('01/02/2027'), visit('10/02/2027', { vitals: {}, diagnoses: [{ code: 'J18', name: 'X' }] })], structuredAntecedents: [asma], allergies: 'Z' });
-  const all = { con_signos: 'si', con_ant: 'si', con_dx: 'si', autoriza: 'si', con_med: 'si', con_dias: 'si', dias: '2', aptitud: 'Apto con observaciones', estado: 'Buen estado de salud, con observaciones', tipo: 'Posee', situacion: 'en estudio', vacunas: 'no presenta carnet',
+  const all = { con_signos: 'si', con_ant: 'si', modo_dx: 'Código CIE-10 y descripción', con_med: 'si', con_dias: 'si', dias: '2', aptitud: 'Apto con observaciones', estado: 'Buen estado de salud, con observaciones', tipo: 'Posee', situacion: 'en estudio', vacunas: 'no presenta carnet',
     observaciones: 'Z', validez: 'Z', grado: 'Z', institucion: 'Z', agudeza: 'Z', recomendaciones: 'Z', desde_cuando: 'Z', medicacion: 'Z', estudios_c: 'Z', acompanante: 'Z', examen_c: 'Z', enfermedad: 'Z', destino: 'quien corresponda' };
   for (const t of BUILTIN_TEMPLATES.filter(x => x.group === 'certificado')) {
     const { text, h } = make(t.id, p, t.id === 'reposo' ? { ...all, tipo: 'reposo' } : all);
     expect(text.replace(/^.*\|.*$/gm, '') + (/<table[\s\S]*<\/table>/.exec(h)?.[0] || '').replace(/<[^>]+>/g, ' '), t.id).not.toMatch(/\b(el|los|las|y|años|días|según|con|fue|examen|salud|una|del|hasta|constancia|certificado|talla|desde el)\b/i);
   }
-  expect(make('reposo', p, { con_dx: 'si' }).text).toMatch(/autorização do paciente/);
+  expect(make('reposo', p).text).not.toMatch(/J18|autorização/);
+  expect(make('reposo', p, { modo_dx: 'Solo código CIE-10' }).text).toMatch(/CID-10 J18[\s\S]*autorização do paciente/);
   await setLocale({ lang: 'es', country: 'PY' });
   vi.unstubAllGlobals();
 });
