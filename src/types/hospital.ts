@@ -53,6 +53,13 @@ export interface VitalOrigin {
   copiedFrom?: string; // la evolución repite sin cambios los signos de ese día: conviene confirmar que se midieron
 }
 
+/** Respuestas para STOP-Bang y Caprini. Sin respuesta = falta preguntar. */
+export interface RiskAnswers {
+  snore?: boolean; tired?: boolean; observed?: boolean; neck?: boolean;
+  familyVte?: boolean; hormones?: boolean; fracture?: boolean; iccMonth?: boolean;
+  stroke?: '<1' | '1-3' | '>3'; // meses desde el último ACV o AIT
+}
+
 export interface PreopEvaluation {
   id: number | string;
   date: string; // dd/mm/aaaa
@@ -79,6 +86,9 @@ export interface PreopEvaluation {
   medsAsk?: string[];  // recetas anteriores: preguntar si los sigue tomando
   vitals?: PreopVitals;          // signos vitales
   vitalsOrigin?: Partial<Record<keyof PreopVitals, VitalOrigin>>; // fecha y lugar de cada uno (las evaluaciones viejas no lo traen)
+  asaE?: boolean;      // cirugía de urgencia: agrega la letra E al ASA
+  stopBangRisk?: 'bajo' | 'intermedio' | 'alto' | ''; // nivel que corresponde al puntaje escrito
+  riskAnswers?: RiskAnswers; // preguntas que la ficha no contesta
   highRiskSurgery?: boolean;     // cirugía de alto riesgo (para el índice de Lee)
   origin?: 'consulta' | 'internacion' | 'ficha'; // desde qué pantalla se hizo
   admissionId?: number | string; // internación en la que se hizo

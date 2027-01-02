@@ -4,7 +4,7 @@ import { FileSpreadsheet, X, Download, Building2 } from 'lucide-react';
 import type { Patient } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
 import type { OccupationalEvaluation } from '../types/occupational';
-import { safeFileName, todayStr } from '../utils/format';
+import { isoToDisplay, safeFileName, todayStr } from '../utils/format';
 
 export interface CompanyReportRow {
   nombre: string;
@@ -42,7 +42,7 @@ export function buildCompanyRows(patients: Patient[], key: string, includeDrafts
     const ev = done || (includeDrafts ? evs[0] : undefined);
     if (!ev) return;
     const res = ev.aptitude
-      ? (ev.aptitude === 'APTO CON RESTRICCIONES' && ev.restrictionsDetail?.trim() ? `${ev.aptitude}: ${ev.restrictionsDetail.trim()}` : ev.aptitude)
+      ? [`${ev.aptitude}${ev.reviewDate ? ` (${isoToDisplay(ev.reviewDate)})` : ''}`, ev.restrictionsDetail?.trim()].filter(Boolean).join(': ')
       : 'PENDIENTE (sin dictamen)';
     rows.push({
       nombre: p.fullName, ci: p.id, edad: patientAgeLabel(p), resolucion: res,
@@ -62,14 +62,15 @@ export const CompanyReportModal: React.FC<{
   const companies = useMemo(() => listCompanies(patients), [patients]);
   const [key, setKey] = useState('');
   const [includeDrafts, setIncludeDrafts] = useState(false);
+  const [forWorker, setForWorker] = useState(false); // estas recomendaciones nombran enfermedades: no van a la empresa salvo que el médico lo pida
   const rows = useMemo(() => (key ? buildCompanyRows(patients, key, includeDrafts) : []), [patients, key, includeDrafts]);
   const company = companies.find(c => c.key === key);
   if (!isOpen) return null;
 
   const download = () => {
     if (!company || !rows.length) return notify('No hay trabajadores evaluados para exportar.', 'error');
-    const header = ['N°', 'Nombre', 'N° de cédula', 'Edad', 'Resolución de la evaluación', 'Recomendaciones para la empresa', 'Recomendaciones para el trabajador'];
-    const aoa = [header, ...rows.map((r, i) => [i + 1, r.nombre, r.ci, r.edad ? Number(r.edad) || r.edad : '', r.resolucion, r.recEmpresa, r.recTrabajador])];
+    const header = ['N°', 'Nombre', 'N° de cédula', 'Edad', 'Resolución de la evaluación', 'Recomendaciones para la empresa', ...(forWorker ? ['Recomendaciones para el trabajador'] : [])];
+    const aoa = [header, ...rows.map((r, i) => [i + 1, r.nombre, r.ci, r.edad ? Number(r.edad) || r.edad : '', r.resolucion, r.recEmpresa, ...(forWorker ? [r.recTrabajador] : [])])];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     (ws as any)['!cols'] = [{ wch: 5 }, { wch: 34 }, { wch: 15 }, { wch: 7 }, { wch: 34 }, { wch: 55 }, { wch: 55 }];
     const wb = XLSX.utils.book_new();
@@ -102,19 +103,25 @@ export const CompanyReportModal: React.FC<{
             </label>
           )}
           {company && (
+            <label className="flex items-start gap-2 text-xs text-slate-700">
+              <input type="checkbox" className="mt-0.5" checked={forWorker} onChange={e => setForWorker(e.target.checked)} />
+              <span>Incluir las recomendaciones para el trabajador. Nombran enfermedades: no envíe ese archivo a la empresa.</span>
+            </label>
+          )}
+          {company && (
             <div className="border border-slate-200 rounded-lg overflow-auto max-h-[45vh]">
               <table className="w-full text-xs">
                 <thead className="bg-slate-100 sticky top-0"><tr className="text-left">
-                  <th className="p-2">#</th><th className="p-2">Nombre</th><th className="p-2">C.I.</th><th className="p-2">Edad</th><th className="p-2">Resolución</th><th className="p-2">Rec. empresa</th><th className="p-2">Rec. trabajador</th>
+                  <th className="p-2">#</th><th className="p-2">Nombre</th><th className="p-2">C.I.</th><th className="p-2">Edad</th><th className="p-2">Resolución</th><th className="p-2">Rec. empresa</th>{forWorker && <th className="p-2">Rec. trabajador</th>}
                 </tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={r.ci} className={`border-t align-top ${r.pendiente ? 'bg-amber-50' : ''}`}>
                       <td className="p-2">{i + 1}</td><td className="p-2 font-semibold">{r.nombre}</td><td className="p-2">{r.ci}</td><td className="p-2">{r.edad}</td>
-                      <td className="p-2 font-bold">{r.resolucion}</td><td className="p-2">{r.recEmpresa}</td><td className="p-2">{r.recTrabajador}</td>
+                      <td className="p-2 font-bold">{r.resolucion}</td><td className="p-2">{r.recEmpresa}</td>{forWorker && <td className="p-2">{r.recTrabajador}</td>}
                     </tr>
                   ))}
-                  {rows.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-slate-500">Sin trabajadores con dictamen para esta empresa.</td></tr>}
+                  {rows.length === 0 && <tr><td colSpan={forWorker ? 7 : 6} className="p-4 text-center text-slate-500">Sin trabajadores con dictamen para esta empresa.</td></tr>}
                 </tbody>
               </table>
             </div>

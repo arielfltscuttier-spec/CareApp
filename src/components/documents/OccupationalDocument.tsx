@@ -9,7 +9,12 @@ import { genderLabel, isoToDisplay } from '../../utils/format';
 
 const dash = (s: string | undefined | null, empty = 'No registrado') => (s && String(s).trim() ? s : empty);
 const NOT_DONE = 'No realizado / no aportado';
-const aptClassOf = (ev: OccupationalEvaluation) => (ev.aptitude === 'APTO' ? 'apto' : ev.aptitude === 'APTO CON RESTRICCIONES' ? 'restr' : ev.aptitude === 'NO APTO' ? 'noapto' : 'pend');
+const aptClassOf = (ev: OccupationalEvaluation) => (ev.aptitude === 'APTO' ? 'apto' : ev.aptitude === 'APTO CON RESTRICCIONES' || ev.aptitude === 'PENDIENTE DE REEVALUACIÓN' ? 'restr' : ev.aptitude === 'NO APTO' ? 'noapto' : 'pend');
+
+/** Fecha en que se vuelve a evaluar («pendiente de reevaluación»). */
+const ReviewLine: React.FC<{ ev: OccupationalEvaluation }> = ({ ev }) => (ev.aptitude === 'PENDIENTE DE REEVALUACIÓN' && ev.reviewDate ? <div style={{ marginBottom: 6 }}><b>Fecha de la reevaluación:</b> {isoToDisplay(ev.reviewDate)}</div> : null);
+/** El certificado completo lleva diagnósticos: la empresa recibe solo su copia. */
+const PrivateNote = () => <p className="doc-small" style={{ fontWeight: 700, border: '1px solid #111', padding: '3px 6px', margin: '0 0 6px' }}>Contiene datos médicos. Para el trabajador y el médico; no entregar al empleador.</p>;
 
 /** Certificado de evaluación médica laboral: 2 hojas A4. */
 export const OccupationalDocument: React.FC<{
@@ -32,6 +37,7 @@ export const OccupationalDocument: React.FC<{
           <DocHeader profile={profile} tag="Certificado de aptitud laboral" date={ev.date} sub={ev.examType} />
           {profile.legalHeader ? <p className="doc-small" style={{ fontWeight: 700, textTransform: 'uppercase', margin: '-4px 0 6px' }}>{profile.legalHeader}</p> : null}
 
+          <PrivateNote />
           <div className="oc-block">
             <div className="oc-title">1. Datos de filiación del trabajador y de la empresa</div>
             <div className="oc-grid3">
@@ -68,8 +74,8 @@ export const OccupationalDocument: React.FC<{
               </div>
               <div><b>Medicación habitual:</b> {dash(ev.antecedents.regularMedication, 'Ninguna')}</div>
               <div><b>Cirugías / traumatismos:</b> {dash(ev.antecedents.surgicalTrauma, 'Sin antecedentes')}</div>
-              <div><b>Accidentes laborales previos:</b> {dash(ev.antecedents.declaredWorkAccidents, 'Ninguno declarado')}</div>
-              <div><b>Enfermedades profesionales previas:</b> {dash(ev.antecedents.declaredOccupationalDiseases, 'Ninguna declarada')}</div>
+              <div><b>Accidentes de trabajo:</b> {dash(ev.antecedents.declaredWorkAccidents, 'Ninguno declarado')}</div>
+              <div><b>Enfermedades profesionales:</b> {dash(ev.antecedents.declaredOccupationalDiseases, 'Ninguna declarada')}</div>
               <div><b>Alergias:</b> {patient.allergies || 'No registradas'}</div>
             </div>
           </div>
@@ -115,6 +121,7 @@ export const OccupationalDocument: React.FC<{
         <div className="doc-body">
           <DocHeader profile={profile} tag="Certificado laboral (hoja 2)" date={ev.date} sub={`Trabajador: ${patient.fullName} (C.I. N° ${patient.id}) • Empresa: ${dash(ev.companyName, 'S/D')}`} />
 
+          <PrivateNote />
           <div className="oc-block">
             <div className="oc-title">4. Estudios auxiliares y paraclínicos</div>
             <div className="oc-grid2">
@@ -142,9 +149,10 @@ export const OccupationalDocument: React.FC<{
               <b style={{ textTransform: 'uppercase', fontSize: '9.5pt' }}>5. Conclusión y dictamen de aptitud médico-laboral</b>
               <span className={`oc-badge ${aptClass}`}>{ev.aptitude ? `Dictamen: ${ev.aptitude}` : 'Sin dictamen'}</span>
             </div>
+            <ReviewLine ev={ev} />
             {ev.restrictionsDetail ? (
               <div style={{ border: '1px solid #111', padding: 5, marginBottom: 6, background: '#fff' }}>
-                <b>Restricciones / limitaciones (temporales o permanentes):</b>
+                <b>Restricciones:</b>
                 <div style={{ whiteSpace: 'pre-line' }}>{ev.restrictionsDetail}</div>
               </div>
             ) : null}
@@ -238,6 +246,7 @@ export const OccupationalEmployerCopy: React.FC<{ patient: Patient; evaluation: 
           <b style={{ textTransform: 'uppercase', fontSize: '9.5pt' }}>Dictamen de aptitud médico-laboral</b>
           <span className={`oc-badge ${aptClassOf(ev)}`}>{ev.aptitude || 'Sin dictamen'}</span>
         </div>
+        <ReviewLine ev={ev} />
         {ev.restrictionsDetail ? (
           <div style={{ border: '1px solid #111', padding: 5, marginBottom: 6, background: '#fff' }}>
             <b>Restricciones / limitaciones para el puesto:</b>
@@ -289,6 +298,7 @@ export const OccupationalWorkerSheet: React.FC<{ patient: Patient; evaluation: O
             <b style={{ textTransform: 'uppercase', fontSize: '9.5pt' }}>Dictamen</b>
             <span className={`oc-badge ${aptClassOf(ev)}`}>{ev.aptitude || 'Sin dictamen'}</span>
           </div>
+          <ReviewLine ev={ev} />
           {ev.restrictionsDetail ? <div style={{ whiteSpace: 'pre-line', marginBottom: 6 }}><b>Restricciones:</b> {ev.restrictionsDetail}</div> : null}
           <b>Lo que usted tiene que hacer:</b>
           <div style={{ whiteSpace: 'pre-line', fontSize: '10.5pt' }}>{dash(ev.workerRecommendations, 'Mantener hábitos saludables y su control médico anual.')}</div>

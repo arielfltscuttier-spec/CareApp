@@ -6,7 +6,7 @@
  * Nunca pisa lo que el médico ya escribió.
  */
 import type { Patient } from '../types/clinical';
-import type { AptitudeStatus, OccupationalAntecedents, OccupationalPhysicalExam, OccupationalRiskFactors, OccupationalStudies } from '../types/occupational';
+import type { AptitudeStatus, JobTasks, OccupationalAntecedents, OccupationalPhysicalExam, OccupationalRiskFactors, OccupationalStudies } from '../types/occupational';
 import { collectVitalColumns, displayToIso, shortDate } from './labs';
 import { bmi as calcBmi, num } from './baseline';
 import { SURGERY_TEXT, antStatus, classify, isStanding } from './problemStatus';
@@ -222,10 +222,11 @@ export function autofillOccupational(
 // Sugerencia de dictamen y recomendaciones (el médico decide)
 // ---------------------------------------------------------------
 export interface AptitudeHint {
-  aptitude: AptitudeStatus;
+  /** '' = faltan las tareas del puesto: no se sugiere APTO sin saberlas. */
+  aptitude: AptitudeStatus | '';
   /** Por qué se sugiere. */
   why: string[];
-  /** Restricciones sugeridas (van en el certificado y en la copia del empleador). */
+  /** Restricciones sugeridas: solo la tarea, SIN el motivo (salen en la copia del empleador). */
   restrictions: string[];
   /** Para el empleador: solo lo funcional, SIN diagnósticos (secreto médico). */
   employer: string[];
@@ -238,7 +239,7 @@ export interface AptitudeHint {
 export interface AptitudeInput {
   patient: Patient;
   date: string;
-  jobPosition: string;
+  jobTasks: JobTasks;
   riskFactors: OccupationalRiskFactors;
   antecedents: OccupationalAntecedents;
   vitals: { bp_systolic: string; bp_diastolic: string; pulse: string; weight: string; height: string };
@@ -250,14 +251,24 @@ const has = (list: string[], re: RegExp) => list.some(x => re.test(x));
 /** Snellen 20/x → x (más alto = peor). */
 const snellen = (s: string) => { const m = /20\s*\/\s*(\d{2,3})/.exec(s || ''); return m ? Number(m[1]) : null; };
 
+// Textos funcionales (L1, aprobado el 02/01/2027): no nombran ni dejan adivinar la enfermedad.
+const NO_HEIGHT_EFFORT = 'No trabajar en altura ni hacer esfuerzo físico intenso.';
+const NO_HEIGHT_MACHINES = 'No trabajar en altura ni manejar vehículos o máquinas peligrosas.';
+
+/** Reglas aprobadas por el médico responsable el 02/01/2027 (L1 a L8). No cambiar sin su aprobación. */
 export function suggestAptitude(i: AptitudeInput): AptitudeHint {
-  const dx = [...i.antecedents.basePathologies, i.antecedents.declaredOccupationalDiseases, i.physicalExam.hallazgosPatologicos || ''].filter(Boolean);
+  // Una enfermedad profesional descartada no cuenta.
+  const workDx = i.antecedents.diseases ? i.antecedents.diseases.filter(d => d.state !== 'descartada').map(d => d.disease) : [i.antecedents.declaredOccupationalDiseases];
+  const dx = [...i.antecedents.basePathologies, ...workDx, i.physicalExam.hallazgosPatologicos || ''].filter(Boolean);
   const r = i.riskFactors;
-  const job = normTxt(`${i.jobPosition} ${r.observacionesRiesgo || ''}`);
-  const heights = /altura|andamio|techo|electric|linier|torre/.test(job);
-  const driving = /chofer|conduct|manejo|operador|montacarga|maquinari|grua|camion/.test(job);
+  // Las tareas se preguntan: el nombre del puesto no alcanza.
+  const t = i.jobTasks || {};
+  const heights = t.altura === true, driving = t.vehiculos === true || t.maquinas === true;
+  const unasked = (['altura', 'vehiculos', 'maquinas', 'nocturno'] as const).some(k => typeof t[k] !== 'boolean');
+  const reasons: string[] = []; // motivo de cada restricción: solo para la hoja del trabajador
+  const restrict = (text: string, reason: string) => { restrictions.push(text); reasons.push(reason); };
   const why: string[] = [], restrictions: string[] = [], employer: string[] = [], worker: string[] = [], missing: string[] = [];
-  let level = 0; // 0 apto · 1 con restricciones · 2 no apto (temporal)
+  let level = 0; // 0 apto · 1 con restricciones · 2 pendiente de reevaluación
   const up = (n: number) => { level = Math.max(level, n); };
 
   // ----- Presión arterial -----
@@ -266,10 +277,9 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
   else if (pas >= 180 || pad >= 110) {
     up(2); why.push(`PA ${pas}/${pad} mmHg (muy alta)`);
     worker.push('Presión arterial muy alta: consultar a su médico en las próximas 24-48 horas para ajustar el tratamiento.');
-    employer.push('Apto diferido: reevaluar cuando el trabajador presente control médico.');
   } else if (pas >= 160 || pad >= 100) {
     up(1); why.push(`PA ${pas}/${pad} mmHg`);
-    restrictions.push('Sin trabajo en altura ni esfuerzo físico intenso hasta control de la presión arterial.');
+    restrict(NO_HEIGHT_EFFORT, 'presión arterial alta');
     worker.push('Presión alta: control con su médico, menos sal, actividad física y tomar la medicación todos los días.');
   } else if (pas >= 140 || pad >= 90) {
     why.push(`PA ${pas}/${pad} mmHg (elevada)`);
@@ -285,7 +295,7 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
   if (b === null) missing.push('peso y talla');
   else if (b >= 40) {
     up(r.ergonomicos || heights ? 1 : 0); why.push(`IMC ${b.toFixed(1)}`);
-    if (r.ergonomicos || heights) restrictions.push('Evitar trabajo en altura y tareas de esfuerzo físico intenso.');
+    if (r.ergonomicos || heights) restrict(NO_HEIGHT_EFFORT, 'peso');
     worker.push('Obesidad: plan de alimentación y actividad física con seguimiento médico.');
   } else if (b >= 30) {
     why.push(`IMC ${b.toFixed(1)}`);
@@ -297,38 +307,37 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
     const insulin = /insulin/i.test(i.antecedents.regularMedication);
     why.push(insulin ? 'diabetes con insulina' : 'diabetes');
     worker.push('Diabetes: tomar la medicación, comer en horario y llevar control de glucemia; control médico cada 3 meses.');
-    employer.push('Permitir pausas breves para alimentación y medicación.');
-    if (insulin && (heights || driving)) { up(1); restrictions.push('Evitar trabajo en altura y manejo de vehículos o máquinas hasta comprobar buen control (riesgo de baja de azúcar).'); }
+    employer.push('Permitir pausas breves durante la jornada.');
+    if (insulin && (heights || driving)) { up(1); restrict(NO_HEIGHT_MACHINES, 'riesgo de baja de azúcar por la insulina'); }
   }
   if (has(dx, /hernia discal|lumbalg|lumbociat|M5[1-4]|escoliosis|espondil/i)) {
-    if (r.ergonomicos) { up(1); restrictions.push('No levantar ni cargar más de 15 kg en forma repetida; alternar posiciones y hacer pausas activas.'); }
+    if (r.ergonomicos) { up(1); restrict('No levantar ni cargar más de 15 kg en forma repetida; alternar posiciones y hacer pausas activas.', 'columna'); }
     why.push('problema de columna');
     worker.push('Columna: ejercicios de fortalecimiento, cuidar la postura y la forma de levantar peso.');
   }
   if (has(dx, /asma|epoc|J4[4-5]|bronquit/i)) {
     why.push('enfermedad respiratoria');
-    if (r.quimicos) { up(1); restrictions.push('Uso obligatorio de protección respiratoria; evitar exposición a polvos, humos y vapores irritantes.'); }
+    if (r.quimicos) { up(1); restrict('Usar protección respiratoria y no exponerse a polvos, humos ni vapores.', 'enfermedad respiratoria'); }
     worker.push('Respiratorio: llevar siempre su inhalador y control con su médico.');
     if (!clean(i.studies.espirometria)) missing.push('espirometría');
   }
   if (has(dx, /epileps|convuls|G40/i)) {
     why.push('epilepsia');
-    if (heights || driving) { up(1); restrictions.push('No trabajar en altura ni manejar vehículos o máquinas peligrosas.'); }
+    if (heights || driving) { up(1); restrict(NO_HEIGHT_MACHINES, 'epilepsia'); }
     worker.push('Epilepsia: no suspender la medicación y dormir bien.');
   }
   if (has(dx, /cardiopat|infarto|insuficiencia card|arritm|fibrilaci|I2[0-5]|I4[89]|I50/i)) {
     why.push('enfermedad del corazón');
-    if (heights || r.ergonomicos) { up(1); restrictions.push('Evitar esfuerzo físico intenso y trabajo en altura según evaluación cardiológica.'); }
+    if (heights || r.ergonomicos) { up(1); restrict(NO_HEIGHT_EFFORT, 'enfermedad del corazón'); }
     worker.push('Corazón: control con cardiología y tomar la medicación indicada.');
   }
   if (has(dx, /hipoacus|sordera|H9[01]/i) || /hipoacus|descenso|trauma ac[uú]stic|anormal/i.test(i.studies.audiometria || '')) {
     why.push('pérdida de audición');
-    if (r.fisicos) employer.push('Uso obligatorio de protector auditivo y audiometría de control cada año.');
     worker.push('Audición: usar siempre el protector auditivo en el trabajo.');
   }
   if (has(dx, /embaraz|Z3[3-4]|O\d{2}/i)) {
     why.push('embarazo');
-    if (r.quimicos || r.biologicos || r.fisicos || r.ergonomicos) { up(1); restrictions.push('Evitar exposición a sustancias químicas, radiación, cargas pesadas y turnos nocturnos durante el embarazo.'); }
+    if (r.quimicos || r.biologicos || r.fisicos || r.ergonomicos || t.nocturno) { up(1); restrict('No exponerse a sustancias químicas, radiación ni cargas pesadas, y no hacer turnos nocturnos.', 'embarazo'); }
   }
 
   // ----- Visión -----
@@ -338,7 +347,7 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
     why.push(`agudeza visual ${i.physicalExam.agudezaVisualOD || '-'} / ${i.physicalExam.agudezaVisualOI || '-'}`);
     if (driving) up(1);
     worker.push('Visión disminuida: consulta con oftalmología para anteojos.');
-    if (driving) restrictions.push('No manejar vehículos ni máquinas hasta corregir la visión.');
+    if (driving) restrict('No manejar vehículos ni máquinas.', 'visión disminuida');
   }
   if (i.physicalExam.conLentes) employer.push('Debe usar sus lentes correctores durante la tarea.');
 
@@ -353,7 +362,7 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
   if ((ldl !== null && ldl >= 160) || (tg !== null && tg >= 200)) worker.push('Colesterol o triglicéridos altos: dieta baja en grasas y azúcares, actividad física y control médico.');
   if (hb !== null && hb < (i.patient.gender === 'F' ? 12 : 13)) { why.push(`hemoglobina ${hb}`); worker.push('Anemia: consultar a su médico para estudiarla y tratarla.'); }
   const ecg = judgeStudy(i.studies.ecgResultado || '');
-  if (ecg === true) { why.push('ECG alterado'); up(1); worker.push('Electrocardiograma con alteraciones: evaluación con cardiología.'); missing.push('informe de cardiología'); }
+  if (ecg === true) { why.push('ECG alterado'); up(2); worker.push('Electrocardiograma con alteraciones: evaluación con cardiología.'); missing.push('evaluación de cardiología'); }
   const rx = judgeStudy(i.studies.rxTorax || '');
   if (rx === true) { why.push('imagen alterada'); worker.push('Estudio de imágenes con hallazgos: control con su médico.'); }
   if (!clean(i.studies.hemograma) && !clean(i.studies.quimica)) missing.push('laboratorio de rutina');
@@ -365,9 +374,12 @@ export function suggestAptitude(i: AptitudeInput): AptitudeHint {
   if (r.ergonomicos) employer.push('Capacitar en levantamiento de cargas y permitir pausas activas.');
   if (r.psicosociales) employer.push('Evitar turnos rotativos seguidos y respetar el descanso entre turnos.');
 
-  if (!employer.length && level === 0) employer.push('Sin restricciones para el puesto. Control médico laboral anual.');
+  if (unasked) missing.unshift('tareas del puesto (altura, vehículos, máquinas, trabajo nocturno)');
+  if (reasons.length) worker.push(`Motivo de sus restricciones: ${[...new Set(reasons)].join(', ')}.`);
+  if (level === 2) employer.unshift('Reevaluar la aptitud en la fecha indicada.');
+  if (!employer.length && level === 0 && !unasked) employer.push('Sin restricciones para el puesto. Control médico laboral anual.');
   if (!worker.length) worker.push('Mantener hábitos saludables y realizar su control médico anual.');
-  const aptitude: AptitudeStatus = level === 2 ? 'NO APTO' : level === 1 ? 'APTO CON RESTRICCIONES' : 'APTO';
+  const aptitude: AptitudeHint['aptitude'] = level === 2 ? 'PENDIENTE DE REEVALUACIÓN' : unasked ? '' : level === 1 ? 'APTO CON RESTRICCIONES' : 'APTO';
   if (!why.length) why.push('examen y estudios sin hallazgos que limiten el puesto');
   return { aptitude, why, restrictions: [...new Set(restrictions)], employer: [...new Set(employer)], worker: [...new Set(worker)], missing: [...new Set(missing)] };
 }

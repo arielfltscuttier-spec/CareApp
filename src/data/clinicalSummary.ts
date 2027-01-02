@@ -112,7 +112,7 @@ export function clinicalSummary(p: Patient, consult?: PlanConsult | null): strin
   const last = <T extends { date: string }>(l?: T[]) => [...(l || [])].sort((a, b) => dmyToIso(b.date).localeCompare(dmyToIso(a.date)))[0];
   const pre = last(p.preopEvaluations), occ = last((p.occupationalHistory || []).filter(e => e.status !== 'draft'));
   const other: string[] = [];
-  if (pre) other.push(`${tr('Evaluación preoperatoria')} (${pre.date})${s(pre.procedure) ? `, ${tr('cirugía propuesta')}: ${low(end(s(pre.procedure)))}` : ''}${[pre.asa && `ASA ${pre.asa}`, pre.rcri && `Lee ${pre.rcri}`].filter(Boolean).map(x => `; ${x}`).join('')}.`);
+  if (pre) other.push(`${tr('Evaluación preoperatoria')} (${pre.date})${s(pre.procedure) ? `, ${tr('cirugía propuesta')}: ${low(end(s(pre.procedure)))}` : ''}${[pre.asa && `ASA ${pre.asa}${pre.asaE ? ' E' : ''}`, pre.rcri && `Lee ${pre.rcri}`].filter(Boolean).map(x => `; ${x}`).join('')}.`);
   if (occ?.aptitude) other.push(`${tr('Evaluación médica laboral')} (${occ.date}): ${tr(occ.aptitude).toLowerCase()}.`);
   if (other.length) out.push(other.join(' '));
 

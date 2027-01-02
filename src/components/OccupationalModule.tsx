@@ -9,11 +9,11 @@ import {
 import { Patient, calculateAgeFromBirthDate, patientAgeLabel } from '../types/clinical';
 import { useDoctor } from '../config/doctor';
 import { todayWorkplace } from '../config/practice';
-import { todayStr } from '../utils/format';
+import { isoToDisplay, todayStr } from '../utils/format';
 import { 
   OccupationalEvaluation, ExamType, AptitudeStatus, 
   OccupationalRiskFactors, OccupationalAntecedents, 
-  OccupationalPhysicalExam, OccupationalStudies, CompanyPreset
+  OccupationalPhysicalExam, OccupationalStudies, CompanyPreset, JobTasks, WorkRestriction
 } from '../types/occupational';
 import { OccupationalPreviewModal } from './OccupationalPreviewModal';
 import { ExcelWorkerImportModal } from './ExcelWorkerImportModal';
@@ -21,8 +21,10 @@ import { CompanyPresetModal } from './CompanyPresetModal';
 import { CompanyReportModal } from './CompanyReportModal';
 import { findCie, mergeAntecedents } from '../utils/episodes';
 import { WorkerClinicalHistoryDrawer } from './WorkerClinicalHistoryDrawer';
-import { appLocale } from '../i18n';
+import { appLocale, tr } from '../i18n';
 import { autofillOccupational, suggestAptitude, appendLines, chartNotes, stillCurrent } from '../data/occupationalAuto';
+import { addRestrictions, restrictionsOf, restrictionsText, withRows, withTexts } from '../utils/occupationalRecords';
+import { AccidentRows, DiseaseRows, JobTasksPicker, RestrictionRows } from './OccupationalRows';
 import { isStanding } from '../data/problemStatus';
 import { reconcile } from '../utils/problems';
 import { DxListEditor } from './HospitalShared';
@@ -72,7 +74,9 @@ interface FormState {
   physicalExam: OccupationalPhysicalExam;
   studies: OccupationalStudies;
   aptitude: AptitudeStatus | '';
-  restrictionsDetail: string;
+  restrictions: WorkRestriction[];
+  jobTasks: JobTasks;
+  reviewDate: string;
   employerRecommendations: string;
   workerRecommendations: string;
 }
@@ -99,7 +103,7 @@ const emptyForm = (): FormState => ({
   examType: 'Ingreso / Preempleo',
   status: 'draft',
   riskFactors: { fisicos: false, quimicos: false, biologicos: false, ergonomicos: false, psicosociales: false, observacionesRiesgo: '' },
-  antecedents: { basePathologies: [], regularMedication: '', surgicalTrauma: '', declaredWorkAccidents: '', declaredOccupationalDiseases: '' },
+  antecedents: { basePathologies: [], regularMedication: '', surgicalTrauma: '', declaredWorkAccidents: '', declaredOccupationalDiseases: '', accidents: [], diseases: [] },
   vitals: { bp_systolic: '', bp_diastolic: '', pulse: '', weight: '', height: '' },
   physicalExam: {
     normalityDefault: false, cabezaCuello: '', agudezaVisualOD: '', agudezaVisualOI: '', conLentes: false, audicionOtoscopia: '',
@@ -111,7 +115,9 @@ const emptyForm = (): FormState => ({
     estudiosExtrasAportados: '', otrosEstudios: '',
   },
   aptitude: '',
-  restrictionsDetail: '',
+  restrictions: [],
+  jobTasks: {},
+  reviewDate: '',
   employerRecommendations: '',
   workerRecommendations: '',
 });
@@ -207,7 +213,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
   const aptitudeHint = useMemo(() => (selectedPatient ? suggestAptitude({
     patient: selectedPatient,
     date: activeEvalMeta?.date || todayStr(),
-    jobPosition: formData.jobPosition,
+    jobTasks: formData.jobTasks,
     riskFactors: formData.riskFactors,
     antecedents: formData.antecedents,
     vitals: formData.vitals,
@@ -220,9 +226,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     setFormData(prev => ({
       ...prev,
       aptitude: prev.aptitude || aptitudeHint.aptitude,
-      restrictionsDetail: aptitudeHint.restrictions.length ? appendLines(prev.restrictionsDetail, aptitudeHint.restrictions) : prev.restrictionsDetail,
-      employerRecommendations: appendLines(prev.employerRecommendations, aptitudeHint.employer),
-      workerRecommendations: appendLines(prev.workerRecommendations, aptitudeHint.worker),
+      restrictions: addRestrictions(prev.restrictions, aptitudeHint.restrictions.map(tr)),
+      employerRecommendations: appendLines(prev.employerRecommendations, aptitudeHint.employer.map(tr)),
+      workerRecommendations: appendLines(prev.workerRecommendations, aptitudeHint.worker.map(tr)),
     }));
     notify('Sugerencia agregada. Revise el dictamen y las recomendaciones antes de guardar.', 'info');
   };
@@ -283,7 +289,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       examType: evaluation.examType || 'Ingreso / Preempleo',
       status: evaluation.status || 'completed',
       riskFactors: { ...base.riskFactors, ...(evaluation.riskFactors || {}) },
-      antecedents: { ...base.antecedents, ...(evaluation.antecedents || {}) },
+      antecedents: withRows({ ...base.antecedents, accidents: undefined, diseases: undefined, ...(evaluation.antecedents || {}) }),
       vitals: {
         bp_systolic: evaluation.vitals?.bp_systolic || '',
         bp_diastolic: evaluation.vitals?.bp_diastolic || '',
@@ -295,7 +301,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       physicalExam: { ...base.physicalExam, ...(evaluation.physicalExam || {}) },
       studies: { ...base.studies, ...(evaluation.studies || {}) },
       aptitude: evaluation.aptitude || '',
-      restrictionsDetail: evaluation.restrictionsDetail || '',
+      restrictions: restrictionsOf(evaluation),
+      jobTasks: { ...(evaluation.jobTasks || {}) },
+      reviewDate: evaluation.reviewDate || '',
       employerRecommendations: evaluation.employerRecommendations || '',
       workerRecommendations: evaluation.workerRecommendations || '',
     };
@@ -321,6 +329,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       next.jobPosition = prevEval.jobPosition || '';
       next.workShift = prevEval.workShift || '';
       next.riskFactors = { ...next.riskFactors, ...(prevEval.riskFactors || {}) };
+      next.jobTasks = { ...(prevEval.jobTasks || {}) };
       next.antecedents.basePathologies = stillCurrent(patient, prevEval.antecedents?.basePathologies || []);
       if (prevEval.antecedents?.origins) next.antecedents.origins = { ...prevEval.antecedents.origins };
       next.antecedents.regularMedication = prevEval.antecedents?.regularMedication || '';
@@ -586,6 +595,9 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     });
   };
 
+  // Mientras se espera la reevaluación también puede haber tareas que no debe hacer.
+  const takesRestrictions = formData.aptitude === 'APTO CON RESTRICCIONES' || formData.aptitude === 'PENDIENTE DE REEVALUACIÓN';
+
   // Construir objeto de evaluación actual
   const buildCurrentEvaluationObject = (isDraft: boolean = false): OccupationalEvaluation => ({
     id: activeEvaluationId || Date.now(),
@@ -601,12 +613,15 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     examType: formData.examType,
     riskFactors: formData.riskFactors,
     // Si quedó texto escrito en el cuadro de patologías sin apretar "Agregar", se incluye igualmente al guardar.
-    antecedents: { ...formData.antecedents, basePathologies: mergePathologies(formData.antecedents.basePathologies, customPathologyInput) },
+    antecedents: { ...withTexts(formData.antecedents), basePathologies: mergePathologies(formData.antecedents.basePathologies, customPathologyInput) },
     vitals: { ...formData.vitals, bmi: bmiCalculated === '--' ? '' : bmiCalculated },
     physicalExam: formData.physicalExam,
     studies: formData.studies,
     aptitude: formData.aptitude,
-    restrictionsDetail: formData.aptitude === 'APTO CON RESTRICCIONES' ? formData.restrictionsDetail : '',
+    restrictions: takesRestrictions ? formData.restrictions.filter(r => r.text.trim()) : [],
+    restrictionsDetail: takesRestrictions ? restrictionsText(formData.restrictions) : '',
+    jobTasks: formData.jobTasks,
+    reviewDate: formData.aptitude === 'PENDIENTE DE REEVALUACIÓN' ? formData.reviewDate : '',
     employerRecommendations: formData.employerRecommendations,
     workerRecommendations: formData.workerRecommendations,
     suggestedAptitude: aptitudeHint?.aptitude,
@@ -633,8 +648,10 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
       if (!v.bp_systolic.trim() || !v.bp_diastolic.trim()) missing.push('presión arterial');
       if (!v.pulse.trim()) missing.push('frecuencia cardíaca');
       if (!v.weight.trim() || !v.height.trim()) missing.push('peso y talla');
-      if (!formData.aptitude) missing.push('dictamen de aptitud (APTO / APTO CON RESTRICCIONES / NO APTO)');
-      if (formData.aptitude === 'APTO CON RESTRICCIONES' && !formData.restrictionsDetail.trim()) missing.push('detalle de la restricción');
+      if (!formData.aptitude) missing.push('dictamen de aptitud');
+      if (formData.aptitude === 'APTO CON RESTRICCIONES' && !formData.restrictions.some(r => r.text.trim())) missing.push('detalle de la restricción');
+      if (takesRestrictions && formData.restrictions.some(r => r.text.trim() && (!r.kind || (r.kind === 'temporal' && !r.until)))) missing.push('si cada restricción es temporal (con fecha de revisión) o permanente');
+      if (formData.aptitude === 'PENDIENTE DE REEVALUACIÓN' && !formData.reviewDate) missing.push('fecha de la reevaluación');
       if (missing.length) {
         return notify(`Para emitir el dictamen falta: ${missing.join(', ')}. Si aún no termina, use "Guardar Borrador".`, 'error');
       }
@@ -662,7 +679,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
     setActiveEvaluationId(evalRecord.id);
     setActiveEvalMeta({ date: evalRecord.date, createdAt: evalRecord.createdAt, workerNotificationSigned: evalRecord.workerNotificationSigned, placeId: evalRecord.placeId });
     setCustomPathologyInput('');
-    const savedForm = { ...formData, antecedents: evalRecord.antecedents, status: evalRecord.status as 'draft' | 'completed' };
+    const savedForm = { ...formData, restrictions: evalRecord.restrictions || [], reviewDate: evalRecord.reviewDate || '', antecedents: evalRecord.antecedents, status: evalRecord.status as 'draft' | 'completed' };
     setFormData(savedForm);
     markClean(savedForm);
     const stamp = new Date().toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -1206,7 +1223,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                               latestOcc?.aptitude === 'APTO' 
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                : latestOcc?.aptitude === 'APTO CON RESTRICCIONES'
+                                : latestOcc?.aptitude === 'APTO CON RESTRICCIONES' || latestOcc?.aptitude === 'PENDIENTE DE REEVALUACIÓN'
                                   ? 'bg-amber-50 text-amber-800 border-amber-300'
                                   : 'bg-red-50 text-red-800 border-red-300'
                             }`}>
@@ -1447,6 +1464,8 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                     </div>
                   </div>
 
+                  <JobTasksPicker value={formData.jobTasks} onChange={v => setFormData(prev => ({ ...prev, jobTasks: v }))} />
+
                   {/* Factores de Riesgo */}
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-2">
                     <label className="block font-bold text-slate-800 text-xs mb-2">
@@ -1582,24 +1601,8 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                         })}
                       />
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Accidentes de trabajo declarados</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
-                        value={formData.antecedents.declaredWorkAccidents}
-                        onChange={e => setFormData({ ...formData, antecedents: { ...formData.antecedents, declaredWorkAccidents: e.target.value } })}
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Enfermedades profesionales declaradas</label>
-                      <input
-                        type="text"
-                        className="w-full border border-slate-300 p-2.5 rounded-lg outline-none focus:ring-2 focus:ring-amber-500"
-                        value={formData.antecedents.declaredOccupationalDiseases}
-                        onChange={e => setFormData({ ...formData, antecedents: { ...formData.antecedents, declaredOccupationalDiseases: e.target.value } })}
-                      />
-                    </div>
+                    <AccidentRows value={formData.antecedents.accidents || []} onChange={v => setFormData(prev => ({ ...prev, antecedents: { ...prev.antecedents, accidents: v } }))} />
+                    <DiseaseRows value={formData.antecedents.diseases || []} onChange={v => setFormData(prev => ({ ...prev, antecedents: { ...prev.antecedents, diseases: v } }))} />
                   </div>
                 </div>
 
@@ -1955,14 +1958,14 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                         <div className="flex items-center gap-2">
                           <Sparkles size={16} className="text-teal-300" />
                           <span className="font-bold text-teal-200">Sugerencia según la ficha:</span>
-                          <span className={`px-2 py-0.5 rounded font-black ${aptitudeHint.aptitude === 'APTO' ? 'bg-emerald-600' : aptitudeHint.aptitude === 'NO APTO' ? 'bg-red-600' : 'bg-amber-500 text-slate-950'}`}>{aptitudeHint.aptitude}{aptitudeHint.aptitude === 'NO APTO' ? ' (por ahora)' : ''}</span>
+                          <span className={`px-2 py-0.5 rounded font-black ${aptitudeHint.aptitude === 'APTO' ? 'bg-emerald-600' : aptitudeHint.aptitude === 'NO APTO' ? 'bg-red-600' : 'bg-amber-500 text-slate-950'}`}>{aptitudeHint.aptitude || 'Faltan las tareas del puesto'}</span>
                         </div>
                         <button type="button" onClick={applyHint} className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5" data-testid="laboral-usar-sugerencia">
                           <Check size={14} /> Usar sugerencia
                         </button>
                       </div>
                       <p className="text-slate-300"><b>Por qué:</b> {aptitudeHint.why.join(' · ')}</p>
-                      {aptitudeHint.restrictions.length ? <p className="text-amber-300"><b>Restricciones:</b> {aptitudeHint.restrictions.join(' ')}</p> : null}
+                      {aptitudeHint.restrictions.length ? <div className="text-amber-300"><b>Restricciones (sin el motivo):</b><ul className="list-disc pl-4">{aptitudeHint.restrictions.map(x => <li key={x}>{x}</li>)}</ul></div> : null}
                       <div className="grid md:grid-cols-2 gap-2">
                         <div className="bg-slate-900/60 rounded-lg p-2"><b className="text-slate-200">Para el empleador</b> <span className="text-slate-400">(sin diagnósticos)</span><ul className="list-disc pl-4 text-slate-300">{aptitudeHint.employer.map((x, k) => <li key={k}>{x}</li>)}</ul></div>
                         <div className="bg-slate-900/60 rounded-lg p-2"><b className="text-slate-200">Para el trabajador</b><ul className="list-disc pl-4 text-slate-300">{aptitudeHint.worker.map((x, k) => <li key={k}>{x}</li>)}</ul></div>
@@ -1977,10 +1980,11 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                     <label className="block font-bold text-slate-300 text-xs mb-2">
                       Conclusión Legal Estandarizada:
                     </label>
-                    <div className="grid sm:grid-cols-3 gap-3">
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       {[
                         { status: 'APTO', desc: 'Sin restricciones para el puesto', color: 'emerald' },
                         { status: 'APTO CON RESTRICCIONES', desc: 'Especificar limitación temporal o permanente', color: 'amber' },
+                        { status: 'PENDIENTE DE REEVALUACIÓN', desc: 'Falta un control o un estudio; lleva fecha', color: 'amber' },
                         { status: 'NO APTO', desc: 'No reúne condiciones para la tarea', color: 'red' },
                       ].map(item => (
                         <button
@@ -2004,18 +2008,12 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                     </div>
                   </div>
 
-                  {/* Campo de restricciones si es APTO CON RESTRICCIONES */}
-                  {formData.aptitude === 'APTO CON RESTRICCIONES' && (
-                    <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl text-xs space-y-1">
-                      <label className="block font-bold text-amber-400">Detalle de Restricción (Temporal o Permanente):</label>
-                      <textarea
-                        placeholder="Ej: No realizar levantamiento manual de cargas > 15 kg de forma continua. Faja lumbar obligatoria."
-                        className="w-full bg-slate-800 border border-slate-700 p-2.5 rounded-lg text-white font-bold outline-none focus:ring-2 focus:ring-amber-500 h-16"
-                        value={formData.restrictionsDetail}
-                        onChange={e => setFormData({ ...formData, restrictionsDetail: e.target.value })}
-                      />
-                    </div>
+                  {formData.aptitude === 'PENDIENTE DE REEVALUACIÓN' && (
+                    <label className="flex flex-wrap items-center gap-2 text-sm font-bold text-amber-300">Fecha de la reevaluación
+                      <input type="date" className="bg-white text-slate-900 border border-slate-300 rounded-lg p-2" value={formData.reviewDate} onChange={e => setFormData({ ...formData, reviewDate: e.target.value })} />
+                    </label>
                   )}
+                  {takesRestrictions && <RestrictionRows value={formData.restrictions} onChange={v => setFormData(prev => ({ ...prev, restrictions: v }))} />}
 
                   <div className="grid md:grid-cols-2 gap-4 text-xs">
                     <div>
@@ -2113,11 +2111,11 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                         <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
                           record.aptitude === 'APTO'
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : record.aptitude === 'APTO CON RESTRICCIONES'
+                            : record.aptitude === 'APTO CON RESTRICCIONES' || record.aptitude === 'PENDIENTE DE REEVALUACIÓN'
                               ? 'bg-amber-50 text-amber-800 border-amber-300'
                               : 'bg-red-50 text-red-800 border-red-300'
                         }`}>
-                          {record.aptitude || 'Sin dictamen'}
+                          {record.aptitude || 'Sin dictamen'}{record.reviewDate ? ` · ${isoToDisplay(record.reviewDate)}` : ''}
                         </span>
                         <span className="text-xs font-bold text-slate-700">
                           {record.examType}
@@ -2173,7 +2171,7 @@ export const OccupationalModule: React.FC<OccupationalModuleProps> = ({
                   </div>
 
                   {record.restrictionsDetail && (
-                    <p className="text-xs text-amber-800 bg-amber-50 p-2 rounded mt-2 border border-amber-200">
+                    <p className="text-xs text-amber-800 bg-amber-50 p-2 rounded mt-2 border border-amber-200 whitespace-pre-line">
                       <strong>Restricciones:</strong> {record.restrictionsDetail}
                     </p>
                   )}

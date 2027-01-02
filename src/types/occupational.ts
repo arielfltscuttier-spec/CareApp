@@ -1,6 +1,16 @@
 export type ExamType = 'Ingreso / Preempleo' | 'Periódico Anual' | 'Reubicación de Puesto' | 'Egreso / Retiro' | 'Retorno post-incapacidad';
 
-export type AptitudeStatus = 'APTO' | 'APTO CON RESTRICCIONES' | 'NO APTO';
+export type AptitudeStatus = 'APTO' | 'APTO CON RESTRICCIONES' | 'PENDIENTE DE REEVALUACIÓN' | 'NO APTO';
+
+/** Tareas del puesto que pueden ser peligrosas. Sin respuesta (null o ausente) = falta preguntar. */
+export type JobTask = 'altura' | 'vehiculos' | 'maquinas' | 'nocturno';
+export type JobTasks = Partial<Record<JobTask, boolean | null>>;
+
+/** Qué tarea no debe hacer. Nunca lleva el motivo: sale en la copia del empleador. */
+export interface WorkRestriction { id: string; text: string; kind: '' | 'temporal' | 'permanente'; until?: string } // until: aaaa-mm-dd
+
+export interface WorkAccident { id: string; date: string; company: string; injury: string; sequel: string; notified: boolean | null }
+export interface WorkDisease { id: string; disease: string; agent: string; exposure: string; state: '' | 'sospecha' | 'comprobada' | 'descartada'; notified: boolean | null }
 
 export interface OccupationalRiskFactors {
   fisicos: boolean;        // Ruido, vibraciones, calor, radiaciones
@@ -17,8 +27,11 @@ export interface OccupationalAntecedents {
   origins?: Record<string, string>;
   regularMedication: string;
   surgicalTrauma: string;
+  /** Resumen escrito de las dos listas de abajo (las evaluaciones viejas solo traen este texto). */
   declaredWorkAccidents: string;
   declaredOccupationalDiseases: string;
+  accidents?: WorkAccident[];
+  diseases?: WorkDisease[];
 }
 
 export interface OccupationalPhysicalExam {
@@ -88,11 +101,15 @@ export interface OccupationalEvaluation {
   physicalExam: OccupationalPhysicalExam;
   studies: OccupationalStudies;
   aptitude: AptitudeStatus | ''; // '' mientras es borrador sin dictamen
+  /** Texto de las restricciones tal como sale en las hojas; se arma con `restrictions`. */
   restrictionsDetail?: string;
+  restrictions?: WorkRestriction[];
+  jobTasks?: JobTasks;
+  reviewDate?: string; // aaaa-mm-dd: cuándo se reevalúa («pendiente de reevaluación»)
   employerRecommendations: string;
   workerRecommendations: string;
   /** Lo que sugirió el programa (el médico decide): para mostrar y para estadística. */
-  suggestedAptitude?: AptitudeStatus;
+  suggestedAptitude?: AptitudeStatus | '';
   evaluatorDoctor: {
     name: string;
     specialty: string;

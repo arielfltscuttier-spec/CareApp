@@ -12,6 +12,8 @@ import { ALL_DEFS, ageAt, collectLabColumns, collectVitalColumns, displayToIso, 
 import { COMORBIDITIES, antecedentMatches, baselineFromPreop, bmi as calcBmi, num } from './baseline';
 import { PREOP_MEDS } from './specialtyForms';
 import { antStatus, isStanding } from './problemStatus';
+import { bangRisk, isInfarct, isPast, isTia, isVte, monthsBefore, neckLimit, onHormones, pregnantNow, surgeryHighRisk } from './preopRisk';
+import type { BangRisk } from './preopRisk';
 import { medicationList, reconcile } from '../utils/problems';
 import type { MedEntry } from '../utils/problems';
 import { isoToDisplay, parseDmy } from '../utils/format';
@@ -304,25 +306,26 @@ export interface ScoreHint<T = string> { value: T; why: string[]; missing?: stri
 export interface ScoreHints {
   asa: ScoreHint<PreopEvaluation['asa']>;
   rcri: ScoreHint<PreopEvaluation['rcri']>;
-  stopBang: ScoreHint<number>;
+  stopBang: ScoreHint<number> & { risk: BangRisk; stopYes: number; body: boolean };
   caprini: ScoreHint<number>;
   highRiskGuess: boolean;
+  /** El nombre de la cirugía no alcanza para saber si es de alto riesgo: hay que preguntarlo. */
+  highRiskAsk: boolean;
+  /** Meses desde el último ACV o AIT (null = no tuvo o no se sabe) y si corresponde preguntarlo. */
+  strokeMonths: number | null;
+  strokeDate?: string;
+  asks: { stroke: boolean; icc: boolean; hormones: boolean; onHormones: boolean };
 }
 
-const HIGH_RISK_SURGERY = /(laparot|colect|gastrect|esofag|pancreat|hepatect|whipple|duodenopanc|toracot|lobect|neumonect|pulmon|a[oó]rt|bypass|vascular|amputaci|hemicolect|histerectom[ií]a radical|cistectom|nefrectom)/i;
 const COND = (k: string) => COMORBIDITIES.find(c => c.key === k)!;
-const TVP = /trombo(sis|embol)|\btvp\b|\btep\b|embolia pulmonar/i;
 const VARICES = /v[aá]rices|insuficiencia venosa/i;
 const APNEA = /apnea|sahos|\bsaos\b/i;
 
-function monthsAgo(dmy?: string): number | null {
-  const d = parseDmy(dmy);
-  return d ? (Date.now() - d.getTime()) / (30.4 * 86400000) : null;
-}
-
 export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAntecedent[] = p.structuredAntecedents || []): ScoreHints {
-  // Lo resuelto y lo propio del trabajo no suma puntos.
+  // Lo resuelto y lo propio del trabajo no suma puntos, salvo los hechos que dejan riesgo para siempre (trombosis, cáncer, ACV, AIT, infarto).
   const ants = all.filter(a => !['resuelto', 'laboral'].includes(antStatus(a)));
+  const past = all.filter(isPast);
+  const ans = e.riskAnswers || {};
   const b = p.baseline;
   const has = (k: string) => {
     if (b?.conditions?.[k] === true) return true;
@@ -344,14 +347,21 @@ export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAnt
   const irregular = (re: RegExp) => ants.some(a => re.test(a.name) && a.adherence === 'Irregular');
   const meds = e.meds || [];
 
+  // Último ACV o AIT: manda lo que contestó el médico; si no, la fecha de la ficha.
+  const strokes = [...ants, ...past].filter(a => antecedentMatches(COND('acv'), [a]) || isTia(a));
+  const hadStroke = strokes.length > 0 || has('acv');
+  const dated = strokes.map(a => ({ a, m: monthsBefore(a.dxDate, e.date) })).filter((x): x is { a: StructuredAntecedent; m: number } => x.m !== null).sort((x, y) => x.m - y.m)[0];
+  const strokeMonths = !hadStroke ? null : ans.stroke ? { '<1': 0, '1-3': 2, '>3': 12 }[ans.stroke] : dated ? dated.m : null;
+  const onlyTia = strokes.length > 0 && strokes.every(isTia);
+  const hadInfarct = has('cardiopatia') || past.some(isInfarct);
+  const pregnant = pregnantNow(p, all, e.date);
+
   // ----- ASA -----
   const iv: string[] = [], iii: string[] = [], ii: string[] = [];
-  for (const k of ['cardiopatia', 'acv']) {
-    const recent = ants.find(a => antecedentMatches(COND(k), [a]) && (monthsAgo(a.dxDate) ?? 99) < 3);
-    if (recent) iv.push(`${COND(k).label} hace menos de 3 meses`);
-  }
+  if ([...ants.filter(a => antecedentMatches(COND('cardiopatia'), [a])), ...past.filter(isInfarct)].some(a => (monthsBefore(a.dxDate, e.date) ?? 99) < 3)) iv.push(`${COND('cardiopatia').label} hace menos de 3 meses`);
+  if (strokeMonths !== null && strokeMonths < 3) iv.push('ACV o AIT hace menos de 3 meses');
   const iiiMap: [string, string][] = [['icc', 'insuficiencia cardíaca'], ['cardiopatia', 'cardiopatía isquémica'], ['acv', 'ACV previo'], ['epoc', 'EPOC'], ['erc', 'enfermedad renal crónica'], ['cirrosis', 'cirrosis'], ['dmdano', 'diabetes con daño de órgano'], ['metastasis', 'cáncer con metástasis'], ['hemiplejia', 'hemiplejía']];
-  for (const [k, l] of iiiMap) if (has(k)) iii.push(l);
+  for (const [k, l] of iiiMap) if (k === 'acv' ? hadStroke : k === 'cardiopatia' ? hadInfarct : has(k)) iii.push(l);
   if (bmiV !== null && bmiV >= 40) iii.push(`IMC ${fmt(bmiV, 1)} (≥ 40)`);
   if (has('diabetes') && ((hba1c !== null && hba1c >= 9) || irregular(COND('diabetes').re))) iii.push('diabetes mal controlada');
   if (has('hta') && ((pas !== null && pas >= 180) || irregular(COND('hta').re))) iii.push('HTA mal controlada');
@@ -360,21 +370,24 @@ export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAnt
   const iiMap: [string, string][] = [['hta', 'HTA'], ['diabetes', 'diabetes'], ['asma', 'asma'], ['arritmia', 'arritmia'], ['hipotiroidismo', 'hipotiroidismo'], ['hepatopatia', 'hepatopatía'], ['cancer', 'cáncer'], ['vih', 'VIH'], ['chagas', 'Chagas'], ['obesidad', 'obesidad']];
   for (const [k, l] of iiMap) if (has(k) && !iii.some(x => x.toLowerCase().startsWith(l.toLowerCase()))) ii.push(l);
   if (bmiV !== null && bmiV >= 30 && bmiV < 40 && !ii.includes('obesidad')) ii.push(`IMC ${fmt(bmiV, 1)}`);
+  if (pregnant) ii.push('embarazo');
   if (smoker) ii.push('fuma');
   if (alcohol) ii.push('bebe alcohol');
   const asa: ScoreHint<PreopEvaluation['asa']> = iv.length ? { value: 'IV', why: iv } : iii.length ? { value: 'III', why: iii } : ii.length ? { value: 'II', why: ii } : { value: 'I', why: ants.length || b?.conditions ? ['sin enfermedades cargadas en la ficha'] : ['no hay antecedentes cargados: revise'] };
 
   // ----- Lee (Goldman revisado) -----
-  const highRiskGuess = HIGH_RISK_SURGERY.test(`${e.procedure} ${e.diagnosis}`);
+  const byName = surgeryHighRisk(e.procedure);
+  const highRiskGuess = byName === true;
+  const highRiskAsk = byName === null && e.highRiskSurgery === undefined;
   const highRisk = e.highRiskSurgery ?? highRiskGuess;
   const lee: string[] = [];
   if (highRisk) lee.push('cirugía de alto riesgo');
-  if (has('cardiopatia')) lee.push('cardiopatía isquémica');
+  if (hadInfarct) lee.push('cardiopatía isquémica');
   if (has('icc')) lee.push('insuficiencia cardíaca');
-  if (has('acv') || antHit(/\bait\b|isquemia transitoria/i, ['G45'])) lee.push('ACV / AIT');
+  if (hadStroke) lee.push('ACV / AIT');
   if (meds.includes('Insulina') || antHit(/insulin/i) || ants.some(a => /insulin|glargin|nph|degludec|detemir/i.test(a.medication || ''))) lee.push('diabetes con insulina');
   if (creat !== null && creat > 2) lee.push(`creatinina ${labs.creat.value} (> 2)`);
-  const rcri: ScoreHint<PreopEvaluation['rcri']> = { value: (['I', 'II', 'III', 'IV'] as const)[Math.min(lee.length, 3)], why: lee.length ? lee : ['ningún factor'], missing: creat === null ? ['creatinina reciente'] : [] };
+  const rcri: ScoreHint<PreopEvaluation['rcri']> = { value: (['I', 'II', 'III', 'IV'] as const)[Math.min(lee.length, 3)], why: lee.length ? lee : ['ningún factor'], missing: [...(creat === null ? ['creatinina reciente'] : []), ...(highRiskAsk ? ['si la cirugía es de alto riesgo'] : [])] };
 
   // ----- STOP-Bang (lo que se sabe por la ficha) -----
   const sb: string[] = [];
@@ -382,24 +395,41 @@ export function suggestScores(p: Patient, e: PreopEvaluation, all: StructuredAnt
   if (bmiV !== null && bmiV > 35) sb.push(`B: IMC ${fmt(bmiV, 1)} > 35`);
   if (ageOk !== null && ageOk > 50) sb.push(`A: ${ageOk} años`);
   if (p.gender === 'M') sb.push('G: varón');
-  const sbMissing = ['S: ¿ronca fuerte?', 'T: ¿cansancio de día?', 'O: ¿le vieron dejar de respirar?', 'N: ¿cuello > 40 cm?'];
+  const sbMissing: string[] = [];
+  for (const [k, yes, ask] of [['snore', 'S: ronca fuerte', 'S: ¿ronca fuerte?'], ['tired', 'T: cansancio de día', 'T: ¿cansancio de día?'], ['observed', 'O: le vieron dejar de respirar', 'O: ¿le vieron dejar de respirar?'], ['neck', `N: cuello de ${neckLimit(p)} cm o más`, `N: ¿cuello de ${neckLimit(p)} cm o más?`]] as const) {
+    if (ans[k] === true) sb.push(yes); else if (ans[k] === undefined) sbMissing.push(ask);
+  }
   if (bmiV === null) sbMissing.push('B: peso y talla');
   if (antHit(APNEA, ['G47.3'])) sb.push('ya tiene diagnóstico de apnea del sueño');
-  const stopBang: ScoreHint<number> = { value: sb.filter(x => /^[PBAG]:/.test(x)).length, why: sb, missing: sbMissing };
+  const sbCount = (re: RegExp) => sb.filter(x => re.test(x)).length;
+  const sbValue = sbCount(/^[STOPBANG]:/), stopYes = sbCount(/^[STOP]:/);
+  const body = p.gender === 'M' || (bmiV !== null && bmiV > 35) || ans.neck === true;
+  const stopBang: ScoreHints['stopBang'] = { value: sbValue, why: sb, missing: sbMissing, risk: bangRisk(sbValue, stopYes, body), stopYes, body };
 
   // ----- Caprini (lo que se sabe por la ficha; falta la cirugía) -----
   const cp: [number, string][] = [];
   if (ageOk !== null) { if (ageOk >= 75) cp.push([3, `${ageOk} años`]); else if (ageOk >= 61) cp.push([2, `${ageOk} años`]); else if (ageOk >= 41) cp.push([1, `${ageOk} años`]); }
   if (bmiV !== null && bmiV > 25) cp.push([1, `IMC ${fmt(bmiV, 1)} > 25`]);
-  if (has('cancer') || has('metastasis') || has('leucemia')) cp.push([2, 'cáncer']);
-  if (antHit(TVP, ['I26', 'I80', 'I82', 'Z86.7'])) cp.push([3, 'trombosis o embolia previa']);
-  if (has('icc')) cp.push([1, 'insuficiencia cardíaca']);
+  const pastCancer = past.some(a => ['cancer', 'metastasis', 'leucemia'].some(k => antecedentMatches(COND(k), [a]))) || antHit(/^$/, ['Z85']);
+  if (has('cancer') || has('metastasis') || has('leucemia')) cp.push([2, 'cáncer']); else if (pastCancer) cp.push([2, 'cáncer previo']);
+  if ([...ants, ...past].some(isVte)) cp.push([3, 'trombosis o embolia previa']);
+  if (ans.familyVte) cp.push([3, 'familiar con trombosis']);
+  if (strokeMonths !== null && strokeMonths < 1 && !onlyTia) cp.push([5, 'ACV hace menos de un mes']);
+  if (ans.fracture) cp.push([5, 'fractura de cadera, pelvis o pierna hace menos de un mes']);
+  // La insuficiencia cardíaca cuenta solo si fue hace menos de un mes.
+  if (has('icc') && ans.iccMonth) cp.push([1, 'insuficiencia cardíaca en el último mes']);
+  if (antHit(/crohn|colitis ulcer|enfermedad inflamatoria intestinal/i, ['K50', 'K51'])) cp.push([1, 'enfermedad inflamatoria intestinal']);
+  const hormones = p.gender !== 'M' && onHormones(p, e.date);
+  if (pregnant || (ans.hormones ?? hormones)) cp.push([1, pregnant ? 'embarazo' : 'anticonceptivos, hormonas, embarazo o posparto']);
   if (has('epoc')) cp.push([1, 'EPOC']);
   if (antHit(VARICES, ['I83', 'I87.2'])) cp.push([1, 'várices']);
   if (has('conectivo') && antHit(/lupus/i, ['M32'])) cp.push([3, 'lupus (anticoagulante lúpico posible)']);
-  const caprini: ScoreHint<number> = { value: cp.reduce((s, [n]) => s + n, 0), why: cp.map(([n, t]) => `${t} (+${n})`), missing: ['tipo de cirugía: menor +1, mayor o laparoscópica > 45 min +2, artroplastia +5', 'reposo en cama, yeso, anticonceptivos o embarazo'] };
+  const caprini: ScoreHint<number> = { value: cp.reduce((s, [n]) => s + n, 0), why: cp.map(([n, t]) => `${t} (+${n})`), missing: ['tipo de cirugía: menor +1, mayor o laparoscópica > 45 min +2, artroplastia +5', 'reposo en cama o yeso',
+    ...(ans.familyVte === undefined ? ['familiar con trombosis'] : []), ...(ans.fracture === undefined ? ['fractura en el último mes'] : []),
+    ...(has('icc') && ans.iccMonth === undefined ? ['fecha de la insuficiencia cardíaca'] : []), ...(hadStroke && strokeMonths === null ? ['fecha del último ACV'] : []),
+    ...(p.gender !== 'M' && !pregnant && !hormones && ans.hormones === undefined ? ['anticonceptivos, hormonas o posparto'] : [])] };
 
-  return { asa, rcri, stopBang, caprini, highRiskGuess };
+  return { asa, rcri, stopBang, caprini, highRiskGuess, highRiskAsk, strokeMonths, strokeDate: ans.stroke ? undefined : dated?.a.dxDate, asks: { stroke: hadStroke, icc: has('icc'), hormones: p.gender !== 'M' && !pregnant, onHormones: hormones } };
 }
 
 // ---------------------------------------------------------------
