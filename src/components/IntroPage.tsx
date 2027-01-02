@@ -56,7 +56,7 @@ export const IntroPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
       <header className="sticky top-0 z-20 bg-white/95 border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-3">
           <span className="shrink-0"><LogoMark size={34} /></span>
-          <span className="font-display font-extrabold text-lg hidden min-[380px]:inline">Vitafolio</span>
+          <span className="font-display font-extrabold text-lg hidden min-[430px]:inline">Vitafolio</span>
           <div className="ml-auto flex items-center gap-1" role="group" aria-label="Idioma">
             {(['es', 'pt'] as Lang[]).map(l => (
               <button key={l} type="button" onClick={() => setLang(l)} aria-pressed={lang === l} aria-label={l === 'es' ? 'Español' : 'Português'}
