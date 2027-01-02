@@ -10,6 +10,7 @@ import { clinicalSummary, currentPlan } from '../data/clinicalSummary';
 import { DocHeader, PatientBox, DocFooter } from './documents/DocParts';
 import { posology } from './documents/ClinicalDocument';
 import { DocumentModal } from './DocumentModal';
+import { tr } from '../i18n';
 import { todayRef } from '../config/letterhead';
 import { ALL_DEFS, collectLabColumns, collectVitalColumns, fmt, level, refText, shortDate, aStage, gStage } from '../data/labs';
 import type { LabColumn } from '../data/labs';
@@ -806,7 +807,7 @@ export const PatientPapersModal: React.FC<{ patient: Patient; onClose: () => voi
           </div>
         ) : undefined}
       fileTitle={`${label} - ${patient.fullName}`}
-      sendTo={{ name: patient.fullName, phone: patient.phone, what: label }}
+      sendTo={{ name: patient.fullName, phone: patient.phone, what: /^Mis? /.test(label) ? `${tr('su hoja')} «${tr(label)}»` : label }}
     />
   );
 };
