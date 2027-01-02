@@ -23,3 +23,5 @@
   100% { opacity: 0; left: var(--cx); top: var(--cy); width: var(--cw); transform: none; }
 }
 .intro-zoom::backdrop { background: rgb(4 10 28 / .88); }
+.intro-tabs { scrollbar-width: none; }
+.intro-tabs::-webkit-scrollbar { display: none; }

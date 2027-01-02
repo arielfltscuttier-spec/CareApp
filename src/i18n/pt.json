@@ -7458,5 +7458,15 @@
 "La mayoría sigue igual (guía multisocietaria 2024). Con riesgo alto de síntomas digestivos (está subiendo la dosis, dosis alta, náuseas o vómitos, estómago lento): dieta líquida 24 h antes y considerar saltear la dosis semanal previa. Si ese día tiene náuseas, vómitos o distensión, postergar": "A maioria continua igual (diretriz multissocietária 2024). Com risco alto de sintomas digestivos (aumentando a dose, dose alta, náuseas ou vômitos, estômago lento): dieta líquida 24 h antes e considerar pular a dose semanal anterior. Se nesse dia tiver náuseas, vômitos ou distensão, adiar",
 "(riesgo bajo)": "(risco baixo)",
 "(riesgo intermedio)": "(risco intermediário)",
-"(riesgo alto)": "(risco alto)"
+"(riesgo alto)": "(risco alto)",
+"· C.I.": "· Documento",
+"— C.I.": "— Documento",
+"su hoja": "sua folha",
+"Saque una foto del electrocardiograma, la radiografía o el informe. Escriba en la descripción qué estudio es (ej. «ECG») y use «Traer de la ficha» para pasarlo a la hoja.": "Tire uma foto do eletrocardiograma, da radiografia ou do laudo. Escreva na descrição qual exame é (ex.: «ECG») e use «Trazer da ficha» para passá-lo à folha.",
+"No se pudo abrir Vitafolio. Revise su conexión e intente de nuevo.": "Não foi possível abrir o Vitafolio. Verifique sua conexão e tente de novo.",
+"Graba la charla con el paciente. Al terminar, la IA llena la consulta y usted revisa antes de pasarla.": "Grava a conversa com o paciente. Ao terminar, a IA preenche a consulta e você revisa antes de passá-la.",
+"El audio no se guarda.": "O áudio não é guardado.",
+"O toque el micrófono y cuente la consulta como se la contaría a un colega: motivo, desde cuándo, signos vitales, examen, diagnóstico, estudios, receta e indicaciones.": "Ou toque no microfone e conte a consulta como contaria a um colega: motivo, desde quando, sinais vitais, exame, diagnóstico, exames pedidos, receita e orientações.",
+"Puede decir": "Pode dizer",
+"Antes de enviar a la IA se quitan el nombre y la C.I. del paciente.": "Antes de enviar à IA, retiramos o nome e o documento do paciente."
 }
