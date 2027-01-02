@@ -1,6 +1,7 @@
 /**
  * Familias de remedios para el aviso de alergia. Lista APROBADA por Ariel el 01/01/2027:
  * https://claude.ai/artifact/Hmdp6qobYjLdDvDxZzYYC1 (con sus fuentes). No cambiar sin su aprobación médica.
+ * «alternativas» se sumó el mismo día por pedido suyo («los que consideres que se deben sumar»): todo con aviso suave.
  *
  * Cada palabra se compara con el COMIENZO de las palabras del nombre, sin tildes y en minúsculas,
  * así sirve en español y portugués («ciprofloxacin» = ciprofloxacina y ciprofloxacino). Con «$» al final, palabra entera.
@@ -45,6 +46,7 @@ export const ALLERGY_FAMILIES: AllergyFamily[] = [
   { id: 'cefalosporinas', className: ['cefalosporin', ...BETALACTAMS], members: CEPHALOSPORINS, strong: CEPHALOSPORINS, soft: [...PENICILLINS, ...CARBAPENEMS] },
   { id: 'cefalexina', className: [], members: CEPHALEXINS, strong: AMINOPENICILLINS, soft: [] },
   { id: 'aine', className: ['aine$', 'aines$', 'antiinflamatori', 'anti inflamatori'], members: [...NSAIDS, ...ASPIRIN], strong: [...NSAIDS, ...ASPIRIN], soft: [...NSAID_ALTERNATIVES, ...DIPYRONE] },
+  { id: 'alternativas', className: ['coxib$', 'coxibs$', 'coxibe$', 'coxibes$'], members: NSAID_ALTERNATIVES, strong: [], soft: [...NSAID_ALTERNATIVES, ...NSAIDS, ...ASPIRIN, ...DIPYRONE] },
   { id: 'pirazolonas', className: ['pirazolon'], members: PYRAZOLONES, strong: PYRAZOLONES, soft: [...NSAIDS, ...ASPIRIN] },
   { id: 'sulfas', className: ['sulfa$', 'sulfas$', 'sulfamida', 'sulfonamida'], members: SULFAS, strong: [...SULFAS, 'sulfasalazin', 'azulfin'], soft: ['dapson'] },
   { id: 'quinolonas', className: ['quinolona', 'fluoroquinolona'], members: QUINOLONES, strong: QUINOLONES, soft: [] },

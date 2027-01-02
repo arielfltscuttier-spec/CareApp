@@ -12,6 +12,7 @@ describe('familias', () => check([
   ['Penicilina', 'Ceftriaxona', 'suave'], ['Penicilina', 'Cefazolina', 'suave'], ['Penicilina', 'Meropenem', 'suave'], ['Penicilina', 'Aztreonam', 'nada'], ['Penicilina', 'Azitromicina', 'nada'], ['Penicilina', 'Penicilamina', 'nada'],
   ['Cefalexina', 'Amoxicilina', 'fuerte'], ['Ceftriaxona', 'Amoxicilina', 'suave'], ['Ceftriaxona', 'Cefepima', 'fuerte'], ['Cefalosporinas', 'Imipenem + Cilastatina', 'suave'],
   ['Ibuprofeno', 'Diclofenac', 'fuerte'], ['AINEs', 'Acido acetilsalicilico', 'fuerte'], ['Aspirina', 'AAS 100', 'fuerte'], ['AAS', 'Ibuprofeno', 'fuerte'], ['Ibuprofeno', 'Paracetamol', 'suave'], ['Ibuprofeno', 'Dipirona (metamizol)', 'suave'], ['Diclofenac', 'Celecoxib', 'suave'],
+  ['Nimesulida', 'Ibuprofeno', 'suave'], ['Nimesulida', 'Meloxicam', 'suave'], ['Celecoxib', 'Etoricoxib', 'suave'], ['Coxibs', 'Celecoxib', 'fuerte'], ['Paracetamol', 'Diclofenac', 'suave'], ['Paracetamol', 'Paracetamol + Ibuprofeno', 'fuerte'], ['Paracetamol', 'Amoxicilina', 'nada'], ['Celecoxib', 'Furosemida', 'nada'],
   ['Dipirona', 'Butilescopolamina + Dipirona', 'fuerte'], ['Dipirona', 'Novalgina', 'fuerte'], ['Metamizol', 'Ibuprofeno', 'suave'], ['Dipirona', 'Paracetamol', 'nada'],
   ['Sulfas', 'Trimetoprima + Sulfametoxazol', 'fuerte'], ['Bactrim', 'Sulfasalazina', 'fuerte'], ['Sulfa', 'Dapsona', 'suave'],
   ['Sulfa', 'Sulfato ferroso', 'nada'], ['Sulfas', 'Sulfato de magnesio', 'nada'], ['Sulfas', 'Furosemida', 'nada'], ['Sulfas', 'Losartan + Hidroclorotiazida', 'nada'], ['Sulfas', 'Glibenclamida', 'nada'],

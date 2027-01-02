@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, Save, Printer, Copy } from 'lucide-react';
 import type { Patient, Medication } from '../types/clinical';
 import { patientAgeLabel } from '../types/clinical';
@@ -11,6 +11,9 @@ import type { AttachHooks } from './InpatientEditors';
 import { StudyPhotos, redateAttachments } from './AttachmentsPanel';
 import { dmyToIso, todayStr } from '../utils/format';
 import { DictateButton } from './DictateButton';
+import { RxAlertCount, RxAlerts } from './RxAlerts';
+import { rxAlerts } from '../utils/rxAlerts';
+import { allergyState } from '../utils/allergies';
 
 export const cloneOrders = (o?: DayOrders): DayOrders => ({
   meds: (o?.meds || []).map(m => ({ ...m, id: newId() })),
@@ -39,8 +42,9 @@ const GENERAL_CHIPS = [
   'HGT cada 6 h', 'O2 por cánula nasal para SatO2 > 92%', 'Avisar si T° > 38°C, PAS < 90 o > 180 mmHg, o cambios de conciencia',
 ];
 
-export const OrdersPanel: React.FC<{ value: DayOrders; onChange: (o: DayOrders) => void }> = ({ value, onChange }) => {
+export const OrdersPanel: React.FC<{ value: DayOrders; onChange: (o: DayOrders) => void; /** Para avisar por alergia, interacciones y riñón. */ patient: Patient }> = ({ value, onChange, patient }) => {
   const [newGeneral, setNewGeneral] = useState('');
+  const alerts = useMemo(() => rxAlerts(patient, value.meds.map(m => m.drug)), [patient, value.meds]);
   const set = (p: Partial<DayOrders>) => onChange({ ...value, ...p });
   const updMed = (id: number | string, p: object) => set({ meds: value.meds.map(m => (m.id === id ? { ...m, ...p } : m)) });
   const updHyd = (id: number | string, p: object) => set({ hydration: value.hydration.map(h => (h.id === id ? { ...h, ...p } : h)) });
@@ -56,6 +60,7 @@ export const OrdersPanel: React.FC<{ value: DayOrders; onChange: (o: DayOrders) 
           <label className={labelCls + ' mb-0'}>1. Medicación — vías: EV endovenoso · ET endotubo · VOL volutrol · Y en Y · VO oral · SNG sonda nasogástrica · VVC vía venosa central · BG botón gástrico · NBZ nebulización · AC aerocámara (la vía también se puede escribir)</label>
           <button type="button" onClick={() => set({ meds: [...value.meds, { id: newId(), drug: '', dose: '', route: 'EV', freq: '', note: '' }] })} className="text-xs font-bold text-indigo-700 flex items-center gap-1"><Plus size={14} /> Agregar medicamento</button>
         </div>
+        <div id="avisos-indicaciones" className="space-y-1.5 empty:hidden"><RxAlerts alerts={alerts} allergic={allergyState(patient.allergies) === 'si'} hasDrugs={value.meds.some(m => m.drug.trim())} /></div>
         {value.meds.length === 0 && <p className="text-xs text-slate-500">Sin medicación indicada.</p>}
         {value.meds.map(m => (
           <div key={m.id} className="space-y-1">
@@ -128,6 +133,7 @@ export const OrdersModal: React.FC<{
   onClose: () => void; onSave: (o: DayOrders) => void; onPrint: (o: DayOrders) => void;
 }> = ({ patient, title, dayLabel, initial, previous, previousLabel, onClose, onSave, onPrint }) => {
   const [o, setO] = useState<DayOrders>(initial);
+  const alerts = useMemo(() => rxAlerts(patient, o.meds.map(m => m.drug)), [patient, o.meds]);
   const clean = (): DayOrders => ({
     meds: o.meds.filter(m => m.drug.trim()),
     hydration: o.hydration.filter(h => h.solution.trim()),
@@ -140,6 +146,7 @@ export const OrdersModal: React.FC<{
       onClose={onClose}
       footer={<>
         {previous ? <button type="button" onClick={() => { if (window.confirm('Se reemplazan las indicaciones actuales por las del día anterior. ¿Continuar?')) setO(cloneOrders(previous)); }} className="mr-auto px-3 py-2 border rounded-lg text-xs font-bold text-slate-700 flex items-center gap-1"><Copy size={14} /> Traer indicaciones de {previousLabel || 'ayer'}</button> : null}
+        <RxAlertCount n={alerts.count} targetId="avisos-indicaciones" />
         <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Cancelar</button>
         <button type="button" onClick={() => onSave(clean())} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-bold flex items-center gap-1"><Save size={15} /> Guardar</button>
         <button type="button" onClick={() => onPrint(clean())} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold flex items-center gap-1"><Printer size={15} /> Guardar e imprimir</button>
@@ -149,7 +156,7 @@ export const OrdersModal: React.FC<{
         {patient.allergies ? <div className="text-xs text-red-700 font-bold mt-1">Alergias: {patient.allergies}</div> : null}
       </div>
       <p className="text-[11px] text-slate-500">Las indicaciones del día anterior ya vienen copiadas: modifique, elimine o agregue lo que cambió.</p>
-      <OrdersPanel value={o} onChange={setO} />
+      <OrdersPanel value={o} onChange={setO} patient={patient} />
     </ModalShell>
   );
 };
